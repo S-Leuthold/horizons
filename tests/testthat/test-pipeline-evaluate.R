@@ -4558,7 +4558,7 @@ describe("evaluate() - a worker's death", {
 
     rose <- stop_with(c(0L, 1L))
     expect_match(rose, "Fewer mirai daemons were connected after the work than before it", fixed = TRUE)
-    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
                  fixed = TRUE)
     expect_match(rose, "Fewer daemons need less memory", fixed = TRUE)
     ## No inner daemons run under tune, so turning them off is no remedy

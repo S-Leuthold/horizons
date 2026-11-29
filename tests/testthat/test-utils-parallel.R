@@ -342,7 +342,7 @@ describe("dispatch_configs()", {
     }
 
     rose <- stop_with(c(0L, 2L))
-    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes in this session's control group.",
+    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes.",
                  fixed = TRUE)
     expect_match(rose, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`), and `control_horizons(inner_daemons = FALSE)` starts no inner daemons.",
                  fixed = TRUE)
@@ -665,7 +665,7 @@ describe("daemon_reports()", {
     err <- expect_error(daemon_reports("rules", "evaluate"), class = "horizons_error_systemic")
     msg <- gsub("\\s+", " ", conditionMessage(err))
 
-    expect_match(msg, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+    expect_match(msg, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
                  fixed = TRUE)
     expect_match(msg, "Fewer daemons need less memory", fixed = TRUE)
     expect_no_match(msg, "inner_daemons", fixed = TRUE)
@@ -789,10 +789,10 @@ describe("death_cause_lines()", {
   it("says memory ran out, and what was counted, when the count rose while the work ran", {
 
     expect_identical(death_cause_lines(2L), c(
-      "x" = "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes in this session's control group.",
+      "x" = "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes.",
       "i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()})."
     ))
-    expect_match(death_cause_lines(1L)[["x"]], "ended 1 process in this session's control group.", fixed = TRUE)
+    expect_match(death_cause_lines(1L)[["x"]], "ended 1 process.", fixed = TRUE)
 
   })
 
@@ -1170,7 +1170,7 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
     expect_identical(again$ids, list("cfg_001"))
     expect_match(again$message, "The inner daemons `evaluate()` started for 1 configuration stopped while it ran, so it ran again on its own daemon, without them:",
                  fixed = TRUE)
-    expect_match(again$message, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+    expect_match(again$message, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
                  fixed = TRUE)
     expect_match(again$message, "`control_horizons(inner_daemons = FALSE)` starts no inner daemons.", fixed = TRUE)
 
@@ -1457,7 +1457,7 @@ describe("run_isolated()", {
     }
 
     rose <- die(c(5L, 6L))
-    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
                  fixed = TRUE)
     expect_match(rose, "`control_horizons(isolate = FALSE)` runs the work in this session instead.", fixed = TRUE)
 

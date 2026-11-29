@@ -293,7 +293,7 @@ check_reserved_columns <- function(columns,
 #'     `control_horizons(breaker = )`), or [evaluate()], [fit()] or
 #'     [ensemble()] stopped because a mirai daemon died (the message says
 #'     memory ran out when the system's out-of-memory killer ended a process
-#'     in this session's control group while it ran) or lacks a package
+#'     while it ran) or lacks a package
 #'     the run needs, or no mirai daemon was left to run its work
 #'     (`horizons_error_no_daemons`, below), or [evaluate()] could not write to its
 #'     `output_dir`, on either axis, or on the configs axis a daemon could

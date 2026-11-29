@@ -78,7 +78,7 @@ feature selections the run has more than one of (the circuit breaker,
 \code{control_horizons(breaker = )}), or \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}} or
 \code{\link[=ensemble]{ensemble()}} stopped because a mirai daemon died (the message says
 memory ran out when the system's out-of-memory killer ended a process
-in this session's control group while it ran) or lacks a package
+while it ran) or lacks a package
 the run needs, or no mirai daemon was left to run its work
 (\code{horizons_error_no_daemons}, below), or \code{\link[=evaluate]{evaluate()}} could not write to its
 \code{output_dir}, on either axis, or on the configs axis a daemon could

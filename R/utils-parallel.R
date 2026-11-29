@@ -615,7 +615,10 @@ oom_kills <- function() {
 #' ([abort_process_died()]). When the out-of-memory count moved while the
 #' work ran ([oom_kills()], read before it and after), it says memory ran out
 #' and what was counted, not which process; otherwise the usual causes,
-#' neither claimed. Then the remedy: fewer daemons for a daemon, and no
+#' neither claimed. The count is read by the process that started the one
+#' that stopped (this session for a daemon of the pool, a daemon for its
+#' inner daemons and its isolated fits), so the line names no group. Then
+#' the remedy: fewer daemons for a daemon, and no
 #' inner daemons where the run split a unit over them; the work in this
 #' session for an isolated process.
 #'
@@ -634,7 +637,7 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
 
   cause <- if (isTRUE(kills > 0L)) {
     c("x" = paste0("Memory ran out while it ran: the system's out-of-memory killer ended ", kills,
-                   if (kills == 1L) " process" else " processes", " in this session's control group."))
+                   if (kills == 1L) " process." else " processes."))
   } else {
     c("i" = paste0(if (what == "daemon") "A daemon" else "A process",
                    " stops this way when the system kills it, most often for memory, or when the engine it is running crashes."))
