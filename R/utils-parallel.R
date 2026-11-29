@@ -228,58 +228,26 @@ split_plan <- function(costs, n, folds) {
 #' @description
 #' The one place both verbs' windows plan their inner daemons: `evaluate()`'s
 #' configurations on its configs axis and `fit()`'s members on its members
-#' axis. The plan [split_plan()] makes from the daemons connected now; every
-#' unit on one daemon when `control_horizons(inner_daemons = FALSE)` asks it;
-#' and, when the plan splits some, every unit on one daemon again when their
-#' inner daemons would not fit in this machine's memory beside the daemons
-#' ([split_need()], [check_split_memory()], which notes it). The plan holds
-#' for the run.
+#' axis. The plan [split_plan()] makes from the daemons connected now, or
+#' every unit on one daemon when `control_horizons(inner_daemons = FALSE)`
+#' asks it. Memory is not read: the split never uses more cores than the
+#' daemons set, and how many daemons a machine can hold is the user's to
+#' say. The plan holds for the run.
 #'
 #' @param costs Numeric: the units' costs ([config_costs()]), in their order.
-#' @param models Character. The models whose isolated fits the daemons hold
-#'   ([daemon_processes()]).
 #' @param folds Integer(1). The cross-validation folds.
-#' @param control The run's `horizons_control`: `inner_daemons` and
-#'   `isolate`.
-#' @param reports The daemons' reports, from the check at the door.
-#' @param n_rows,n_predictors The run's data: its rows and predictors.
-#' @param n_train Numeric(1). The training rows the folds are cut from.
-#' @param kept Numeric: the predictors each unit keeps ([config_kept()]).
-#'   Read only when the plan splits some.
-#' @param collector The verb's collector.
-#' @param verb Character(1). The verb that runs them.
-#' @param unit Character(1). The verb's word for a unit, `"configuration"` or
-#'   `"member"`, for the note.
+#' @param control The run's `horizons_control`: `inner_daemons`.
 #' @return List: `planned` (the daemons [split_plan()] gave each unit),
 #'   `inner` (the daemons each runs on) and `pinned` (whether BLAS and
 #'   OpenMP can be pinned on the daemons, [blas_pinnable()]).
 #' @keywords internal
 #' @noRd
-inner_daemon_plan <- function(costs, models, folds, control, reports, n_rows, n_predictors, n_train,
-                              kept, collector, verb, unit) {
+inner_daemon_plan <- function(costs, folds, control) {
 
-  n       <- connected_daemons()
-  planned <- split_plan(costs, n, folds)
+  planned <- split_plan(costs, connected_daemons(), folds)
   inner   <- planned
 
-  if (!isTRUE(control$inner_daemons)) {
-
-    inner[] <- 1L
-
-  } else if (any(inner > 1L)) {
-
-    ## A split is made only when its inner daemons fit in this machine's
-    ## memory beside the daemons, which the log notes when they do not
-    processes <- daemon_processes(models, control$isolate)
-    extra     <- split_need(inner, dispatch_order(costs), n, processes, n_rows = n_rows,
-                            n_predictors = n_predictors, n_train = n_train, kept = kept, folds = folds)
-
-    if (!check_split_memory(reports, extra, processes, n_rows = n_rows, n_predictors = n_predictors,
-                            n_split = sum(inner > 1L), collector = collector, verb = verb, unit = unit)) {
-      inner[] <- 1L
-    }
-
-  }
+  if (!isTRUE(control$inner_daemons)) inner[] <- 1L
 
   list(planned = planned, inner = inner, pinned = blas_pinnable())
 
@@ -542,322 +510,32 @@ task_value <- function(value, transport) {
 
 }
 
-## ---------------------------------------------------------------------------
-## The memory the daemons on this machine need
-## ---------------------------------------------------------------------------
-## The user's daemons(n) is the run's budget of cores, and each daemon holds
-## its own copy of the run's data, and, while it fits a model whose fits are
-## isolated, that fit's process too. A parallel evaluate() or fit() warns at
-## its door when the daemons on this machine would need more memory than the
-## machine has, and suggests a count that fits. The run goes on: the
-## estimate is from measured runs, and the user knows the machine.
-
-#' The memory available on this machine
-#'
-#' @description
-#' `ps::ps_system_memory()`'s `avail`: what the system can give processes
-#' without swapping. Under a container's or `systemd-run`'s memory cap it is
-#' the machine's, not the cap's.
-#'
-#' @return Numeric(1), in bytes, or `NA` when it cannot be read. A seam, so a
-#'   test can give another reading.
-#' @keywords internal
-#' @noRd
-memory_available <- function() {
-
-  tryCatch(as.numeric(ps::ps_system_memory()[["avail"]]), error = function(e) NA_real_)
-
-}
-
-#' The processes one daemon holds for a run
-#'
-#' @description
-#' The daemon, and an isolated fit's process beside it while it fits a model
-#' whose fits are isolated (each daemon fits one at a time). The one place a
-#' daemon's processes are counted, so work that starts more of them counts
-#' them in its units: a split configuration's inner daemons are each counted
-#' as one of these ([split_need()]).
-#'
-#' @param models Character. The models the run fits.
-#' @param isolate Logical(1). `control_horizons(isolate = )`.
-#' @return Named integer: one count per process of `DAEMON_MEMORY`, the
-#'   `daemon` and its `isolated` fit.
-#' @keywords internal
-#' @noRd
-daemon_processes <- function(models, isolate) {
-
-  c(daemon   = 1L,
-    isolated = as.integer(isTRUE(isolate) && length(isolated_models(models)) > 0))
-
-}
-
-#' The memory one daemon needs for a run
-#'
-#' @param processes Named integer, from [daemon_processes()].
-#' @param n_rows,n_predictors The run's data: its rows and predictors.
-#' @return Numeric(1), in bytes: each process's `DAEMON_MEMORY` line at the
-#'   run's data, times how many of it the daemon holds.
-#' @keywords internal
-#' @noRd
-daemon_need <- function(processes, n_rows, n_predictors) {
-
-  bytes <- 8 * as.numeric(n_rows) * as.numeric(n_predictors)
-
-  sum(vapply(names(processes), function(p) {
-    processes[[p]] * (DAEMON_MEMORY[[p]][["base"]] + DAEMON_MEMORY[[p]][["per_byte"]] * bytes)
-  }, numeric(1)))
-
-}
-
-#' The daemons on this machine and the memory they need of it
-#'
-#' @description
-#' The one rule both memory checks count by ([check_daemon_memory()],
-#' [check_split_memory()]): the daemons counted are those on this machine,
-#' by the host name and process id each reported; daemons elsewhere are not
-#' checked, since only this machine's memory can be read here.
-#'
-#' @param reports The daemons' reports, one per task ([daemon_reports()]).
-#' @param processes Named integer, from [daemon_processes()].
-#' @param n_rows,n_predictors The run's data.
-#' @return A list: `n` (the daemons on this machine), `need` (what each
-#'   needs, [daemon_need()]) and `available` ([memory_available()], `NA`
-#'   when it cannot be read; not read when `n` is 0).
-#' @keywords internal
-#' @noRd
-local_daemon_memory <- function(reports, processes, n_rows, n_predictors) {
-
-  here  <- Sys.info()[["nodename"]]
-  local <- Filter(function(r) identical(r$host, here), reports)
-  n     <- length(unique(vapply(local, function(r) r$pid, integer(1))))
-
-  list(n         = n,
-       need      = daemon_need(processes, n_rows, n_predictors),
-       available = if (n > 0L) memory_available() else NA_real_)
-
-}
-
-#' Warn when the daemons on this machine would need more memory than it has
-#'
-#' @description
-#' Run at a parallel `evaluate()`'s or `fit()`'s door, once the daemons have
-#' reported ([daemon_reports()]). The daemons counted are those on this
-#' machine ([local_daemon_memory()]). When those daemons' need
-#' ([daemon_need()]) is more than the memory available
-#' ([memory_available()]), an `input` warning is recorded on the verb's
-#' collector, raised once at its end, suggesting the most daemons that fit,
-#' or a sequential run below two. A reading that cannot be made is a note.
-#'
-#' @param reports The daemons' reports, one per task.
-#' @param models Character. The models the run fits.
-#' @param isolate Logical(1).
-#' @param n_rows,n_predictors The run's data.
-#' @param collector The verb's collector.
-#' @param verb Character(1).
-#' @return Logical(1): `TRUE` when it warned, for the tree's parallel line.
-#' @keywords internal
-#' @noRd
-check_daemon_memory <- function(reports, models, isolate, n_rows, n_predictors, collector, verb) {
-
-  processes <- daemon_processes(models, isolate)
-  local     <- local_daemon_memory(reports, processes, n_rows, n_predictors)
-  n_local   <- local$n
-
-  if (n_local == 0L) return(FALSE)
-
-  available <- local$available
-
-  if (!is.finite(available)) {
-    log_note(collector, "{.fn {verb}} could not read the memory available on this machine, so it did not check that its mirai daemons fit in it.")
-    return(FALSE)
-  }
-
-  need  <- local$need
-  total <- n_local * need
-
-  if (total <= available) return(FALSE)
-
-  fits <- floor(available / need)
-  gb   <- function(bytes) format(round(bytes / 1e9, 1), nsmall = 1)
-  iso  <- isolated_models(models)
-
-  log_warning(collector, "input", c(
-    "The {n_local} mirai daemon{?s} on this machine would need about {gb(need)} GB each for this run, {gb(total)} GB in all, and {gb(available)} GB is available.",
-    "i" = if (processes[["isolated"]] > 0) {
-      "Each holds a copy of the run's data, and each fit of {.val {iso}} runs in a process of its own beside it."
-    } else {
-      "Each holds a copy of the run's data."
-    },
-    "i" = if (fits >= 2) {
-      "{.code mirai::daemons({fits})} fits; the estimate is from measured runs, so it is approximate."
-    } else {
-      "Fewer than two daemons fit, so a sequential run does ({.code control_horizons(allow_par = FALSE)}); the estimate is from measured runs, so it is approximate."
-    }
-  ))
-
-  TRUE
-
-}
-
-#' The predictors each configuration's preparation keeps
-#'
-#' @description
-#' What [split_need()] sizes a configuration's fold frames by. A
-#' configuration with no feature selection keeps every predictor of the role
-#' map. One with a selection keeps what its fold preparations kept, the mean
-#' over its folds, which the fold stage knows before any configuration runs
-#' ([fold_stage_record()]); for one the stage built nothing for, every
-#' predictor too, which is the most it can keep.
-#'
-#' @param configs The configurations, with `preprocessing`,
-#'   `feature_selection` and `transformation` columns.
-#' @param role_map Tibble with `variable` and `role` columns.
-#' @param record The fold stage's record, or `NULL` when it built nothing.
-#' @return Numeric, one per row of `configs`.
-#' @keywords internal
-#' @noRd
-config_kept <- function(configs, role_map, record = NULL) {
-
-  selection <- configs$feature_selection
-  kept      <- rep(as.numeric(sum(role_map$role == "predictor")), nrow(configs))
-
-  if (is.null(record) || nrow(record) == 0) return(kept)
-
-  ## The record names each prep by its preprocessing, selection and, where
-  ## the selection reads the outcome, transformation: the unit's name
-  ## without the verb and the fold
-  folds   <- record[record$fold != "training", , drop = FALSE]
-  by_prep <- tapply(folds$n_predictors, folds$prep, mean)
-
-  label <- vapply(seq_len(nrow(configs)), function(i) {
-    paste(fold_prep_scope("evaluate", configs[i, ])[-(1:2)], collapse = "/")
-  }, character(1))
-
-  found <- selection != "none" & label %in% names(by_prep)
-  kept[found] <- unname(by_prep[label[found]])
-
-  kept
-
-}
-
-#' The memory a run's inner daemons add on this machine
-#'
-#' @description
-#' What the split adds to its daemons' own need ([daemon_need()]), for the
-#' split configurations that can be in flight at once: taken in start
-#' order, each while its daemons fit in `n` beside those taken, as the
-#' window takes them. For each, its inner daemons, each counted as a daemon
-#' of the run with its isolated fit's process ([daemon_processes()]), and
-#' what its own daemon holds while they run its folds: the `queue` line of
-#' `DAEMON_MEMORY`, a fixed part and a part per byte of its folds' frames,
-#' `folds` frames of the training rows by the predictors it keeps.
-#'
-#' @param inner Integer: each configuration's daemons ([split_plan()]).
-#' @param order Integer: the configurations' start order ([dispatch_order()]).
-#' @param n Integer(1). The daemons connected.
-#' @param processes Named integer, from [daemon_processes()].
-#' @param n_rows,n_predictors The run's data: its rows and predictors.
-#' @param n_train Numeric(1). The training rows the folds are cut from.
-#' @param kept Numeric: the predictors each configuration keeps
-#'   ([config_kept()]).
-#' @param folds Integer(1). The cross-validation folds.
-#' @return Numeric(1), in bytes.
-#' @keywords internal
-#' @noRd
-split_need <- function(inner, order, n, processes, n_rows, n_predictors, n_train, kept, folds) {
-
-  taken <- integer(0)
-  used  <- 0L
-
-  for (i in order[inner[order] > 1L]) {
-    if (used + inner[[i]] <= n) {
-      taken <- c(taken, i)
-      used  <- used + inner[[i]]
-    }
-  }
-
-  daemon <- daemon_need(processes, n_rows, n_predictors)
-  queue  <- DAEMON_MEMORY$queue[["base"]] +
-    DAEMON_MEMORY$queue[["per_byte"]] * folds * 8 * as.numeric(n_train) * as.numeric(kept[taken])
-
-  sum(inner[taken] * daemon + queue)
-
-}
-
-#' Split nothing when the inner daemons would not fit in this machine's memory
-#'
-#' @description
-#' A split is horizons' choice, not the user's, so it is made only when it
-#' fits: when the daemons on this machine ([check_daemon_memory()]) and what
-#' the split adds ([split_need()]) together need more than the memory
-#' available, no configuration is split, with a note naming the figures. When
-#' the daemons alone already need more, the check at the door has warned,
-#' and nothing is split either. A reading that cannot be made leaves the
-#' plan, as the door's check does, which noted it.
-#'
-#' @param reports The daemons' reports, one per task.
-#' @param extra Numeric(1). What the split adds, in bytes ([split_need()]).
-#' @param processes Named integer, from [daemon_processes()].
-#' @param n_rows,n_predictors The run's data.
-#' @param n_split Integer(1). The configurations the plan splits.
-#' @param collector The verb's collector.
-#' @param verb Character(1).
-#' @param unit Character(1). The verb's word for a unit, `"configuration"` or
-#'   `"member"`.
-#' @return Logical(1): `TRUE` when the split fits, `FALSE` when the plan is
-#'   to be emptied, which the note says.
-#' @keywords internal
-#' @noRd
-check_split_memory <- function(reports, extra, processes, n_rows, n_predictors, n_split, collector, verb, unit) {
-
-  local     <- local_daemon_memory(reports, processes, n_rows, n_predictors)
-  n_local   <- local$n
-  available <- local$available
-
-  if (n_local == 0L || !is.finite(available)) return(TRUE)
-
-  need <- n_local * local$need
-
-  if (need + extra <= available) return(TRUE)
-
-  gb <- function(bytes) format(round(bytes / 1e9, 1), nsmall = 1)
-
-  log_note(collector, c(
-    "{.fn {verb}} ran each {unit} on one daemon: the inner daemons it would start for {n_split} long {unit}{cli::qty(n_split)}{?s} would need about {gb(extra)} GB on this machine beside the {gb(need)} GB its {n_local} daemon{?s} {?needs/need}, and {gb(available)} GB is available."
-  ))
-
-  FALSE
-
-}
-
 #' The progress tree's lines on how a run goes: its parallel axis and its
 #' isolated fits
 #'
 #' @description
 #' The one place `evaluate()`'s and `fit()`'s trees say it, so the two verbs
 #' say it alike: the Parallel line for a parallel axis (its daemons, and
-#' whether they have no dispatcher or would need more memory than the
-#' machine has), or that debug turned it off; then [isolation_tree_line()].
+#' whether they have no dispatcher), or that debug turned it off; then
+#' [isolation_tree_line()].
 #'
 #' @param axis Character(1). `"configs"`, `"resamples"` or `"sequential"`.
 #' @param n_daemons Integer(1). The daemons the run began with.
 #' @param models Character. The models the run fits.
 #' @param isolate Logical(1). `control_horizons(isolate = )`.
-#' @param no_dispatcher,short_memory Logical(1). The daemons have no
-#'   dispatcher ([daemons_dispatch()]); they would need more memory than
-#'   this machine has ([check_daemon_memory()]).
+#' @param no_dispatcher Logical(1). The daemons have no dispatcher
+#'   ([daemons_dispatch()]).
 #' @param debug_off Logical(1). A parallel run asked for, run sequentially
 #'   since debug runs in this session.
 #' @return Character: the lines, without the tree's prefix.
 #' @keywords internal
 #' @noRd
 parallel_tree_lines <- function(axis, n_daemons, models, isolate, no_dispatcher = FALSE,
-                                short_memory = FALSE, debug_off = FALSE) {
+                                debug_off = FALSE) {
 
   parallel <- if (axis != "sequential") {
     paste0("Parallel: over ", axis, " on mirai (", n_daemons, " daemons",
-           if (no_dispatcher) ", no dispatcher",
-           if (short_memory) ", more memory than available", ")")
+           if (no_dispatcher) ", no dispatcher", ")")
   } else if (debug_off) {
     "Parallel: off, since debug runs in this session"
   }
@@ -871,8 +549,7 @@ parallel_tree_lines <- function(axis, n_daemons, models, isolate, no_dispatcher 
 #' @description
 #' How many long configurations run their folds on inner daemons, and on how
 #' many each, with the setting that turns it off; or, when the plan would
-#' have split some, that the setting turned it off, or that the inner
-#' daemons would not fit in this machine's memory. When some are split and
+#' have split some, that the setting turned it off. When some are split and
 #' BLAS cannot be pinned ([blas_pinnable()]), a second line says so, with
 #' how to pin it. No line when the plan splits nothing. Read from the plan,
 #' before any configuration runs.
@@ -906,8 +583,6 @@ inner_daemons_tree_line <- function(planned, inner, setting, pinned, unit = "con
   } else if (n_planned > 0L && !isTRUE(setting)) {
     paste0("Inner daemons: off, as asked; ", n_planned, " long ", unit, if (n_planned != 1L) "s",
            " run", if (n_planned == 1L) "s on one daemon" else " each on one daemon")
-  } else if (n_planned > 0L) {
-    "Inner daemons: none, since they would not fit in this machine's memory (see the log)"
   }
 
 }
@@ -925,8 +600,7 @@ inner_daemons_tree_line <- function(planned, inner, setting, pinned, unit = "con
 #' and some ran split, a note saying they can differ from an unsplit run in
 #' rounding, with how to pin it. With the setting off, read from the plan
 #' alone: a note when it would have split some, as the run notes isolation
-#' turned off. When the memory check emptied the plan it has said so itself
-#' ([check_split_memory()]).
+#' turned off.
 #'
 #' @param collector The verb's collector, from `log_open()`.
 #' @param ids Character: the configurations, in the plan's order.

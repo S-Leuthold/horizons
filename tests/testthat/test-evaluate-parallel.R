@@ -681,74 +681,23 @@ describe("evaluate() - the parallel axis's setup", {
 
 })
 
-describe("evaluate() - the daemons' memory", {
-
-  it("warns once at its end when this machine's daemons would need more memory than it has, and says so on the tree's parallel line", {
-
-    ## A real result row to return, read before anything is mocked
-    ## (helper-memo.R)
-    template <- allow_par_run()$result$evaluation$results[1, ]
-
-    local_mocked_bindings(
-      running_under_load_all  = function() FALSE,
-      daemon_reports          = function(...) daemons_on(host = this_host()),
-      check_parallel_backend  = function(...) TRUE,
-      connected_daemons       = function() 2L,
-      daemons_dispatch        = function() TRUE,
-      memory_available        = function() 1e9,
-      evaluate_single_config  = function(config_row, ...) {
-        row <- template
-        row$config_id <- config_row$config_id
-        row
-      },
-      dispatch_configs        = function(configs, payload_path, finished, ...) {
-        for (i in seq_len(nrow(configs))) {
-          finished$rows <- c(finished$rows, list(evaluate_config_worker(i, payload_path)))
-        }
-      }
-    )
-
-    out <- utils::capture.output(got <- collect_warnings(
-      evaluate(make_eval_object(n = 60, n_configs = 3), seed = 42L,
-               control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                          output_dir = withr::local_tempdir(), verbose = TRUE))
-    ))
-
-    input <- Filter(function(w) inherits(w, "horizons_warning_input"), got$warnings)
-    row   <- got$value$log[got$value$log$topic %in% "input", ]
-
-    expect_length(input, 1L)
-    expect_match(gsub("\\s+", " ", conditionMessage(input[[1]])),
-                 "The 2 mirai daemons on this machine would need about", fixed = TRUE)
-    expect_identical(nrow(row), 1L)
-    expect_identical(input[[1]]$log, row)
-    expect_identical(grep("Parallel:", out, value = TRUE, fixed = TRUE),
-                     "│  Parallel: over configs on mirai (2 daemons, more memory than available)")
-
-  })
-
-})
-
 ## A configs-axis run whose plan splits its first configuration onto two of
-## its two daemons, both on this machine, with `available` bytes free. Each
-## task runs here as it is sent (mirai() mocked), through the window and the
-## worker, which keep the daemons each was sent and what its row says of its
-## inner daemons; the inner daemons are mocked to connect or not
-## (`connects`), and BLAS to be pinnable or not (`pinned`). The
-## configurations' own work is a row of an earlier run.
-run_split <- function(available = 1e15, inner_daemons = TRUE, connects = TRUE, pinned = TRUE,
-                      .env = parent.frame()) {
+## its two daemons. Each task runs here as it is sent (mirai() mocked),
+## through the window and the worker, which keep the daemons each was sent
+## and what its row says of its inner daemons; the inner daemons are mocked
+## to connect or not (`connects`), and BLAS to be pinnable or not
+## (`pinned`). The configurations' own work is a row of an earlier run.
+run_split <- function(inner_daemons = TRUE, connects = TRUE, pinned = TRUE, .env = parent.frame()) {
 
   template <- allow_par_run()$result$evaluation$results[1, ]
   sent     <- integer(0)
 
   local_mocked_bindings(
     running_under_load_all  = function() FALSE,
-    daemon_reports          = function(...) daemons_on(host = this_host()),
+    daemon_reports          = matching_daemons,
     check_parallel_backend  = function(...) TRUE,
     connected_daemons       = function() 2L,
     daemons_dispatch        = function() TRUE,
-    memory_available        = function() available,
     blas_pinnable           = function() pinned,
     split_plan              = function(costs, n, folds) c(2L, rep(1L, length(costs) - 1L)),
     start_inner_daemons     = function(...) connects,
@@ -776,40 +725,18 @@ run_split <- function(available = 1e15, inner_daemons = TRUE, connects = TRUE, p
 
 }
 
-describe("evaluate() - inner daemons and this machine's memory", {
+describe("evaluate() - inner daemons and memory", {
 
-  split_note <- function(log) log[grepl("inner daemons it would start", log$message, fixed = TRUE), ]
+  it("splits as planned whatever memory the machine has, and says nothing of memory", {
 
-  it("splits as planned when the daemons and their inner daemons fit", {
-
-    got <- run_split(1e15)
+    ## Nothing reads the machine's memory: the plan is the cost plan's
+    got <- run_split()
 
     expect_identical(got$inner, c(2L, 1L, 1L))
-    expect_identical(nrow(split_note(got$log)), 0L)
     expect_length(got$input, 0L)
-
-  })
-
-  it("splits nothing, with a note, when the daemons fit and their inner daemons would not", {
-
-    ## Two daemons need about 4.1 GB for this run, each with a cubist fit's
-    ## process, and a split onto two inner daemons as much again
-    got <- run_split(5e9)
-
-    expect_identical(got$inner, c(1L, 1L, 1L))
-    expect_identical(split_note(got$log)$type, "note")
-    expect_length(got$input, 0L)
-
-  })
-
-  it("splits nothing when the daemons alone do not fit, which the check at the door warns of once", {
-
-    got <- run_split(1e9)
-
-    expect_identical(got$inner, c(1L, 1L, 1L))
-    expect_length(got$input, 1L)
-    expect_match(gsub("\\s+", " ", conditionMessage(got$input[[1]])), "The 2 mirai daemons on this machine would need about",
-                 fixed = TRUE)
+    expect_false(any(grepl("memory", got$log$message, fixed = TRUE)))
+    expect_identical(grep("Parallel:", got$out, value = TRUE, fixed = TRUE),
+                     "\u2502  Parallel: over configs on mirai (2 daemons)")
 
   })
 

@@ -659,23 +659,14 @@ fit <- function(x,
   ## PLS engine among them, so every daemon must run this session's
   ## horizons; and it must load the members' packages, their engines' and
   ## their feature selections': checked before anything is drawn
-  ## The daemons on this machine against the memory it has, for this run's
-  ## data, said once and on the tree's parallel line
-  short_memory <- FALSE
-  n_daemons    <- NA_integer_
-  reports      <- NULL
+  n_daemons <- NA_integer_
 
   if (allow_par) {
     ### Read before the check, which spends a task on each daemon and so can
     ### end a pool set with `maxtasks`
     n_daemons <- connected_daemons()
-    reports   <- check_parallel_workers("fit", needed_packages(member_configs$model, member_configs$feature_selection),
-                                        collector, results = member_results(list()))
-    ### The table a daemon holds: the whole axis, masked columns included
-    short_memory <- check_daemon_memory(reports, member_configs$model, control$isolate,
-                                        n_rows       = nrow(x$data$analysis),
-                                        n_predictors = length(axis_columns(role_map)),
-                                        collector    = collector, verb = "fit")
+    check_parallel_workers("fit", needed_packages(member_configs$model, member_configs$feature_selection),
+                           collector, results = member_results(list()))
   }
 
   ## configure() stores the screening and the final re-tune budgets
@@ -1020,8 +1011,7 @@ fit <- function(x,
     ## A parallel fit runs its members, or the members' folds, on the daemons
     for (line in parallel_tree_lines(axis$axis, n_daemons,
                                      member_configs$model, control$isolate,
-                                     no_dispatcher = no_dispatcher, short_memory = short_memory,
-                                     debug_off = par_by_user && debug)) {
+                                     no_dispatcher = no_dispatcher, debug_off = par_by_user && debug)) {
       cat(paste0("\u2502  ", line, "\n"))
     }
 
@@ -1193,10 +1183,7 @@ fit <- function(x,
     ## other axes; their rows are on the error.
 
     member_costs <- config_costs(member_rows, nrow(train_Fit))
-    plan         <- inner_daemon_plan(member_costs, member_rows$model, cv_folds, control, reports,
-                                      n_rows = nrow(x$data$analysis), n_predictors = length(axis_columns(role_map)),
-                                      n_train = nrow(train_Fit), kept = config_kept(member_rows, role_map, fold_stage),
-                                      collector = collector, verb = "fit", unit = "member")
+    plan         <- inner_daemon_plan(member_costs, cv_folds, control)
     planned      <- plan$planned
     inner_plan   <- plan$inner
     blas_pinned  <- plan$pinned

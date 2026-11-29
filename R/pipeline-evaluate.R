@@ -722,18 +722,9 @@ evaluate <- function(x,
   ## engines, the PLS engine among them), so they must run this session's
   ## horizons and load the configurations' packages: checked here, before
   ## anything is drawn.
-  ## The daemons on this machine against the memory it has, for this run's
-  ## data, said once and on the tree's parallel line
-  short_memory <- FALSE
-
   if (axis$axis != "sequential") {
-    reports <- check_parallel_workers("evaluate", needed_packages(configs$model, configs$feature_selection), collector,
-                                      results = results_so_far(list()))
-    ### The table a daemon holds: the whole axis, masked columns included
-    short_memory <- check_daemon_memory(reports, configs$model, control$isolate,
-                                        n_rows       = nrow(analysis),
-                                        n_predictors = length(axis_columns(role_map)),
-                                        collector    = collector, verb = "evaluate")
+    check_parallel_workers("evaluate", needed_packages(configs$model, configs$feature_selection), collector,
+                           results = results_so_far(list()))
   }
 
   ## Without mirai's dispatcher the configs axis runs as asked, but loses the
@@ -1063,8 +1054,7 @@ evaluate <- function(x,
 
     ## A parallel axis has two daemons or more
     for (line in parallel_tree_lines(axis$axis, plan_workers, configs$model, control$isolate,
-                                     no_dispatcher = no_dispatcher, short_memory = short_memory,
-                                     debug_off = allow_par && debug)) {
+                                     no_dispatcher = no_dispatcher, debug_off = allow_par && debug)) {
       cat(paste0("\u2502  ", line, "\n"))
     }
 
@@ -1462,10 +1452,7 @@ evaluate <- function(x,
     ## longest first by, and the daemons each one's folds run on, from the
     ## daemons connected now (inner_daemon_plan())
     pending_costs <- config_costs(pending_configs, n_train)
-    plan          <- inner_daemon_plan(pending_costs, configs$model, cv_folds, control, reports,
-                                       n_rows = nrow(analysis), n_predictors = length(axis_columns(role_map)),
-                                       n_train = n_train, kept = config_kept(pending_configs, role_map, fold_stage),
-                                       collector = collector, verb = "evaluate", unit = "configuration")
+    plan          <- inner_daemon_plan(pending_costs, cv_folds, control)
     planned       <- plan$planned
     inner_plan    <- plan$inner
     blas_pinned   <- plan$pinned
@@ -4104,8 +4091,7 @@ check_window_gaps <- function(x, preprocessing = x$config$configs$preprocessing,
 #' @param results The verb's results table with no rows, which a stop
 #'   before the first unit carries, so it has the shape of one after it.
 #' @param call The frame a refusal reports: the verb's.
-#' @return The daemons' reports ([daemon_reports()]), invisibly, for the
-#'   memory check.
+#' @return The daemons' reports ([daemon_reports()]), invisibly.
 #' @keywords internal
 #' @noRd
 check_parallel_workers <- function(verb, needed, collector, results = NULL, call = rlang::caller_env()) {
@@ -4182,10 +4168,9 @@ running_under_load_all <- function() {
 #' @param verb Character(1). The verb asking.
 #' @param results The verb's results table with no rows, for a stop.
 #' @param call The frame a refusal reports.
-#' @return List, one report per task: `pid` (integer), `host` (the machine's
-#'   name, which the memory check reads), `version` (character, `NA` when
-#'   horizons cannot be loaded) and `missing` (character). A seam, so a test
-#'   can report other daemons.
+#' @return List, one report per task: `pid` (integer), `version`
+#'   (character, `NA` when horizons cannot be loaded) and `missing`
+#'   (character). A seam, so a test can report other daemons.
 #' @keywords internal
 #' @noRd
 daemon_reports <- function(packages, verb = "evaluate", results = NULL, call = rlang::caller_env()) {
@@ -4196,7 +4181,6 @@ daemon_reports <- function(packages, verb = "evaluate", results = NULL, call = r
   tasks <- unclass(mirai::everywhere({
     loads <- vapply(packages, requireNamespace, logical(1), quietly = TRUE)
     list(pid     = Sys.getpid(),
-         host    = Sys.info()[["nodename"]],
          version = if (loads[["horizons"]]) as.character(utils::packageVersion("horizons")) else NA_character_,
          missing = packages[!loads])
   }, .args = list(packages = packages), .compute = NULL))

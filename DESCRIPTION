@@ -39,7 +39,6 @@ Imports:
     parsnip,
     pls,
     prospectr (>= 0.2.10),
-    ps,
     purrr,
     qs2,
     ranger,
@@ -71,6 +70,7 @@ Suggests:
     kernlab,
     lightgbm,
     nnet,
+    ps,
     RhpcBLASctl
 Config/testthat/edition: 3
 Config/testthat/parallel: true

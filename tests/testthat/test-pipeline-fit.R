@@ -1875,15 +1875,15 @@ describe("fit() - the progress tree", {
 
 
 ## =========================================================================
-## The parallel door: the daemons' memory, and isolation turned off
+## The parallel door: the Parallel line, and isolation turned off
 ## =========================================================================
 ## What fit() checks and says at its door before anything is fitted, read
 ## with the daemons, their reports and the members mocked, as evaluate()'s
-## door is (test-evaluate-parallel.R, "the daemons' memory").
+## door is (test-evaluate-parallel.R).
 
 describe("fit() - its door on daemons", {
 
-  it("warns once when this machine's daemons would need more memory than it has, says so on the Parallel line, and notes isolation turned off", {
+  it("says nothing of memory, gives the Parallel line its daemons, and notes isolation turned off", {
 
     ## Read the fixture before anything is mocked (helper-memo.R)
     obj <- mfo()
@@ -1899,10 +1899,9 @@ describe("fit() - its door on daemons", {
 
     local_mocked_bindings(
       running_under_load_all = function() FALSE,
-      daemon_reports         = function(...) daemons_on(host = this_host()),
+      daemon_reports         = matching_daemons,
       check_parallel_backend = function(...) TRUE,
       connected_daemons      = function() 2L,
-      memory_available       = function() 1e9,
       fit_single_config      = function(config_row, ...) member(config_row$config_id)
     )
 
@@ -1916,15 +1915,11 @@ describe("fit() - its door on daemons", {
 
     on    <- run()
     input <- Filter(function(w) inherits(w, "horizons_warning_input"), on$warnings)
-    row   <- on$value$log[on$value$log$topic %in% "input", ]
 
-    expect_length(input, 1L)
-    expect_match(gsub("\\s+", " ", conditionMessage(input[[1]])),
-                 "The 2 mirai daemons on this machine would need about", fixed = TRUE)
-    expect_identical(nrow(row), 1L)
-    expect_identical(input[[1]]$log, row)
+    expect_length(input, 0L)
+    expect_false(any(grepl("memory", on$value$log$message, fixed = TRUE)))
     expect_identical(grep("Parallel:", on$output, value = TRUE, fixed = TRUE),
-                     "│  Parallel: over resamples on mirai (2 daemons, more memory than available)")
+                     "│  Parallel: over resamples on mirai (2 daemons)")
     expect_false(any(grepl("isolate = FALSE", on$value$log$message[on$value$log$type == "note"], fixed = TRUE)))
 
     ## With isolation off the tree says so, and the log notes the model
