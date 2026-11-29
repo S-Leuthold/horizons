@@ -1179,14 +1179,18 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
     expect_false(any(grepl("ran the folds of", rows$message, fixed = TRUE)))
     expect_false(any(grepl("could not pin BLAS", rows$message, fixed = TRUE)))
 
-    ## Two, one with no count: the largest count is said; with none, no claim
+    ## Two: the largest count is said, not their sum, since two units on
+    ## one machine can both have seen the same kill; one with no count is
+    ## left out; with none, no claim
     recs$cfg_002 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 2L, oom_kills = 3L)
-    recs$cfg_001$oom_kills <- NA_integer_
     two <- again_note(notes(recs = recs))
     expect_identical(two$ids, list(c("cfg_001", "cfg_002")))
     expect_match(two$message, "started for 2 configurations stopped while they ran, so they ran again on their own daemons, without them:",
                  fixed = TRUE)
     expect_match(two$message, "ended 3 processes", fixed = TRUE)
+
+    recs$cfg_001$oom_kills <- NA_integer_
+    expect_match(again_note(notes(recs = recs))$message, "ended 3 processes", fixed = TRUE)
 
     recs$cfg_002$oom_kills <- NA_integer_
     none <- again_note(notes(recs = recs))
