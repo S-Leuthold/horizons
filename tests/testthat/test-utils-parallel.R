@@ -316,7 +316,7 @@ describe("dispatch_configs()", {
 
   })
 
-  it("says memory ran out in a daemon's death when the out-of-memory count rose while the window ran, and claims neither cause when it did not", {
+  it("says memory ran out in a daemon's death when the out-of-memory count rose while its configuration ran, and claims neither cause when it did not", {
 
     configs <- tibble::tibble(config_id = "cfg_001", model = "plsr", feature_selection = "none")
 
@@ -325,7 +325,8 @@ describe("dispatch_configs()", {
       list(data = died_value())
     }, .package = "mirai")
 
-    ## The count read as the window opens and as it stops, `counts` in turn
+    ## The count read as the configuration is sent and as it stops, `counts`
+    ## in turn
     stop_with <- function(counts) {
       reads <- 0L
       local_mocked_bindings(oom_kills = function() {
@@ -347,8 +348,8 @@ describe("dispatch_configs()", {
                  fixed = TRUE)
     expect_no_match(rose, "A daemon stops this way", fixed = TRUE)
 
-    ## Kills counted before the window opened are not this run's; and no
-    ## count, no claim
+    ## Kills counted before it was sent are not its cause; and no count, no
+    ## claim
     for (flat in list(c(3L, 3L), c(NA_integer_, NA_integer_))) {
       msg <- stop_with(flat)
       expect_no_match(msg, "Memory ran out", fixed = TRUE)
@@ -356,6 +357,39 @@ describe("dispatch_configs()", {
                    fixed = TRUE)
       expect_match(msg, "Fewer daemons need less memory", fixed = TRUE)
     }
+
+  })
+
+  it("does not give a kill counted while an earlier configuration ran as the cause of a later one's death", {
+
+    configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002"), model = "plsr", feature_selection = "none")
+
+    ## One daemon, so they run in turn: the first is killed for memory in a
+    ## way the run survives (an inner daemon of its own, say) and returns its
+    ## row; the second's daemon then dies with nothing more counted
+    kills <- 0L
+    local_mocked_bindings(connected_daemons = function() 1L, oom_kills = function() kills)
+    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
+      if (.args$config_i == 1L) {
+        kills <<- 1L
+        list(data = tibble::tibble(config_id = "cfg_001", status = "success"))
+      } else {
+        list(data = died_value())
+      }
+    }, .package = "mirai")
+
+    finished      <- new.env(parent = emptyenv())
+    finished$rows <- list()
+
+    err <- expect_error(dispatch_configs(configs, c(2, 1), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+                                         finish = function(i, row) NULL),
+                        class = "horizons_error_systemic")
+    msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+
+    expect_identical(err$results$config_id, "cfg_001")
+    expect_match(msg, "The mirai daemon running configuration \"cfg_002\" stopped while it ran", fixed = TRUE)
+    expect_no_match(msg, "Memory ran out", fixed = TRUE)
+    expect_match(msg, "A daemon stops this way when the system kills it", fixed = TRUE)
 
   })
 

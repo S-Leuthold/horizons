@@ -1301,8 +1301,9 @@ isolated_deaths <- function(on_daemons) {
 #' condition it was. Any other error value is the transport, and the window
 #' stops the run itself, as `horizons_error_systemic` with the rows so far:
 #' `errorValue` 19 is the daemon's death ([abort_task_ended()]), whose
-#' message reads the out-of-memory count taken as the window opened
-#' ([oom_kills()]). A daemon
+#' message reads the out-of-memory count's rise since that unit was sent
+#' ([oom_kills()]), so a kill the run met earlier is not given as its
+#' cause. A daemon
 #' that could not read a file the run wrote for it returns what went wrong
 #' instead of a value, and the window stops the run on it the same way
 #' ([abort_run_file_unread()]). A unit whose inner daemons fell ran again
@@ -1363,8 +1364,9 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
   waiting <- order
   n_done  <- 0L
 
-  ## The out-of-memory count as the window opens, for a death's message
-  kills_before <- oom_kills()
+  ## The out-of-memory count as each unit is sent, for its death's message:
+  ## a kill counted before a unit started is not its cause
+  kills_at <- rep(NA_integer_, n)
 
   no_daemons <- function() {
     abort_no_daemons(rows_so_far(), n_left %||% (n - n_done), output_dir, verb = verb, call = call)
@@ -1408,7 +1410,7 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
       }
       task_value(ended$value, function(value) {
         abort_task_ended(value, label(ended$i), rows_so_far(), output_dir, verb = verb,
-                         kills = oom_kills() - kills_before, call = call)
+                         kills = oom_kills() - kills_at[[ended$i]], call = call)
       })
     }
 
@@ -1434,7 +1436,8 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 
       ### mirai() takes the call from a symbol bound to it; any other
       ### expression it would send as written
-      task_call <- spec$call
+      task_call   <- spec$call
+      kills_at[i] <- oom_kills()
       tasks[[as.character(i)]] <- mirai::mirai(task_call, .args = spec$args, .compute = NULL)
 
     }
