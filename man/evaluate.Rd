@@ -268,8 +268,15 @@ minute are reset, and the config runs its folds on its own daemon, with a
 note on the \code{log}. The configs that run on inner daemons, and on how
 many, are a line in the progress tree and a note on the \code{log}.
 \code{control_horizons(inner_daemons = FALSE)}, or \code{options(horizons.inner_daemons = FALSE)}, runs every config on one daemon, which the \code{log} notes when a
-config would have had inner daemons. A split is made only when its inner
-daemons fit in this machine's memory (see below).
+config would have had inner daemons. A split never uses more cores than
+the daemons set, but it uses more memory: each inner daemon is a process
+of its own holding about one fold's data, and the config's daemon holds
+the folds' data while they run. An inner daemon that stops while its
+config runs (killed for memory, say) does not stop the run: the config is
+run again on its own daemon, without inner daemons, once, which gives the
+row an unsplit run gives, and the \code{log} notes it, with what the system
+counted of the cause (below), and the progress tree's summary says how
+many ran again.
 
 Every process that fits runs BLAS and OpenMP on one thread, as is usual
 for a pool inside a pool: the inner daemons from their start, and each
@@ -328,8 +335,7 @@ whatever \code{allow_par} says.
 A daemon that dies stops the run with \code{horizons_error_systemic}, the rows
 finished so far as its \code{results} (and in \code{output_dir}): on the configs
 axis when its configuration's task comes back as mirai's \code{errorValue} 19,
-or fewer of its inner daemons are connected after it than before, and
-on the resamples axis when fewer daemons are connected after a
+and on the resamples axis when fewer daemons are connected after a
 configuration than before it, since tune reads a death as a failure of
 its own. That count cannot tell a death from a daemon exiting under
 \code{maxtasks}, \code{idletime} or \code{walltime}, so on the resamples axis such an exit
@@ -385,23 +391,24 @@ configuration's \code{warnings}, with the unit's. Messages and printed output ar
 not relayed, and a warning raised while a daemon loads horizons itself is
 dropped.
 
-A parallel run checks, before anything is drawn, that the daemons on this
-machine fit in the memory it has. Each daemon holds a copy of the run's
-data and, while it fits a model whose fits are isolated, that fit's
-process beside it; what one needs is estimated from the run's rows and
-predictors, by a rule fitted to measured runs, so it is approximate. When
-the daemons on this machine (each names its machine in the check at the
-door) would need more than the memory available, \code{evaluate()} warns once,
-with class \code{horizons_warning_input}, naming the count that fits, records
-it on the \code{log}, and under \code{verbose} the tree's parallel line says "more
-memory than available"; the run goes on. The memory available is
-\code{ps::ps_system_memory()}'s, which under a container's or \code{systemd-run}'s
-memory cap is the machine's, not the cap's. Daemons on another machine
-are not checked. When a configuration is to run on inner daemons, they
-are counted too, each as a daemon of the run, with what its
-configuration's daemon holds while they run its folds; when
-they would not fit beside the daemons, no configuration is split, and a
-note on the \code{log} gives the figures.
+\code{evaluate()} does not check memory: how many daemons to set is the
+user's. Each daemon holds a copy of the run's data and, while it fits a
+model whose fits are isolated, that fit's process beside it, and a config
+on inner daemons adds them (see "Inner daemons"). When a run needs more
+memory than the machine or its job allows, then depending on the system
+it slows down while memory swaps, or a daemon is killed (by the kernel's
+out-of-memory killer, or by the job's memory limit, and the kill can stop
+this session too, with no message), or an allocation fails with an R
+error. A daemon of the pool that dies stops the run as above; an inner
+daemon that dies costs its config a second run (see "Inner daemons"). On
+the configs axis the stop says memory ran out when the system counted an
+out-of-memory kill while the config ran (Linux, with cgroup v2), and
+otherwise names the usual causes, memory or an engine crashing, and
+claims neither. On the resamples axis, where a daemon exiting under
+\code{maxtasks} looks the same, it says fewer daemons were connected after the
+config than before it, and says memory ran out only when the count rose.
+A stopped run keeps the configs that finished in \code{output_dir}, and calling
+\code{evaluate()} again with it, on fewer daemons, resumes from them.
 }
 
 \section{Isolated fits}{
@@ -420,7 +427,8 @@ costs about 0.7 s a fit, measured on Linux. A fit's warnings and errors are rais
 in the process that asked, with their classes, so a configuration records
 them as it would. A fit's process that ends without its result (killed,
 most often for memory) fails its configuration, whatever fold or stage it
-was, with \code{error_message} saying so and \code{class}
+was, with \code{error_message} saying so, and that memory ran out when the
+system counted it (see "Parallelism"), and \code{class}
 \code{horizons_error_process_died}, and the run goes on, since no daemon died.
 \code{control_horizons(isolate = FALSE)}, or \code{options(horizons.isolate = FALSE)}, fits them in the process that runs the configuration instead;
 the tree says which models were isolated, or that isolation was off, and

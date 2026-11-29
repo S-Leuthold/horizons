@@ -109,9 +109,14 @@ way. The results are the same either way where
 BLAS runs on one thread, which the verb sets on its daemons through
 \code{RhpcBLASctl} when it is installed; without it they can differ in
 floating-point rounding, which the run says (see \code{\link[=evaluate]{evaluate()}}'s
-"Inner daemons"). \code{FALSE} runs every configuration or member on one
-daemon. Default \code{getOption("horizons.inner_daemons", TRUE)}.
-\code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}.}
+"Inner daemons"). A split never uses more cores than the daemons set,
+but uses more memory: each inner daemon is a process holding about one
+fold's data, and the configuration's daemon holds the folds' data while
+they run. An inner daemon that stops (killed for memory, say) does not
+stop the run: its configuration or member runs again on its own daemon
+without them, once, and the log notes it. \code{FALSE} runs every
+configuration or member on one daemon. Default
+\code{getOption("horizons.inner_daemons", TRUE)}. \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}.}
 
 \item{threads}{A whole number. The threads \code{rf}, \code{xgboost} and \code{lightgbm}
 fit and predict on when the verb runs in this session; the results are

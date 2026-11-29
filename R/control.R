@@ -325,9 +325,14 @@ CONTROL_FIELDS <- list(
 #'   BLAS runs on one thread, which the verb sets on its daemons through
 #'   `RhpcBLASctl` when it is installed; without it they can differ in
 #'   floating-point rounding, which the run says (see [evaluate()]'s
-#'   "Inner daemons"). `FALSE` runs every configuration or member on one
-#'   daemon. Default `getOption("horizons.inner_daemons", TRUE)`.
-#'   [evaluate()], [fit()].
+#'   "Inner daemons"). A split never uses more cores than the daemons set,
+#'   but uses more memory: each inner daemon is a process holding about one
+#'   fold's data, and the configuration's daemon holds the folds' data while
+#'   they run. An inner daemon that stops (killed for memory, say) does not
+#'   stop the run: its configuration or member runs again on its own daemon
+#'   without them, once, and the log notes it. `FALSE` runs every
+#'   configuration or member on one daemon. Default
+#'   `getOption("horizons.inner_daemons", TRUE)`. [evaluate()], [fit()].
 #' @param threads A whole number. The threads `rf`, `xgboost` and `lightgbm`
 #'   fit and predict on when the verb runs in this session; the results are
 #'   the same on any number. A run with `allow_par = TRUE` fits each on one

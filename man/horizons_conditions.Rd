@@ -76,7 +76,9 @@ early, because the first configurations or members to run failed the
 same way across the models, transformations, preprocessing methods and
 feature selections the run has more than one of (the circuit breaker,
 \code{control_horizons(breaker = )}), or \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}} or
-\code{\link[=ensemble]{ensemble()}} stopped because a mirai daemon died or lacks a package
+\code{\link[=ensemble]{ensemble()}} stopped because a mirai daemon died (the message says
+memory ran out when the system's out-of-memory killer ended a process
+while it ran) or lacks a package
 the run needs, or no mirai daemon was left to run its work
 (\code{horizons_error_no_daemons}, below), or \code{\link[=evaluate]{evaluate()}} could not write to its
 \code{output_dir}, on either axis, or on the configs axis a daemon could
@@ -94,7 +96,8 @@ travel as \code{results}, a table with no rows when none had finished
 \item{\code{horizons_error_process_died}}{(run) A process horizons started
 for one piece of isolated work (\code{control_horizons(isolate = )}) ended
 without returning its result: killed, most often by the system when
-memory ran out. In \code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}} an isolated fit's process
+memory ran out, which the message says when the system counted it. In
+\code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}} an isolated fit's process
 that dies fails its configuration or member, whatever fold or stage it
 was, with this class in the row's \code{class}, and the run goes on, since
 no daemon of the user's died; in \code{\link[=select_training]{select_training()}} the draw's

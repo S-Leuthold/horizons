@@ -291,7 +291,9 @@ check_reserved_columns <- function(columns,
 #'     same way across the models, transformations, preprocessing methods and
 #'     feature selections the run has more than one of (the circuit breaker,
 #'     `control_horizons(breaker = )`), or [evaluate()], [fit()] or
-#'     [ensemble()] stopped because a mirai daemon died or lacks a package
+#'     [ensemble()] stopped because a mirai daemon died (the message says
+#'     memory ran out when the system's out-of-memory killer ended a process
+#'     while it ran) or lacks a package
 #'     the run needs, or no mirai daemon was left to run its work
 #'     (`horizons_error_no_daemons`, below), or [evaluate()] could not write to its
 #'     `output_dir`, on either axis, or on the configs axis a daemon could
@@ -309,7 +311,8 @@ check_reserved_columns <- function(columns,
 #'   \item{`horizons_error_process_died`}{(run) A process horizons started
 #'     for one piece of isolated work (`control_horizons(isolate = )`) ended
 #'     without returning its result: killed, most often by the system when
-#'     memory ran out. In [evaluate()] and [fit()] an isolated fit's process
+#'     memory ran out, which the message says when the system counted it. In
+#'     [evaluate()] and [fit()] an isolated fit's process
 #'     that dies fails its configuration or member, whatever fold or stage it
 #'     was, with this class in the row's `class`, and the run goes on, since
 #'     no daemon of the user's died; in [select_training()] the draw's

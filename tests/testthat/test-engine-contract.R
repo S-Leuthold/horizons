@@ -133,7 +133,9 @@ CONTRACT_SEQUENCE <- quote({
       data = data))
   }
 
+  ## ps is suggested: without it there is no reading, and (b) skips
   rss_now <- function() {
+    if (!requireNamespace("ps", quietly = TRUE)) return(NA_real_)
     gc(verbose = FALSE)
     gc(verbose = FALSE)
     ps::ps_memory_info()[["rss"]]
@@ -242,6 +244,7 @@ skip_unless_contract_runs <- function() {
 ## under the threshold (CONTRACT_RSS_SLOPE), so (b) and the memory canary
 ## skip, saying why.
 skip_unless_memory_reads <- function() {
+  skip_if_not_installed("ps")
   skip_if(Sys.info()[["sysname"]] != "Linux", paste(
     "memory readings run on Linux only, where resident memory separates a flat engine from Cubist's leak",
     "with margin (at most 0.27 MB a fit with isolation, 1.51 without, against 0.75); on Windows two runs of",

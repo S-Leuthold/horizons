@@ -316,6 +316,88 @@ describe("dispatch_configs()", {
 
   })
 
+  it("says memory ran out in a daemon's death when the out-of-memory count rose while its configuration ran, and claims neither cause when it did not", {
+
+    configs <- tibble::tibble(config_id = "cfg_001", model = "plsr", feature_selection = "none")
+
+    local_mocked_bindings(connected_daemons = function() 2L)
+    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
+      list(data = died_value())
+    }, .package = "mirai")
+
+    ## The count read as the configuration is sent and as it stops, `counts`
+    ## in turn; the configuration on `inner` daemons
+    stop_with <- function(counts, inner = 2L) {
+      reads <- 0L
+      local_mocked_bindings(oom_kills = function() {
+        reads <<- reads + 1L
+        counts[[min(reads, length(counts))]]
+      })
+      finished      <- new.env(parent = emptyenv())
+      finished$rows <- list()
+      err <- expect_error(dispatch_configs(configs, 1, "payload.rds", finished, function() NULL,
+                                           finish = function(i, row) NULL, inner = inner),
+                          class = "horizons_error_systemic")
+      gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+    }
+
+    rose <- stop_with(c(0L, 2L))
+    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes.",
+                 fixed = TRUE)
+    expect_match(rose, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`), and `control_horizons(inner_daemons = FALSE)` starts no inner daemons.",
+                 fixed = TRUE)
+    expect_no_match(rose, "A daemon stops this way", fixed = TRUE)
+
+    ## With no configuration on inner daemons, turning them off is no remedy
+    unsplit <- stop_with(c(0L, 2L), inner = 1L)
+    expect_match(unsplit, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`).", fixed = TRUE)
+    expect_no_match(unsplit, "inner_daemons", fixed = TRUE)
+
+    ## Kills counted before it was sent are not its cause; and no count, no
+    ## claim
+    for (flat in list(c(3L, 3L), c(NA_integer_, NA_integer_))) {
+      msg <- stop_with(flat)
+      expect_no_match(msg, "Memory ran out", fixed = TRUE)
+      expect_match(msg, "A daemon stops this way when the system kills it, most often for memory, or when its engine crashes.",
+                   fixed = TRUE)
+      expect_match(msg, "Fewer daemons need less memory", fixed = TRUE)
+    }
+
+  })
+
+  it("does not give a kill counted while an earlier configuration ran as the cause of a later one's death", {
+
+    configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002"), model = "plsr", feature_selection = "none")
+
+    ## One daemon, so they run in turn: the first is killed for memory in a
+    ## way the run survives (an inner daemon of its own, say) and returns its
+    ## row; the second's daemon then dies with nothing more counted
+    kills <- 0L
+    local_mocked_bindings(connected_daemons = function() 1L, oom_kills = function() kills)
+    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
+      if (.args$config_i == 1L) {
+        kills <<- 1L
+        list(data = tibble::tibble(config_id = "cfg_001", status = "success"))
+      } else {
+        list(data = died_value())
+      }
+    }, .package = "mirai")
+
+    finished      <- new.env(parent = emptyenv())
+    finished$rows <- list()
+
+    err <- expect_error(dispatch_configs(configs, c(2, 1), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+                                         finish = function(i, row) NULL),
+                        class = "horizons_error_systemic")
+    msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+
+    expect_identical(err$results$config_id, "cfg_001")
+    expect_match(msg, "The mirai daemon running configuration \"cfg_002\" stopped while it ran", fixed = TRUE)
+    expect_no_match(msg, "Memory ran out", fixed = TRUE)
+    expect_match(msg, "A daemon stops this way when the system kills it", fixed = TRUE)
+
+  })
+
   it("hands each row to finish once it is in finished$rows, and stops where finish stops", {
 
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003"),
@@ -550,17 +632,6 @@ describe("dispatch_units() for fit()'s members", {
 
   })
 
-  it("stops as systemic, naming the member and fit(), when a member's inner daemon dies", {
-
-    died <- structure(list(id = "cfg_001", started = 3L, connected = 2L), class = "horizons_inner_daemon_died")
-    err  <- expect_error(run_members(list(died)), class = "horizons_error_systemic")
-
-    expect_match(gsub("\\s+", " ", conditionMessage(err)),
-                 "An inner mirai daemon running member \"cfg_001\"'s folds stopped while it ran, so `fit()` cannot go on.",
-                 fixed = TRUE)
-
-  })
-
 })
 
 describe("daemon_reports()", {
@@ -581,258 +652,179 @@ describe("daemon_reports()", {
 
   })
 
+  it("says memory ran out when the out-of-memory count rose during the check, and gives no remedy of inner daemons, none having started", {
+
+    local_mocked_bindings(everywhere = function(...) structure(list(list(data = died_value())), class = "mirai_map"),
+                          .package = "mirai")
+    reads <- 0L
+    local_mocked_bindings(oom_kills = function() {
+      reads <<- reads + 1L
+      if (reads == 1L) 4L else 5L
+    })
+
+    err <- expect_error(daemon_reports("rules", "evaluate"), class = "horizons_error_systemic")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+
+    expect_match(msg, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
+                 fixed = TRUE)
+    expect_match(msg, "Fewer daemons need less memory", fixed = TRUE)
+    expect_no_match(msg, "inner_daemons", fixed = TRUE)
+
+  })
+
 })
 
 ## =========================================================================
-## The memory the daemons on this machine need
+## What ended a process: the kernel's out-of-memory count
 ## =========================================================================
+## The readers on control-group trees built in a temporary directory, through
+## the cgroup_paths() seam.
 
-describe("daemon_need() and daemon_processes()", {
+## A cgroup v2 tree, until the calling frame exits: this process named in
+## its groups' file by `self`, and a `memory.events` holding `oom_kill`
+## `count` in each group of `with` ("/" the mount's root), with a
+## `memory.events.local` beside it whose count is lower, as a group's own is
+## when the kills were below it. Returns the mount's root.
+local_cgroup_tree <- function(path, with = path, count = 3L, self = paste0("0::", path), .env = parent.frame()) {
 
-  it("counts the daemon, and an isolated fit's process beside it only when the run fits such a model with isolation on", {
+  base <- withr::local_tempdir(.local_envir = .env)
+  root <- file.path(base, "cgroup")
+  at   <- function(p) if (p %in% c("", "/")) root else file.path(root, sub("^/+", "", p))
 
-    expect_identical(daemon_processes(c("rf", "cubist"), TRUE), c(daemon = 1L, isolated = 1L))
-    expect_identical(daemon_processes(c("rf", "cubist"), FALSE), c(daemon = 1L, isolated = 0L))
-    expect_identical(daemon_processes("rf", TRUE), c(daemon = 1L, isolated = 0L))
+  dir.create(at(path), recursive = TRUE)
+
+  for (w in with) {
+    dir.create(at(w), recursive = TRUE, showWarnings = FALSE)
+    events <- function(k) c("low 0", "high 0", "max 4", paste("oom", k + 1L), paste("oom_kill", k), "oom_group_kill 0")
+    writeLines(events(count), file.path(at(w), "memory.events"))
+    writeLines(events(max(count - 2L, 0L)), file.path(at(w), "memory.events.local"))
+  }
+
+  if (!is.null(self)) writeLines(self, file.path(base, "self"))
+
+  testthat::local_mocked_bindings(cgroup_paths = function() list(self = file.path(base, "self"), root = root),
+                                  .package = "horizons", .env = .env)
+
+  root
+
+}
+
+describe("memory_cgroup() and oom_kills()", {
+
+  it("read the count of this process's own group, the hierarchical one, not the group's local count", {
+
+    root <- local_cgroup_tree("/user.slice/user-1000.slice/session-2.scope")
+
+    expect_identical(memory_cgroup(), file.path(root, "user.slice/user-1000.slice/session-2.scope"))
+    expect_identical(oom_kills(), 3L)
 
   })
 
-  it("adds each process's line at the run's data, its rows times its predictors times 8 bytes", {
+  it("walk up to the nearest group with memory.events, which a group below an enabled subtree lacks", {
 
-    bytes <- 8 * 1000 * 200
-    line  <- function(p) DAEMON_MEMORY[[p]][["base"]] + DAEMON_MEMORY[[p]][["per_byte"]] * bytes
+    ## A Slurm task's processes, with the controller enabled down to the
+    ## step's user group only
+    root <- local_cgroup_tree("/system.slice/slurmstepd.scope/job_7/step_0/user/task_0",
+                              with = "/system.slice/slurmstepd.scope/job_7/step_0/user", count = 5L)
 
-    expect_equal(daemon_need(c(daemon = 1L, isolated = 0L), 1000, 200), line("daemon"))
-    expect_equal(daemon_need(c(daemon = 1L, isolated = 1L), 1000, 200), line("daemon") + line("isolated"))
+    expect_identical(memory_cgroup(), file.path(root, "system.slice/slurmstepd.scope/job_7/step_0/user"))
+    expect_identical(oom_kills(), 5L)
 
-    ## More data needs more
-    expect_gt(daemon_need(c(daemon = 1L, isolated = 0L), 10000, 1701),
-              daemon_need(c(daemon = 1L, isolated = 0L), 1000, 1701))
+  })
+
+  it("read a container's own group at the mount's root, where its cgroup namespace puts it", {
+
+    root <- local_cgroup_tree("/", with = "/", count = 1L)
+
+    expect_identical(memory_cgroup(), root)
+    expect_identical(oom_kills(), 1L)
+
+  })
+
+  it("give no count where there is none to read, and never fail", {
+
+    ## The host's root, which has no memory.events
+    local_cgroup_tree("/", with = character(0))
+    expect_null(memory_cgroup())
+    expect_identical(oom_kills(), NA_integer_)
+
+  })
+
+  it("give no count on cgroup v1, without the file (macOS, Windows), without an oom_kill line, or with a file they cannot read", {
+
+    ## cgroup v1: no line for the unified hierarchy
+    local_cgroup_tree("/user.slice", self = c("12:memory:/user.slice", "1:name=systemd:/user.slice"))
+    expect_identical(oom_kills(), NA_integer_)
+
+    ## No file naming this process's groups
+    local_cgroup_tree("/user.slice", self = NULL)
+    expect_identical(oom_kills(), NA_integer_)
+
+    ## A memory.events without the line
+    root <- local_cgroup_tree("/user.slice")
+    writeLines(c("low 0", "high 0"), file.path(root, "user.slice", "memory.events"))
+    expect_identical(oom_kills(), NA_integer_)
+
+    ## One that cannot be read: a directory in its place
+    root <- local_cgroup_tree("/user.slice", with = character(0))
+    dir.create(file.path(root, "user.slice", "memory.events"))
+    expect_no_warning(expect_identical(oom_kills(), NA_integer_))
+
+  })
+
+  it("read this system's own files as a count or NA, never an error", {
+
+    kills <- oom_kills()
+
+    expect_type(kills, "integer")
+    expect_length(kills, 1L)
+    expect_true(is.na(kills) || kills >= 0L)
 
   })
 
 })
 
-describe("config_kept()", {
+describe("death_cause_lines()", {
 
-  role_map <- tibble::tibble(variable = c("id", "y", paste0("wn_", 1:40)),
-                             role     = c("id", "outcome", rep("predictor", 40)))
+  it("says memory ran out, and what was counted, when the count rose while the work ran", {
 
-  configs <- tibble::tibble(
-    model             = "rf",
-    preprocessing     = "snv",
-    transformation    = c("log", "log", "none", "none"),
-    feature_selection = c("none", "correlation", "correlation", "pca")
-  )
-
-  it("counts every predictor, the most any keeps, when the fold stage built nothing", {
-
-    expect_equal(config_kept(configs, role_map), rep(40, 4))
+    expect_identical(death_cause_lines(2L), c(
+      "x" = "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes.",
+      "i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()})."
+    ))
+    expect_match(death_cause_lines(1L)[["x"]], "ended 1 process.", fixed = TRUE)
 
   })
 
-  it("takes the mean its folds kept from the stage's record, by the prep each configuration reads", {
+  it("gives turning inner daemons off as a remedy only where the run split a unit over them", {
 
-    ## correlation reads the outcome, so each transformation is its own
-    ## prep; one PCA prep serves every transformation; the training part's
-    ## prep is not a fold's
-    record <- tibble::tibble(
-      prep         = c("snv/correlation/log", "snv/correlation/log", "snv/correlation/none",
-                       "snv/correlation/none", "snv/pca", "snv/pca", "snv/pca"),
-      fold         = c("Fold1", "Fold2", "Fold1", "Fold2", "Fold1", "Fold2", "training"),
-      n_predictors = c(10L, 20L, 6L, 8L, 3L, 5L, 100L)
-    )
-
-    expect_equal(config_kept(configs, role_map, record), c(40, 15, 7, 4))
-
-  })
-
-  it("counts every predictor for a configuration the stage built nothing for", {
-
-    record <- tibble::tibble(prep = "snv/pca", fold = "Fold1", n_predictors = 3L)
-
-    expect_equal(config_kept(configs, role_map, record), c(40, 40, 40, 3))
-
-  })
-
-})
-
-describe("split_need()", {
-
-  it("adds each split configuration in flight at once: its inner daemons as daemons, and what its own daemon queues", {
-
-    ## Four configurations, started in the order 3, 1, 4, 2 on 8 daemons:
-    ## 3 (on 5) and 1 (on 2) fit together, 4 (on 2) does not beside them,
-    ## and 2 is not split
-    inner     <- c(2L, 1L, 5L, 2L)
-    kept      <- c(100, 10, 50, 20)
-    processes <- c(daemon = 1L, isolated = 1L)
-    daemon    <- daemon_need(processes, 1000, 200)
-    queue     <- function(k) DAEMON_MEMORY$queue[["base"]] + DAEMON_MEMORY$queue[["per_byte"]] * 10 * 8 * 800 * k
-
-    expect_equal(split_need(inner, c(3L, 1L, 4L, 2L), 8L, processes, n_rows = 1000, n_predictors = 200,
-                            n_train = 800, kept = kept, folds = 10L),
-                 7 * daemon + queue(50) + queue(100))
-
-    expect_identical(split_need(rep(1L, 4), 1:4, 8L, processes, 1000, 200, 800, kept, 10L), 0)
-
-  })
-
-  it("counts what a split configuration's own daemon held while its folds ran elsewhere, as measured", {
-
-    ## The queue line alone: one configuration on 2, no process of the
-    ## daemon's own counted
-    queue_at <- function(n_train, kept, folds) {
-      split_need(2L, 1L, 2L, c(daemon = 0L, isolated = 0L), n_rows = n_train, n_predictors = kept,
-                 n_train = n_train, kept = kept, folds = folds)
+    for (kills in list(2L, NA_integer_)) {
+      expect_identical(death_cause_lines(kills, split = TRUE)[[2]],
+                       "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons.")
+      expect_no_match(death_cause_lines(kills)[[2]], "inner_daemons", fixed = TRUE)
     }
-    mib <- 2^20
 
-    ## At a known frame: 10 folds of 1,000 rows by 100 predictors, 8 MB of
-    ## frames in all, a fixed 0.5 GB and 2 a byte
-    expect_equal(queue_at(1000, 100, 10L), 0.5e9 + 2 * 8e6)
-
-    ## Above what was measured: local-real at seed 307 (835 training rows,
-    ## about 242 predictors kept a fold, 10 folds), where a split daemon held
-    ## up to 478 MiB; and the largest with a model that fits nothing, 1,937
-    ## MiB on 8,272 rows of 1,701 predictors at 10 folds
-    expect_gte(queue_at(835, 242.5, 10L), 478 * mib)
-    expect_gte(queue_at(8272, 1701, 10L), 1937 * mib)
+    expect_identical(death_cause_lines(2L, "process", split = TRUE), death_cause_lines(2L, "process"))
 
   })
 
-})
+  it("names the usual causes and claims neither when the count did not rise or could not be read", {
 
-describe("check_split_memory()", {
-
-  processes <- c(daemon = 1L, isolated = 0L)
-  need_two  <- 2 * daemon_need(processes, 1000, 200)
-
-  check <- function(available, extra, reports = daemons_on(pids = 1:2, host = this_host())) {
-    collector <- log_open("evaluate")
-    local_mocked_bindings(memory_available = function() available)
-    fits <- check_split_memory(reports, extra, processes, 1000, 200,
-                               n_split = 1L, collector = collector, verb = "evaluate", unit = "configuration")
-    list(fits = fits, rows = log_close(collector))
-  }
-
-  it("leaves the plan when the daemons and the split fit", {
-
-    got <- check(need_two + 2e9, 1e9)
-
-    expect_true(got$fits)
-    expect_identical(nrow(got$rows), 0L)
+    for (kills in list(0L, NA_integer_)) {
+      lines <- death_cause_lines(kills)
+      expect_named(lines, c("i", "i"))
+      expect_identical(lines[[1]], "A daemon stops this way when the system kills it, most often for memory, or when its engine crashes.")
+    }
 
   })
 
-  it("splits nothing, with a note naming the figures, when the daemons fit and the split does not, or neither does", {
+  it("words an isolated process's cause and gives its own remedy", {
 
-    got <- check(need_two + 0.5e9, 1e9)
-    msg <- gsub("\\s+", " ", got$rows$message)
-
-    expect_false(got$fits)
-    expect_identical(got$rows$type, "note")
-    expect_match(msg, "`evaluate()` ran each configuration on one daemon: the inner daemons it would start for 1 long configuration would need about 1.0 GB on this machine",
-                 fixed = TRUE)
-    gb <- function(bytes) format(round(bytes / 1e9, 1), nsmall = 1)
-    expect_match(msg, sprintf("beside the %s GB its 2 daemons need, and %s GB is available.",
-                              gb(need_two), gb(need_two + 0.5e9)), fixed = TRUE)
-
-    expect_false(check(need_two / 2, 1e9)$fits)
-
-    ## One daemon here
-    one <- check(need_two / 2 + 0.5e9, 1e9, daemons_on(pids = 1L, host = this_host()))
-    expect_match(gsub("\\s+", " ", one$rows$message), sprintf("beside the %s GB its 1 daemon needs,", gb(need_two / 2)),
-                 fixed = TRUE)
-
-  })
-
-  it("counts only the daemons on this machine, as the check at the door does", {
-
-    ## Two here and two elsewhere: room for the two here and the split
-    elsewhere <- c(daemons_on(pids = 1:2, host = this_host()), daemons_on(pids = 3:4, host = "another-machine"))
-    expect_true(check(need_two + 2e9, 1e9, elsewhere)$fits)
-
-    ## None here: nothing to check
-    expect_true(check(1, 1e9, daemons_on(pids = 1:2, host = "another-machine"))$fits)
-
-  })
-
-})
-
-describe("memory_available()", {
-
-  it("reads what ps says the system can give processes", {
-
-    available <- memory_available()
-
-    expect_true(is.finite(available) && available > 0)
-    expect_lte(abs(available - ps::ps_system_memory()[["avail"]]), 0.2 * available)
-
-  })
-
-})
-
-describe("daemon_reports()'s host", {
-
-  it("names the machine each daemon runs on, which the memory check counts by", {
-
-    skip_on_cran()
-    local_test_daemons(2)
-
-    reports <- with_deadline(daemon_reports(character(0), "evaluate"), 30)
-
-    expect_identical(unique(vapply(reports, `[[`, character(1), "host")), Sys.info()[["nodename"]])
-
-  })
-
-})
-
-describe("check_daemon_memory()", {
-
-  need_two <- daemon_need(c(daemon = 1L, isolated = 1L), 1000, 200)
-
-  check <- function(reports, available, models = c("rf", "cubist")) {
-    collector <- log_open("evaluate")
-    local_mocked_bindings(memory_available = function() available)
-    warned <- check_daemon_memory(reports, models, TRUE, 1000, 200, collector, "evaluate")
-    list(warned = warned, rows = log_close(collector))
-  }
-
-  it("records an input warning when this machine's daemons would need more than it has, suggesting a count that fits", {
-
-    ## Four daemons here, room for two and a bit
-    got <- check(daemons_on(pids = 1:4, host = this_host()), 2.5 * need_two)
-    msg <- gsub("\\s+", " ", got$rows$message)
-
-    expect_true(got$warned)
-    expect_identical(got$rows$topic, "input")
-    expect_match(msg, "The 4 mirai daemons on this machine would need about", fixed = TRUE)
-    expect_match(msg, "and each fit of \"cubist\" runs in a process of its own beside it", fixed = TRUE)
-    expect_match(msg, "`mirai::daemons(2)` fits", fixed = TRUE)
-
-    ## Room for fewer than two: a sequential run
-    got <- check(daemons_on(pids = 1:4, host = this_host()), 1.5 * need_two)
-    expect_match(got$rows$message, "a sequential run does (`control_horizons(allow_par = FALSE)`)", fixed = TRUE)
-
-  })
-
-  it("is quiet when they fit, counts only the daemons on this machine, and notes a reading it cannot make", {
-
-    here <- function(pids) daemons_on(pids = pids, host = this_host())
-
-    expect_false(check(here(1:2), 2.5 * need_two)$warned)
-    expect_identical(nrow(check(here(1:2), 2.5 * need_two)$rows), 0L)
-
-    ## Four daemons, two on another machine
-    elsewhere <- c(here(1:2), daemons_on(pids = 3:4, host = "another-machine"))
-    expect_false(check(elsewhere, 2.5 * need_two)$warned)
-    expect_false(check(daemons_on(pids = 1:2, host = "another-machine"), 1)$warned)
-
-    unread <- check(here(1:4), NA_real_)
-    expect_false(unread$warned)
-    expect_identical(unread$rows$type, "note")
-    expect_match(unread$rows$message, "could not read the memory available", fixed = TRUE)
+    expect_identical(death_cause_lines(NA_integer_, "process"), c(
+      "i" = "A process stops this way when the system kills it, most often for memory, or when its engine crashes.",
+      "i" = "{.code control_horizons(isolate = FALSE)} starts no process for it."
+    ))
+    expect_named(death_cause_lines(3L, "process"), c("x", "i"))
 
   })
 
@@ -927,6 +919,9 @@ describe("watch_inner_daemons()", {
 
     expect_s3_class(died, "horizons_inner_daemon_died")
     expect_identical(died[c("id", "started", "connected")], list(id = "cfg_001", started = 2L, connected = 1L))
+    ## A kill by a signal is not the out-of-memory killer's
+    expect_type(died$oom_kills, "integer")
+    expect_true(is.na(died$oom_kills) || died$oom_kills == 0L)
 
     ## The same when the configuration's error is how the death showed
     fail_after <- function() {
@@ -946,37 +941,74 @@ describe("watch_inner_daemons()", {
 
   })
 
-})
+  it("puts the out-of-memory count's rise over the work on the death's record", {
 
-describe("dispatch_configs() and an inner daemon's death", {
+    connected <- 2L
+    counts    <- c(7L, 9L)
+    local_mocked_bindings(connected_daemons = function() connected,
+                          oom_kills         = function() { k <- counts[[1]]; counts <<- counts[-1]; k })
 
-  it("stops as systemic with the rows so far, naming the configuration and the setting that turns inner daemons off", {
+    died <- watch_inner_daemons({ connected <- 1L; "row" }, 2L, "cfg_001")
 
-    configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002"), model = "plsr", feature_selection = "none")
-    died    <- structure(list(id = "cfg_002", started = 2L, connected = 1L), class = "horizons_inner_daemon_died")
-    values  <- list(tibble::tibble(config_id = "cfg_001", status = "success"), died)
-
-    local_mocked_bindings(connected_daemons = function() 3L)
-    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
-      list(data = values[[.args$config_i]])
-    }, .package = "mirai")
-
-    finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
-
-    err <- expect_error(
-      dispatch_configs(configs, c(1, 1), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
-                       finish = function(i, row) NULL, inner = c(1L, 2L)),
-      class = "horizons_error_systemic"
-    )
-
-    msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
-    expect_match(msg, "An inner mirai daemon running configuration \"cfg_002\"'s folds stopped while it ran", fixed = TRUE)
-    expect_match(msg, "1 of the 2 inner daemons `evaluate()` started on its daemon was gone after it.", fixed = TRUE)
-    expect_match(msg, "`control_horizons(inner_daemons = FALSE)` runs each configuration on one daemon.", fixed = TRUE)
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(died$oom_kills, 2L)
 
   })
+
+})
+
+describe("run_on_inner_daemons()", {
+
+  it("runs the unit again on its own daemon, once, without inner daemons, after one of them stops, resetting them first", {
+
+    calls <- character(0)
+
+    local_mocked_bindings(
+      start_inner_daemons = function(...) TRUE,
+      watch_inner_daemons = function(expr, n, id) {
+        expr
+        structure(list(id = id, started = n, connected = n - 1L, oom_kills = 2L), class = "horizons_inner_daemon_died")
+      }
+    )
+    local_mocked_bindings(
+      daemons = function(n, ...) calls <<- c(calls, paste("daemons", n)),
+      info    = function(...) c(completed = 4L),
+      .package = "mirai"
+    )
+
+    run   <- function(on_inner) {
+      calls <<- c(calls, paste("run", on_inner))
+      tibble::tibble(config_id = "cfg_001", on_inner = on_inner)
+    }
+    value <- run_on_inner_daemons(run, 3L, tibble::tibble(config_id = "cfg_001", model = "rf", feature_selection = "none"))
+
+    expect_identical(calls, c("run TRUE", "daemons 0", "run FALSE", "daemons 0"))
+    expect_false(value$on_inner)
+    expect_identical(attr(value, "inner_daemons"),
+                     list(daemons = 3L, started = TRUE, completed = 0L, died = 1L, oom_kills = 2L))
+
+  })
+
+  it("records no death, and the tasks the inner daemons ran, when none stops", {
+
+    completed <- 4L
+
+    local_mocked_bindings(start_inner_daemons = function(...) TRUE,
+                          watch_inner_daemons = function(expr, n, id) expr)
+    local_mocked_bindings(daemons = function(...) NULL,
+                          info    = function(...) c(completed = completed),
+                          .package = "mirai")
+
+    value <- run_on_inner_daemons(function(on_inner) { completed <<- 10L; "row" }, 2L,
+                                  tibble::tibble(config_id = "cfg_001", model = "rf", feature_selection = "none"))
+
+    expect_identical(attr(value, "inner_daemons"),
+                     list(daemons = 2L, started = TRUE, completed = 6L, died = 0L, oom_kills = NA_integer_))
+
+  })
+
+})
+
+describe("dispatch_configs() and inner daemons", {
 
   it("sends each configuration's daemons with its task and keeps its row's record of them apart", {
 
@@ -987,7 +1019,8 @@ describe("dispatch_configs() and an inner daemon's death", {
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
       sent[[length(sent) + 1L]] <<- .args$inner
       row <- tibble::tibble(config_id = configs$config_id[.args$config_i], status = "success")
-      attr(row, "inner_daemons") <- list(daemons = .args$inner, started = .args$inner > 1L, completed = 0L)
+      attr(row, "inner_daemons") <- list(daemons = .args$inner, started = .args$inner > 1L, completed = 0L, died = 0L,
+                                         oom_kills = NA_integer_)
       list(data = row)
     }, .package = "mirai")
 
@@ -1021,7 +1054,7 @@ describe("dispatch_configs() and an inner daemon's death", {
 
 describe("inner_daemons_tree_line() and log_inner_daemons()", {
 
-  it("words the tree's line for one configuration and several, for the setting off, and for memory", {
+  it("words the tree's line for one configuration and several, and for the setting off", {
 
     expect_identical(inner_daemons_tree_line(c(5L, 2L, 2L, 1L), c(5L, 2L, 2L, 1L), TRUE, TRUE),
                      "Inner daemons: 3 long configurations run their folds on 5, 2 and 2 (control_horizons(inner_daemons = FALSE) turns it off)")
@@ -1031,8 +1064,6 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
                      "Inner daemons: off, as asked; 2 long configurations run each on one daemon")
     expect_identical(inner_daemons_tree_line(c(2L, 1L), c(1L, 1L), FALSE, TRUE),
                      "Inner daemons: off, as asked; 1 long configuration runs on one daemon")
-    expect_identical(inner_daemons_tree_line(c(2L, 1L), c(1L, 1L), TRUE, TRUE),
-                     "Inner daemons: none, since they would not fit in this machine's memory (see the log)")
     expect_null(inner_daemons_tree_line(c(1L, 1L), c(1L, 1L), TRUE, TRUE))
 
   })
@@ -1057,10 +1088,10 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
   ## daemons connected, the second's and third's did not, the fourth ran
   ## whole
   records <- list(
-    cfg_001 = list(daemons = 2L, started = TRUE, completed = 6L),
-    cfg_002 = list(daemons = 2L, started = FALSE, completed = 0L),
-    cfg_003 = list(daemons = 2L, started = FALSE, completed = 0L),
-    cfg_004 = list(daemons = 1L, started = FALSE, completed = 0L)
+    cfg_001 = list(daemons = 2L, started = TRUE, completed = 6L, died = 0L, oom_kills = NA_integer_),
+    cfg_002 = list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_),
+    cfg_003 = list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_),
+    cfg_004 = list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_)
   )
   ids  <- names(records)
   plan <- c(2L, 2L, 2L, 1L)
@@ -1121,6 +1152,67 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
     expect_identical(rows$ids, list(c("cfg_001", "cfg_002", "cfg_003")))
     expect_match(rows$message, "as `control_horizons(inner_daemons = FALSE)` asked; it would have run the folds of 3 long configurations on inner daemons.",
                  fixed = TRUE)
+
+  })
+
+  it("notes the units that ran again on their own daemon after their inner daemons stopped, with what the count says, and names them nowhere else", {
+
+    again_note <- function(rows) rows[grepl("stopped while", rows$message, fixed = TRUE), ]
+
+    ## The first configuration's inner daemons connected and one stopped,
+    ## the out-of-memory count up by one
+    recs         <- records
+    recs$cfg_001 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 1L, oom_kills = 1L)
+    rows         <- notes(recs = recs, pinned = FALSE)
+    again        <- again_note(rows)
+
+    expect_identical(again$type, "note")
+    expect_identical(again$ids, list("cfg_001"))
+    expect_match(again$message, "The inner daemons `evaluate()` started for 1 configuration stopped while it ran, so it ran again on its own daemon, without them:",
+                 fixed = TRUE)
+    expect_match(again$message, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
+                 fixed = TRUE)
+    expect_match(again$message, "`control_horizons(inner_daemons = FALSE)` starts no inner daemons.", fixed = TRUE)
+
+    ## Not also among those that ran on inner daemons, nor among those that
+    ## can differ in rounding: it ran unsplit
+    expect_false(any(grepl("ran the folds of", rows$message, fixed = TRUE)))
+    expect_false(any(grepl("could not pin BLAS", rows$message, fixed = TRUE)))
+
+    ## Two: the largest count is said, not their sum, since two units on
+    ## one machine can both have seen the same kill; one with no count is
+    ## left out; with none, no claim
+    recs$cfg_002 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 2L, oom_kills = 3L)
+    two <- again_note(notes(recs = recs))
+    expect_identical(two$ids, list(c("cfg_001", "cfg_002")))
+    expect_match(two$message, "started for 2 configurations stopped while they ran, so they ran again on their own daemons, without them:",
+                 fixed = TRUE)
+    expect_match(two$message, "ended 3 processes", fixed = TRUE)
+
+    recs$cfg_001$oom_kills <- NA_integer_
+    expect_match(again_note(notes(recs = recs))$message, "ended 3 processes", fixed = TRUE)
+
+    recs$cfg_002$oom_kills <- NA_integer_
+    none <- again_note(notes(recs = recs))
+    expect_no_match(none$message, "Memory ran out", fixed = TRUE)
+    expect_match(none$message, "A daemon stops this way when the system kills it, most often for memory", fixed = TRUE)
+
+  })
+
+  it("words the summary's line on the units that ran again, and gives none when no unit did", {
+
+    recs         <- records
+    recs$cfg_001 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 1L, oom_kills = 1L)
+
+    expect_identical(inner_retry_tree_line(recs, "configuration"),
+                     "Inner daemons: 1 configuration ran again on its own daemon after its inner daemons stopped (see the log)")
+
+    recs$cfg_002 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 1L, oom_kills = NA_integer_)
+    expect_identical(inner_retry_tree_line(recs, "member"),
+                     "Inner daemons: 2 members ran again on their own daemons after their inner daemons stopped (see the log)")
+
+    expect_null(inner_retry_tree_line(records))
+    expect_null(inner_retry_tree_line(list()))
 
   })
 
@@ -1347,6 +1439,48 @@ describe("run_isolated()", {
     expect_match(msg, "(mirai's `errorValue` 19, Connection reset)", fixed = TRUE)
     expect_match(msg, "control_horizons(isolate = FALSE)", fixed = TRUE)
     expect_identical(connected_daemons(), 0L)
+
+  })
+
+  it("says memory ran out when the out-of-memory count rose while its process ran, and names the usual causes when it did not", {
+
+    skip_on_os("windows")
+
+    ## The count read before the process starts and as its death is met
+    die <- function(counts) {
+      reads <- 0L
+      local_mocked_bindings(oom_kills = function() {
+        reads <<- reads + 1L
+        counts[[min(reads, length(counts))]]
+      })
+      err <- expect_error(
+        with_deadline(run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit"), 30),
+        class = "horizons_error_process_died"
+      )
+      conditionMessage(err)
+    }
+
+    rose <- die(c(5L, 6L))
+    expect_match(gsub("\\s+", " ", rose), "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
+                 fixed = TRUE)
+    expect_match(gsub("\\s+", " ", rose), "`control_horizons(isolate = FALSE)` starts no process for it.", fixed = TRUE)
+
+    flat <- die(c(5L, 5L))
+    expect_no_match(flat, "Memory ran out", fixed = TRUE)
+    expect_match(gsub("\\s+", " ", flat), "A process stops this way when the system kills it, most often for memory, or when its engine crashes.",
+                 fixed = TRUE)
+
+    ## A row keeps tune's note of it within condition_summary()'s 300
+    ## characters, which cuts a longer text: either way it is kept whole
+    for (msg in list(rose, flat)) {
+      kept <- condition_summary(msg)
+      expect_lte(nchar(kept), 300L)
+      expect_false(endsWith(kept, "..."))
+      expect_true(endsWith(kept, "`control_horizons(isolate = FALSE)` starts no process for it."))
+    }
+
+    ## The deaths recorded here for a Bayesian search, taken so none is left
+    take_process_deaths()
 
   })
 

@@ -210,8 +210,15 @@
 #' many, are a line in the progress tree and a note on the `log`.
 #' `control_horizons(inner_daemons = FALSE)`, or `options(horizons.inner_daemons
 #' = FALSE)`, runs every config on one daemon, which the `log` notes when a
-#' config would have had inner daemons. A split is made only when its inner
-#' daemons fit in this machine's memory (see below).
+#' config would have had inner daemons. A split never uses more cores than
+#' the daemons set, but it uses more memory: each inner daemon is a process
+#' of its own holding about one fold's data, and the config's daemon holds
+#' the folds' data while they run. An inner daemon that stops while its
+#' config runs (killed for memory, say) does not stop the run: the config is
+#' run again on its own daemon, without inner daemons, once, which gives the
+#' row an unsplit run gives, and the `log` notes it, with what the system
+#' counted of the cause (below), and the progress tree's summary says how
+#' many ran again.
 #'
 #' Every process that fits runs BLAS and OpenMP on one thread, as is usual
 #' for a pool inside a pool: the inner daemons from their start, and each
@@ -271,8 +278,7 @@
 #' A daemon that dies stops the run with `horizons_error_systemic`, the rows
 #' finished so far as its `results` (and in `output_dir`): on the configs
 #' axis when its configuration's task comes back as mirai's `errorValue` 19,
-#' or fewer of its inner daemons are connected after it than before, and
-#' on the resamples axis when fewer daemons are connected after a
+#' and on the resamples axis when fewer daemons are connected after a
 #' configuration than before it, since tune reads a death as a failure of
 #' its own. That count cannot tell a death from a daemon exiting under
 #' `maxtasks`, `idletime` or `walltime`, so on the resamples axis such an exit
@@ -328,23 +334,24 @@
 #' not relayed, and a warning raised while a daemon loads horizons itself is
 #' dropped.
 #'
-#' A parallel run checks, before anything is drawn, that the daemons on this
-#' machine fit in the memory it has. Each daemon holds a copy of the run's
-#' data and, while it fits a model whose fits are isolated, that fit's
-#' process beside it; what one needs is estimated from the run's rows and
-#' predictors, by a rule fitted to measured runs, so it is approximate. When
-#' the daemons on this machine (each names its machine in the check at the
-#' door) would need more than the memory available, `evaluate()` warns once,
-#' with class `horizons_warning_input`, naming the count that fits, records
-#' it on the `log`, and under `verbose` the tree's parallel line says "more
-#' memory than available"; the run goes on. The memory available is
-#' `ps::ps_system_memory()`'s, which under a container's or `systemd-run`'s
-#' memory cap is the machine's, not the cap's. Daemons on another machine
-#' are not checked. When a configuration is to run on inner daemons, they
-#' are counted too, each as a daemon of the run, with what its
-#' configuration's daemon holds while they run its folds; when
-#' they would not fit beside the daemons, no configuration is split, and a
-#' note on the `log` gives the figures.
+#' `evaluate()` does not check memory: how many daemons to set is the
+#' user's. Each daemon holds a copy of the run's data and, while it fits a
+#' model whose fits are isolated, that fit's process beside it, and a config
+#' on inner daemons adds them (see "Inner daemons"). When a run needs more
+#' memory than the machine or its job allows, then depending on the system
+#' it slows down while memory swaps, or a daemon is killed (by the kernel's
+#' out-of-memory killer, or by the job's memory limit, and the kill can stop
+#' this session too, with no message), or an allocation fails with an R
+#' error. A daemon of the pool that dies stops the run as above; an inner
+#' daemon that dies costs its config a second run (see "Inner daemons"). On
+#' the configs axis the stop says memory ran out when the system counted an
+#' out-of-memory kill while the config ran (Linux, with cgroup v2), and
+#' otherwise names the usual causes, memory or an engine crashing, and
+#' claims neither. On the resamples axis, where a daemon exiting under
+#' `maxtasks` looks the same, it says fewer daemons were connected after the
+#' config than before it, and says memory ran out only when the count rose.
+#' A stopped run keeps the configs that finished in `output_dir`, and calling
+#' `evaluate()` again with it, on fewer daemons, resumes from them.
 #'
 #' @section Isolated fits:
 #' A model whose engine keeps state from one fit to the next in the process
@@ -361,7 +368,8 @@
 #' in the process that asked, with their classes, so a configuration records
 #' them as it would. A fit's process that ends without its result (killed,
 #' most often for memory) fails its configuration, whatever fold or stage it
-#' was, with `error_message` saying so and `class`
+#' was, with `error_message` saying so, and that memory ran out when the
+#' system counted it (see "Parallelism"), and `class`
 #' `horizons_error_process_died`, and the run goes on, since no daemon died.
 #' `control_horizons(isolate = FALSE)`, or `options(horizons.isolate =
 #' FALSE)`, fits them in the process that runs the configuration instead;
@@ -722,18 +730,9 @@ evaluate <- function(x,
   ## engines, the PLS engine among them), so they must run this session's
   ## horizons and load the configurations' packages: checked here, before
   ## anything is drawn.
-  ## The daemons on this machine against the memory it has, for this run's
-  ## data, said once and on the tree's parallel line
-  short_memory <- FALSE
-
   if (axis$axis != "sequential") {
-    reports <- check_parallel_workers("evaluate", needed_packages(configs$model, configs$feature_selection), collector,
-                                      results = results_so_far(list()))
-    ### The table a daemon holds: the whole axis, masked columns included
-    short_memory <- check_daemon_memory(reports, configs$model, control$isolate,
-                                        n_rows       = nrow(analysis),
-                                        n_predictors = length(axis_columns(role_map)),
-                                        collector    = collector, verb = "evaluate")
+    check_parallel_workers("evaluate", needed_packages(configs$model, configs$feature_selection), collector,
+                           results = results_so_far(list()))
   }
 
   ## Without mirai's dispatcher the configs axis runs as asked, but loses the
@@ -1063,8 +1062,7 @@ evaluate <- function(x,
 
     ## A parallel axis has two daemons or more
     for (line in parallel_tree_lines(axis$axis, plan_workers, configs$model, control$isolate,
-                                     no_dispatcher = no_dispatcher, short_memory = short_memory,
-                                     debug_off = allow_par && debug)) {
+                                     no_dispatcher = no_dispatcher, debug_off = allow_par && debug)) {
       cat(paste0("\u2502  ", line, "\n"))
     }
 
@@ -1282,6 +1280,10 @@ evaluate <- function(x,
   ## Step 8: Config loop (sequential or parallel)
   ## -----------------------------------------------------------------------
 
+  ## The configs axis's line on configurations that ran again without their
+  ## inner daemons, which only it can have
+  retry_line <- NULL
+
   if (!axis$dispatch_configs) {
 
     ## -------------------------------------------------------------------
@@ -1462,10 +1464,7 @@ evaluate <- function(x,
     ## longest first by, and the daemons each one's folds run on, from the
     ## daemons connected now (inner_daemon_plan())
     pending_costs <- config_costs(pending_configs, n_train)
-    plan          <- inner_daemon_plan(pending_costs, configs$model, cv_folds, control, reports,
-                                       n_rows = nrow(analysis), n_predictors = length(axis_columns(role_map)),
-                                       n_train = n_train, kept = config_kept(pending_configs, role_map, fold_stage),
-                                       collector = collector, verb = "evaluate", unit = "configuration")
+    plan          <- inner_daemon_plan(pending_costs, cv_folds, control)
     planned       <- plan$planned
     inner_plan    <- plan$inner
     blas_pinned   <- plan$pinned
@@ -1511,11 +1510,12 @@ evaluate <- function(x,
                  call           = eval_env)
     }
 
-    ## A daemon that dies, a pool left with none, a daemon that cannot read
-    ## the payload, or a configuration's inner daemon that dies stops the
-    ## run in the window, with the rows so far, which are checkpointed; a
-    ## package missing on a daemon comes back as the worker's error, and is
-    ## systemic here.
+    ## A daemon that dies, a pool left with none, or a daemon that cannot
+    ## read the payload stops the run in the window, with the rows so far,
+    ## which are checkpointed; a configuration whose inner daemon dies runs
+    ## again on its own daemon in its task, and its row comes back as any
+    ## other; a package missing on a daemon comes back as the worker's
+    ## error, and is systemic here.
     stop_on_worker_death(
       dispatch_configs(configs = pending_configs, costs = pending_costs, payload_path = payload_path,
                        finished = finished, rows_so_far = rows_so_far, finish = finish,
@@ -1530,6 +1530,10 @@ evaluate <- function(x,
     ## its own daemon, which costs time only
     log_inner_daemons(collector, pending_configs$config_id, planned, inner_plan, control$inner_daemons,
                       blas_pinned, finished$inner)
+
+    ## The configurations that ran again without their inner daemons, a line
+    ## in the summary
+    retry_line <- inner_retry_tree_line(finished$inner, "configuration")
 
   }
 
@@ -1685,6 +1689,7 @@ evaluate <- function(x,
     ))
 
     if (!is.null(stop_line)) cat(paste0("\u2502  ", stop_line, "\n"))
+    if (!is.null(retry_line)) cat(paste0("\u2502  ", retry_line, "\n"))
 
     if (is.na(best_config_id)) {
 
@@ -2577,7 +2582,9 @@ abort_breaker_trip <- function(breaker,
 #' iteration, stops the search quietly. So the connected daemons are read
 #' before the unit and after it, on its return and on its error, and fewer
 #' after is a death. A daemon that exits under `maxtasks`, `idletime` or
-#' `walltime` lowers the count too, and the count cannot tell the two apart.
+#' `walltime` lowers the count too, and the count cannot tell the two apart;
+#' the out-of-memory count, read beside it ([oom_kills()]), says memory ran
+#' out when it rose over the unit.
 #' With fewer than two connected before the unit, the run stops at once
 #' ([abort_no_daemons()]): tune would run the unit sequentially, silently,
 #' which is the gate [check_parallel_backend()] keeps before the run. On the
@@ -2606,7 +2613,8 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 
   if (daemons) {
 
-    before <- connected_daemons()
+    before       <- connected_daemons()
+    kills_before <- oom_kills()
 
     if (before < 2L) {
       abort_no_daemons(results, output_dir = output_dir, verb = verb, connected = before, call = call)
@@ -2614,7 +2622,8 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 
   }
 
-  fell <- function() daemons && connected_daemons() < before
+  fell  <- function() daemons && connected_daemons() < before
+  kills <- function() oom_kills() - kills_before
 
   ## One handler for both cases. try_fetch() nests its handlers, so with one
   ## per class the systemic error raised for one would be caught by another
@@ -2625,13 +2634,13 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 
     if (!missing && !fell()) return(rlang::zap())
 
-    abort_worker_death(e, missing, results, output_dir, verb, call)
+    abort_worker_death(e, missing, results, output_dir, verb, call, kills = if (!missing) kills())
 
   }
 
   value <- rlang::try_fetch(expr, error = died)
 
-  if (fell()) abort_worker_death(NULL, FALSE, results, output_dir, verb, call)
+  if (fell()) abort_worker_death(NULL, FALSE, results, output_dir, verb, call, kills = kills())
 
   value
 
@@ -2644,11 +2653,16 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 #' @param missing Logical(1). Whether `cause` is a package missing where the
 #'   unit ran.
 #' @param results,output_dir,verb,call As [stop_on_worker_death()]'s.
+#' @param kills Integer(1). The out-of-memory count's rise over the unit
+#'   ([oom_kills()]), `NA` when it could not be read. When it rose the
+#'   message says memory ran out ([death_cause_lines()]); otherwise it says
+#'   only what the count of daemons shows, since a daemon that exits under
+#'   its own limit is not a death.
 #' @return Does not return; aborts with class `horizons_error_systemic`
 #'   (kind `run`), chained to `cause`.
 #' @keywords internal
 #' @noRd
-abort_worker_death <- function(cause, missing, results, output_dir, verb, call) {
+abort_worker_death <- function(cause, missing, results, output_dir, verb, call, kills = NA_integer_) {
 
   summary <- if (missing) condition_summary(cause)
 
@@ -2665,6 +2679,7 @@ abort_worker_death <- function(cause, missing, results, output_dir, verb, call) 
     } else {
       "Fewer mirai daemons were connected after the work than before it: one died, or exited under {.arg maxtasks}, {.arg idletime} or {.arg walltime}, which the count cannot tell apart."
     },
+    if (!missing && isTRUE(kills > 0L)) death_cause_lines(kills),
     resume_hint(results, output_dir)
   ), kind = "run", class = "horizons_error_systemic", parent = cause,
   results = results, call = call)
@@ -4104,8 +4119,7 @@ check_window_gaps <- function(x, preprocessing = x$config$configs$preprocessing,
 #' @param results The verb's results table with no rows, which a stop
 #'   before the first unit carries, so it has the shape of one after it.
 #' @param call The frame a refusal reports: the verb's.
-#' @return The daemons' reports ([daemon_reports()]), invisibly, for the
-#'   memory check.
+#' @return The daemons' reports ([daemon_reports()]), invisibly.
 #' @keywords internal
 #' @noRd
 check_parallel_workers <- function(verb, needed, collector, results = NULL, call = rlang::caller_env()) {
@@ -4176,27 +4190,29 @@ running_under_load_all <- function() {
 #' (`horizons_error_no_daemons`). A daemon's own error is raised again as
 #' the condition it was ([task_value()]); any other error value, a daemon's
 #' death among them, stops the call as systemic, as it does on the configs
-#' axis ([abort_task_ended()]). Both stops carry `results`.
+#' axis ([abort_task_ended()]), its message reading the out-of-memory count
+#' taken before the check ([oom_kills()]). Both stops carry `results`.
 #'
 #' @param packages Character. The packages the run needs.
 #' @param verb Character(1). The verb asking.
 #' @param results The verb's results table with no rows, for a stop.
 #' @param call The frame a refusal reports.
-#' @return List, one report per task: `pid` (integer), `host` (the machine's
-#'   name, which the memory check reads), `version` (character, `NA` when
-#'   horizons cannot be loaded) and `missing` (character). A seam, so a test
-#'   can report other daemons.
+#' @return List, one report per task: `pid` (integer), `version`
+#'   (character, `NA` when horizons cannot be loaded) and `missing`
+#'   (character). A seam, so a test can report other daemons.
 #' @keywords internal
 #' @noRd
 daemon_reports <- function(packages, verb = "evaluate", results = NULL, call = rlang::caller_env()) {
 
   packages <- unique(c("horizons", packages))
 
+  ## The out-of-memory count before the check, for a death's message
+  kills_before <- oom_kills()
+
   ## A mirai_map, whose `[` collects; its elements are plain mirai
   tasks <- unclass(mirai::everywhere({
     loads <- vapply(packages, requireNamespace, logical(1), quietly = TRUE)
     list(pid     = Sys.getpid(),
-         host    = Sys.info()[["nodename"]],
          version = if (loads[["horizons"]]) as.character(utils::packageVersion("horizons")) else NA_character_,
          missing = packages[!loads])
   }, .args = list(packages = packages), .compute = NULL))
@@ -4210,7 +4226,7 @@ daemon_reports <- function(packages, verb = "evaluate", results = NULL, call = r
   }
 
   lapply(tasks, function(task) task_value(task$data, function(value) {
-    abort_task_ended(value, NULL, results, verb = verb, call = call)
+    abort_task_ended(value, NULL, results, verb = verb, kills = oom_kills() - kills_before, call = call)
   }))
 
 }
@@ -4412,14 +4428,14 @@ prepare_worker <- function(models, selections) {
 #'   records still on it for the parent to lift, any warning raised in the
 #'   worker's own steps before the unit rendered in its `warnings` with the
 #'   unit's, and its inner daemons as the attribute
-#'   `"inner_daemons"`: `daemons` (`inner`), `started` (whether they
-#'   connected) and `completed` (the tasks they ran for it, past their
-#'   set-up). When the file at
+#'   `"inner_daemons"` ([run_on_inner_daemons()]'s record: `daemons`,
+#'   `started`, `completed`, `died` and `oom_kills`). A configuration whose
+#'   inner daemons stopped ran again here without them, and its row is that
+#'   run's. When the file at
 #'   `payload_path`, or one of its fold preparations, cannot be read,
 #'   instead, a list of class `horizons_run_file_unread` holding the `path`,
 #'   the `reason` (what base R said, any warning before the error, or that
-#'   the file holds another preparation) and what the `file` holds; when an
-#'   inner daemon died, the record [watch_inner_daemons()] returns.
+#'   the file holds another preparation) and what the `file` holds.
 #' @keywords internal
 #' @noRd
 

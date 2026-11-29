@@ -532,52 +532,6 @@ FIT_ARG_NAMES <- c(
   "pkg_version"
 )
 
-# What one mirai daemon on this machine needs for a run, in bytes, by the
-# processes it holds: the daemon itself, and, when the run fits a model whose
-# fits are isolated (MODEL_SPECS' `isolate`), that fit's process beside it.
-# Each is `base` plus `per_byte` times the run's data, its rows times its
-# predictors times 8 bytes (daemon_need(), R/utils-parallel.R). Each line
-# goes through two measured points, at 1,047 rows by 1,701 predictors (14.2 MB
-# of data) and at 10,341 rows by 1,701 (140.7 MB), and is rounded up (`base`
-# to 0.05 GB, `per_byte` to 0.5), so it lies above both:
-#
-# - The daemon: its peak less its size once connected (0.08 GB), the largest
-#   measured at each size: 1.58 GB at 1,047 rows (a grid of every model on
-#   eight daemons, through evaluate() and fit()) and 3.08 GB at 10,341 rows
-#   (elastic net and xgboost configurations, in fit(); Cubist configurations
-#   with their fits isolated peaked at 2.46 GB).
-# - The isolated fit's process: its peak, the largest measured, a Cubist fit
-#   at 100 committees: 0.64 GB on a 750-row fold of 1,691 predictors and
-#   1.25 GB on a 7,444-row fold after correlation selection (about 360
-#   predictors).
-# - What a daemon whose configuration runs its folds on inner daemons holds
-#   above its size at the configuration's start while they run
-#   (split_need()): a fixed part, and a part per byte of the configuration's
-#   fold frames (the training rows by the predictors it keeps, one frame a
-#   fold), since tune sends a call's folds out at once and the daemon keeps
-#   each one's message until an inner daemon takes it. The per-byte part is
-#   2, above the 1.2 to 1.8 times the folds' frames measured with a model
-#   that fits nothing on 8,272 rows by 360 and 1,701 predictors, at 5 and 10
-#   folds and 2 to 10 inner daemons (up to 1,937 MiB, at 1,701 predictors,
-#   10 folds and 2 inner daemons). At small frames the fixed part dominates:
-#   on local-real at seed 307 (835 training rows, a correlation selection
-#   keeping about 242 predictors a fold, 10 folds, 16 MB of folds' frames)
-#   the split daemons held up to 478 MiB (cubist on 2 inner daemons; 317
-#   MiB xgboost on 5, 91 and 7 MiB svm_rbf and elastic net on 2), so the
-#   fixed part is that, less the per-byte part, rounded up to 0.05 GB.
-#   The inner daemons themselves are counted at the daemon's line, which is
-#   above what one holds (one fold's frame, not the run's data): on that
-#   run they peaked at 0.38 to 0.71 GB against its 1.62 GB, which the
-#   release benchmark recalibrates at library scale.
-#
-# A run of other models, selections or committees can need more or less, so
-# the warning calls the estimate approximate.
-DAEMON_MEMORY <- list(
-  daemon   = c(base = 1.45e9, per_byte = 12),
-  isolated = c(base = 0.6e9, per_byte = 5),
-  queue    = c(base = 0.5e9, per_byte = 2)
-)
-
 # How the message starts when a process horizons started for one call
 # (run_isolated(), R/utils-parallel.R) ends without its result. tune keeps an
 # error raised inside a fit only as its text, so check_tune_result() finds a

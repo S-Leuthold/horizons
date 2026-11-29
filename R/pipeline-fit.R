@@ -301,8 +301,9 @@
 #'   large runs its folds on inner daemons its task starts on its daemon,
 #'   within the daemons set, as [evaluate()]'s configurations do ("Inner
 #'   daemons" there; `control_horizons(inner_daemons = FALSE)` runs every
-#'   member on one daemon). The progress tree prints each member's block, in
-#'   rank order, once every member is in.
+#'   member on one daemon); one whose inner daemon stops runs again on its
+#'   own daemon without them, as a configuration does. The progress tree
+#'   prints each member's block, in rank order, once every member is in.
 #' * `"auto"` (default): `"configs"` when there are at least as many members
 #'   as `cv_folds`, otherwise `"resamples"`, so the default five members on
 #'   [configure()]'s default five folds are fitted on the members axis, and
@@ -335,10 +336,12 @@
 #' daemons all exit during one of tune's calls waits inside tune, and a
 #' daemon whose library loses a package after the check before the run
 #' fails the member with tune's "Argument 1 must be a data frame or a named
-#' atomic vector". Before anything is fitted, a parallel `fit()` checks that
-#' the daemons on this machine fit in its memory, as [evaluate()] does
-#' ("Parallelism" there), warning with class `horizons_warning_input` when
-#' they would not.
+#' atomic vector". `fit()` does not check memory, and a run that needs more
+#' than the machine or its job allows goes as in [evaluate()]
+#' ("Parallelism" there). On the members axis a daemon's death says memory
+#' ran out when the system counted an out-of-memory kill while the member
+#' ran, and otherwise names the usual causes and claims neither; on the
+#' folds axis it says memory ran out only when the count rose.
 #'
 #' Each `cubist` fit runs in a process of its own, wherever it runs, as in
 #' [evaluate()] ("Isolated fits" there), so a member's results depend on the
@@ -659,23 +662,14 @@ fit <- function(x,
   ## PLS engine among them, so every daemon must run this session's
   ## horizons; and it must load the members' packages, their engines' and
   ## their feature selections': checked before anything is drawn
-  ## The daemons on this machine against the memory it has, for this run's
-  ## data, said once and on the tree's parallel line
-  short_memory <- FALSE
-  n_daemons    <- NA_integer_
-  reports      <- NULL
+  n_daemons <- NA_integer_
 
   if (allow_par) {
     ### Read before the check, which spends a task on each daemon and so can
     ### end a pool set with `maxtasks`
     n_daemons <- connected_daemons()
-    reports   <- check_parallel_workers("fit", needed_packages(member_configs$model, member_configs$feature_selection),
-                                        collector, results = member_results(list()))
-    ### The table a daemon holds: the whole axis, masked columns included
-    short_memory <- check_daemon_memory(reports, member_configs$model, control$isolate,
-                                        n_rows       = nrow(x$data$analysis),
-                                        n_predictors = length(axis_columns(role_map)),
-                                        collector    = collector, verb = "fit")
+    check_parallel_workers("fit", needed_packages(member_configs$model, member_configs$feature_selection),
+                           collector, results = member_results(list()))
   }
 
   ## configure() stores the screening and the final re-tune budgets
@@ -1020,8 +1014,7 @@ fit <- function(x,
     ## A parallel fit runs its members, or the members' folds, on the daemons
     for (line in parallel_tree_lines(axis$axis, n_daemons,
                                      member_configs$model, control$isolate,
-                                     no_dispatcher = no_dispatcher, short_memory = short_memory,
-                                     debug_off = par_by_user && debug)) {
+                                     no_dispatcher = no_dispatcher, debug_off = par_by_user && debug)) {
       cat(paste0("\u2502  ", line, "\n"))
     }
 
@@ -1126,6 +1119,10 @@ fit <- function(x,
     }
   }
 
+  ## The members axis's line on members that ran again without their inner
+  ## daemons, which only it can have
+  retry_line <- NULL
+
   if (!members_axis) {
 
     ## -------------------------------------------------------------------
@@ -1183,9 +1180,10 @@ fit <- function(x,
     ## folds on inner daemons its task starts, within the daemons set
     ## (split_plan()), each member's result collected into its rank's place
     ## as it finishes, and those in flight cancelled when the call stops. A
-    ## daemon that dies, a pool left with none, or a member's inner daemon
-    ## that dies stops the call as systemic with the members so far, as on
-    ## every axis. fit() has no output_dir, so each task carries its member's
+    ## daemon that dies, or a pool left with none, stops the call as systemic
+    ## with the members so far, as on every axis; a member whose inner daemon
+    ## dies runs again on its own daemon in its task. fit() has no
+    ## output_dir, so each task carries its member's
     ## data (member_payload()): the session holds one copy of the rows for
     ## each member in flight, since mirai keeps a task's message until it is
     ## collected. A member's result exists only here once it returns, so a
@@ -1193,10 +1191,7 @@ fit <- function(x,
     ## other axes; their rows are on the error.
 
     member_costs <- config_costs(member_rows, nrow(train_Fit))
-    plan         <- inner_daemon_plan(member_costs, member_rows$model, cv_folds, control, reports,
-                                      n_rows = nrow(x$data$analysis), n_predictors = length(axis_columns(role_map)),
-                                      n_train = nrow(train_Fit), kept = config_kept(member_rows, role_map, fold_stage),
-                                      collector = collector, verb = "fit", unit = "member")
+    plan         <- inner_daemon_plan(member_costs, cv_folds, control)
     planned      <- plan$planned
     inner_plan   <- plan$inner
     blas_pinned  <- plan$pinned
@@ -1272,6 +1267,10 @@ fit <- function(x,
     ## own daemon, which costs time only
     log_inner_daemons(collector, member_rows$config_id, planned, inner_plan, control$inner_daemons,
                       blas_pinned, inner_records, verb = "fit", unit = "member")
+
+    ## The members that ran again without their inner daemons, a line in the
+    ## summary
+    retry_line <- inner_retry_tree_line(inner_records, "member")
 
   }
 
@@ -1500,6 +1499,7 @@ fit <- function(x,
 
     if (!is.null(stop_line)) cat(paste0("\u2502  \u251C\u2500 ", stop_line, "\n"))
     if (!is.null(kept_line)) cat(paste0("\u2502  \u251C\u2500 ", kept_line, "\n"))
+    if (!is.null(retry_line)) cat(paste0("\u2502  \u251C\u2500 ", retry_line, "\n"))
 
     if (n_degraded > 0) {
 
@@ -1780,10 +1780,10 @@ member_task_payload <- function(shared, config_row, best_params, fold_entries) {
 #'   ([split_plan()]). With 1, tune runs them sequentially in this task.
 #' @return What [fit_single_config()] returns, its unit's records on it for
 #'   `fit()` to lift, and its inner daemons as the attribute
-#'   `"inner_daemons"`: `daemons` (`inner`), `started` (whether they
-#'   connected) and `completed` (the tasks they ran for it, past their
-#'   set-up). When an inner daemon died, instead, the record
-#'   [watch_inner_daemons()] returns.
+#'   `"inner_daemons"` ([run_on_inner_daemons()]'s record: `daemons`,
+#'   `started`, `completed`, `died` and `oom_kills`). A member whose inner
+#'   daemons stopped ran again here without them, and its result is that
+#'   run's.
 #' @keywords internal
 #' @noRd
 fit_member_worker <- function(payload, inner = 1L) {

@@ -1179,7 +1179,8 @@ describe("fit_member_worker() - a member's fit as a task", {
 
     task <- fit_member_worker(member$payload)
 
-    expect_identical(attr(task, "inner_daemons"), list(daemons = 1L, started = FALSE, completed = 0L))
+    expect_identical(attr(task, "inner_daemons"),
+                     list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
     expect_true(any(grepl("a package warned as it loaded", task$warnings, fixed = TRUE)))
     expect_true(all(seen$value$warnings %in% task$warnings))
 
@@ -1213,7 +1214,8 @@ describe("fit_member_worker() - a member's fit as a task", {
     expect_true(attr(split, "inner_daemons")$started)
     expect_gte(attr(split, "inner_daemons")$completed, 3L)
     expect_identical(attr(split, "inner_daemons")$completed %% 3L, 0L)
-    expect_identical(attr(unsplit, "inner_daemons"), list(daemons = 1L, started = FALSE, completed = 0L))
+    expect_identical(attr(unsplit, "inner_daemons"),
+                     list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
     expect_false(mirai::daemons_set())
 
     same <- setdiff(names(unsplit), c("fitted_workflow", "uq", "ad", "runtime_secs"))
@@ -1225,6 +1227,58 @@ describe("fit_member_worker() - a member's fit as a task", {
 
     test_rows <- rsample::testing(member$seen$inputs$split_F)
     expect_identical(predict(split$fitted_workflow, test_rows), predict(unsplit$fitted_workflow, test_rows))
+
+  })
+
+  it("fits a member again on its own daemon, without inner daemons, when one of them dies, as an unsplit member (installed build)", {
+
+    skip_unless_slow_tier()
+    skip_on_cran()
+    skip_if_dev_package()
+    skip_on_os("windows")
+
+    ## The worker in this session, which stands in for its daemon, as for a
+    ## configuration (test-evaluate-parallel.R): a fold's fit kills the inner
+    ## daemon it runs on, once, claimed with dir.create()
+    mirai::daemons(0)
+    member     <- member_task()
+    killed     <- file.path(withr::local_tempdir(), "killed")
+    real_start <- start_inner_daemons
+
+    local_mocked_bindings(start_inner_daemons = function(...) {
+      started <- real_start(...)
+      if (started) {
+        mirai::everywhere({
+          real <- ranger::ranger
+          utils::assignInNamespace("ranger", function(...) {
+            if (Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
+              tools::pskill(Sys.getpid(), tools::SIGKILL)
+            }
+            real(...)
+          }, ns = "ranger")
+        }, killed = killed, parent = Sys.getpid())[]
+      }
+      started
+    })
+
+    retried <- with_deadline(fit_member_worker(member$payload, inner = 3L), 120)
+    unsplit <- with_deadline(fit_member_worker(member$payload, inner = 1L), 120)
+    record  <- attr(retried, "inner_daemons")
+
+    expect_true(dir.exists(killed))
+    expect_identical(record[c("daemons", "started", "completed", "died")],
+                     list(daemons = 3L, started = TRUE, completed = 0L, died = 1L))
+    expect_false(mirai::daemons_set())
+
+    same <- setdiff(names(unsplit), c("fitted_workflow", "uq", "ad", "runtime_secs"))
+    attr(retried, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
+
+    expect_identical(retried[same], unsplit[same])
+    expect_equal(retried$uq, unsplit$uq)
+    expect_equal(retried$ad, unsplit$ad)
+
+    test_rows <- rsample::testing(member$seen$inputs$split_F)
+    expect_identical(predict(retried$fitted_workflow, test_rows), predict(unsplit$fitted_workflow, test_rows))
 
   })
 
@@ -1462,6 +1516,41 @@ describe("fit() - the members axis (#60)", {
 
     expect_identical(fitted$models$results$status, c("failed", "failed", "failed", "success", "success"))
     expect_identical(fitted$models$best_config, "cfg_004")
+
+  })
+
+  it("says in its summary and on the log that a member ran again on its own daemon after its inner daemons stopped", {
+
+    obj <- ranked_members(3L)
+
+    ## The plan splits the first member over two inner daemons, which start,
+    ## and one of them stops while it runs, the count up by one; its task
+    ## runs it again without them
+    local_tasks_in_session(2L)
+    local_mocked_bindings(
+      fit_single_config   = function(config_row, ...) stand_in(config_row),
+      split_plan          = function(costs, n, folds) c(2L, rep(1L, length(costs) - 1L)),
+      start_inner_daemons = function(...) TRUE,
+      watch_inner_daemons = function(expr, n, id) {
+        expr
+        structure(list(id = id, started = n, connected = n - 1L, oom_kills = 1L), class = "horizons_inner_daemon_died")
+      }
+    )
+
+    out <- utils::capture.output(fitted <- suppressWarnings(
+      fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
+          control = control_horizons(allow_par = TRUE, parallelize_over = "configs", verbose = TRUE))
+    ))
+
+    expect_identical(fitted$models$results$status, rep("success", 3L))
+    expect_identical(grep("ran again on its own daemon", out, value = TRUE, fixed = TRUE),
+                     "\u2502  \u251C\u2500 Inner daemons: 1 member ran again on its own daemon after its inner daemons stopped (see the log)")
+
+    note <- fitted$log[fitted$log$type == "note" & grepl("stopped while it ran", fitted$log$message, fixed = TRUE), ]
+    expect_identical(note$ids, list("cfg_001"))
+    expect_match(gsub("\\s+", " ", note$message),
+                 "The inner daemons `fit()` started for 1 member stopped while it ran, so it ran again on its own daemon, without them:",
+                 fixed = TRUE)
 
   })
 
