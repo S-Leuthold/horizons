@@ -2564,7 +2564,9 @@ abort_breaker_trip <- function(breaker,
 #' iteration, stops the search quietly. So the connected daemons are read
 #' before the unit and after it, on its return and on its error, and fewer
 #' after is a death. A daemon that exits under `maxtasks`, `idletime` or
-#' `walltime` lowers the count too, and the count cannot tell the two apart.
+#' `walltime` lowers the count too, and the count cannot tell the two apart;
+#' the out-of-memory count, read beside it ([oom_kills()]), says memory ran
+#' out when it rose over the unit.
 #' With fewer than two connected before the unit, the run stops at once
 #' ([abort_no_daemons()]): tune would run the unit sequentially, silently,
 #' which is the gate [check_parallel_backend()] keeps before the run. On the
@@ -2593,7 +2595,8 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 
   if (daemons) {
 
-    before <- connected_daemons()
+    before       <- connected_daemons()
+    kills_before <- oom_kills()
 
     if (before < 2L) {
       abort_no_daemons(results, output_dir = output_dir, verb = verb, connected = before, call = call)
@@ -2601,7 +2604,8 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 
   }
 
-  fell <- function() daemons && connected_daemons() < before
+  fell  <- function() daemons && connected_daemons() < before
+  kills <- function() oom_kills() - kills_before
 
   ## One handler for both cases. try_fetch() nests its handlers, so with one
   ## per class the systemic error raised for one would be caught by another
@@ -2612,13 +2616,13 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 
     if (!missing && !fell()) return(rlang::zap())
 
-    abort_worker_death(e, missing, results, output_dir, verb, call)
+    abort_worker_death(e, missing, results, output_dir, verb, call, kills = if (!missing) kills())
 
   }
 
   value <- rlang::try_fetch(expr, error = died)
 
-  if (fell()) abort_worker_death(NULL, FALSE, results, output_dir, verb, call)
+  if (fell()) abort_worker_death(NULL, FALSE, results, output_dir, verb, call, kills = kills())
 
   value
 
@@ -2631,11 +2635,16 @@ stop_on_worker_death <- function(expr, results, output_dir = NULL, verb = "evalu
 #' @param missing Logical(1). Whether `cause` is a package missing where the
 #'   unit ran.
 #' @param results,output_dir,verb,call As [stop_on_worker_death()]'s.
+#' @param kills Integer(1). The out-of-memory count's rise over the unit
+#'   ([oom_kills()]), `NA` when it could not be read. When it rose the
+#'   message says memory ran out ([death_cause_lines()]); otherwise it says
+#'   only what the count of daemons shows, since a daemon that exits under
+#'   its own limit is not a death.
 #' @return Does not return; aborts with class `horizons_error_systemic`
 #'   (kind `run`), chained to `cause`.
 #' @keywords internal
 #' @noRd
-abort_worker_death <- function(cause, missing, results, output_dir, verb, call) {
+abort_worker_death <- function(cause, missing, results, output_dir, verb, call, kills = NA_integer_) {
 
   summary <- if (missing) condition_summary(cause)
 
@@ -2652,6 +2661,7 @@ abort_worker_death <- function(cause, missing, results, output_dir, verb, call) 
     } else {
       "Fewer mirai daemons were connected after the work than before it: one died, or exited under {.arg maxtasks}, {.arg idletime} or {.arg walltime}, which the count cannot tell apart."
     },
+    if (!missing && isTRUE(kills > 0L)) death_cause_lines(kills),
     resume_hint(results, output_dir)
   ), kind = "run", class = "horizons_error_systemic", parent = cause,
   results = results, call = call)
@@ -4162,7 +4172,8 @@ running_under_load_all <- function() {
 #' (`horizons_error_no_daemons`). A daemon's own error is raised again as
 #' the condition it was ([task_value()]); any other error value, a daemon's
 #' death among them, stops the call as systemic, as it does on the configs
-#' axis ([abort_task_ended()]). Both stops carry `results`.
+#' axis ([abort_task_ended()]), its message reading the out-of-memory count
+#' taken before the check ([oom_kills()]). Both stops carry `results`.
 #'
 #' @param packages Character. The packages the run needs.
 #' @param verb Character(1). The verb asking.
@@ -4176,6 +4187,9 @@ running_under_load_all <- function() {
 daemon_reports <- function(packages, verb = "evaluate", results = NULL, call = rlang::caller_env()) {
 
   packages <- unique(c("horizons", packages))
+
+  ## The out-of-memory count before the check, for a death's message
+  kills_before <- oom_kills()
 
   ## A mirai_map, whose `[` collects; its elements are plain mirai
   tasks <- unclass(mirai::everywhere({
@@ -4194,7 +4208,7 @@ daemon_reports <- function(packages, verb = "evaluate", results = NULL, call = r
   }
 
   lapply(tasks, function(task) task_value(task$data, function(value) {
-    abort_task_ended(value, NULL, results, verb = verb, call = call)
+    abort_task_ended(value, NULL, results, verb = verb, kills = oom_kills() - kills_before, call = call)
   }))
 
 }

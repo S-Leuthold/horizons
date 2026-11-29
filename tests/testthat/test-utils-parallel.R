@@ -316,6 +316,49 @@ describe("dispatch_configs()", {
 
   })
 
+  it("says memory ran out in a daemon's death when the out-of-memory count rose while the window ran, and claims neither cause when it did not", {
+
+    configs <- tibble::tibble(config_id = "cfg_001", model = "plsr", feature_selection = "none")
+
+    local_mocked_bindings(connected_daemons = function() 2L)
+    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
+      list(data = died_value())
+    }, .package = "mirai")
+
+    ## The count read as the window opens and as it stops, `counts` in turn
+    stop_with <- function(counts) {
+      reads <- 0L
+      local_mocked_bindings(oom_kills = function() {
+        reads <<- reads + 1L
+        counts[[min(reads, length(counts))]]
+      })
+      finished      <- new.env(parent = emptyenv())
+      finished$rows <- list()
+      err <- expect_error(dispatch_configs(configs, 1, "payload.rds", finished, function() NULL,
+                                           finish = function(i, row) NULL),
+                          class = "horizons_error_systemic")
+      gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+    }
+
+    rose <- stop_with(c(0L, 2L))
+    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes in this session's control group.",
+                 fixed = TRUE)
+    expect_match(rose, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`), and `control_horizons(inner_daemons = FALSE)` starts no inner daemons.",
+                 fixed = TRUE)
+    expect_no_match(rose, "A daemon stops this way", fixed = TRUE)
+
+    ## Kills counted before the window opened are not this run's; and no
+    ## count, no claim
+    for (flat in list(c(3L, 3L), c(NA_integer_, NA_integer_))) {
+      msg <- stop_with(flat)
+      expect_no_match(msg, "Memory ran out", fixed = TRUE)
+      expect_match(msg, "A daemon stops this way when the system kills it, most often for memory, or when the engine it is running crashes.",
+                   fixed = TRUE)
+      expect_match(msg, "Fewer daemons need less memory", fixed = TRUE)
+    }
+
+  })
+
   it("hands each row to finish once it is in finished$rows, and stops where finish stops", {
 
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003"),
@@ -578,6 +621,24 @@ describe("daemon_reports()", {
                  "A mirai daemon stopped while `fit()` checked the daemons before the run (`errorValue` 19, Connection reset)",
                  fixed = TRUE)
     expect_identical(err$results, empty)
+
+  })
+
+  it("says memory ran out when the out-of-memory count rose during the check", {
+
+    local_mocked_bindings(everywhere = function(...) structure(list(list(data = died_value())), class = "mirai_map"),
+                          .package = "mirai")
+    reads <- 0L
+    local_mocked_bindings(oom_kills = function() {
+      reads <<- reads + 1L
+      if (reads == 1L) 4L else 5L
+    })
+
+    err <- expect_error(daemon_reports("rules", "evaluate"), class = "horizons_error_systemic")
+
+    expect_match(gsub("\\s+", " ", conditionMessage(err)),
+                 "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+                 fixed = TRUE)
 
   })
 
@@ -1234,6 +1295,39 @@ describe("run_isolated()", {
     expect_match(msg, "(mirai's `errorValue` 19, Connection reset)", fixed = TRUE)
     expect_match(msg, "control_horizons(isolate = FALSE)", fixed = TRUE)
     expect_identical(connected_daemons(), 0L)
+
+  })
+
+  it("says memory ran out when the out-of-memory count rose while its process ran, and names the usual causes when it did not", {
+
+    skip_on_os("windows")
+
+    ## The count read before the process starts and as its death is met
+    die <- function(counts) {
+      reads <- 0L
+      local_mocked_bindings(oom_kills = function() {
+        reads <<- reads + 1L
+        counts[[min(reads, length(counts))]]
+      })
+      err <- expect_error(
+        with_deadline(run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit"), 30),
+        class = "horizons_error_process_died"
+      )
+      gsub("\\s+", " ", conditionMessage(err))
+    }
+
+    rose <- die(c(5L, 6L))
+    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+                 fixed = TRUE)
+    expect_match(rose, "`control_horizons(isolate = FALSE)` runs the work in this session instead.", fixed = TRUE)
+
+    flat <- die(c(5L, 5L))
+    expect_no_match(flat, "Memory ran out", fixed = TRUE)
+    expect_match(flat, "A process stops this way when the system kills it, most often for memory, or when the engine it is running crashes.",
+                 fixed = TRUE)
+
+    ## The deaths recorded here for a Bayesian search, taken so none is left
+    take_process_deaths()
 
   })
 

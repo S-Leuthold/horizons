@@ -4537,6 +4537,41 @@ describe("evaluate() - a worker's death", {
 
   })
 
+  it("says memory ran out when the out-of-memory count rose over the unit, and only what the daemons' count shows when it did not", {
+
+    ## A daemon leaves while the unit runs; the out-of-memory count is read
+    ## before it and as the run stops, `counts` in turn
+    stop_with <- function(counts) {
+      connected <- 2L
+      reads     <- 0L
+      local_mocked_bindings(
+        connected_daemons = function() connected,
+        oom_kills         = function() {
+          reads <<- reads + 1L
+          counts[[min(reads, length(counts))]]
+        }
+      )
+      err <- expect_error(stop_on_worker_death({ connected <- 1L; "a row" }, NULL, NULL, daemons = TRUE),
+                          class = "horizons_error_systemic")
+      gsub("\\s+", " ", conditionMessage(err))
+    }
+
+    rose <- stop_with(c(0L, 1L))
+    expect_match(rose, "Fewer mirai daemons were connected after the work than before it", fixed = TRUE)
+    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+                 fixed = TRUE)
+    expect_match(rose, "Fewer daemons need less memory", fixed = TRUE)
+
+    ## A daemon that exits under its own limit is not a death, so with no
+    ## rise nothing is said of a cause
+    for (flat in list(c(4L, 4L), c(NA_integer_, NA_integer_))) {
+      msg <- stop_with(flat)
+      expect_match(msg, "Fewer mirai daemons were connected after the work than before it", fixed = TRUE)
+      expect_no_match(msg, "Memory ran out|A daemon stops this way|Fewer daemons need less memory")
+    }
+
+  })
+
   it("lets an error that is not a worker's death through, unwrapped", {
 
     boom <- simpleError("Not a worker's death.")

@@ -894,8 +894,9 @@ launch_env <- function(vars) {
 #'   relays none of these on its own.
 #' * A process that ends without returning (killed, out of memory,
 #'   `errorValue` 19) is `horizons_error_process_died` ([abort_process_died()]),
-#'   and is recorded in this process ([note_process_death()]), where a
-#'   Bayesian search reads it.
+#'   its message saying whether the out-of-memory count rose while it ran
+#'   ([oom_kills()], read before it starts), and is recorded in this process
+#'   ([note_process_death()]), where a Bayesian search reads it.
 #' * Leaving before the value is back (an error, an interrupt) drops the
 #'   call, which ends its process.
 #'
@@ -942,6 +943,10 @@ run_isolated <- function(expr, args = list(), what, options = list(), libraries 
   restore_env <- launch_env(c(R_LIBS = paste(libraries, collapse = .Platform$path.sep)))
   on.exit(restore_env(), add = TRUE)
 
+  ## The out-of-memory count before the process starts, for its death's
+  ## message
+  kills_before <- oom_kills()
+
   task <- mirai::mirai(
     .expr    = body,
     .args    = c(args, list(.horizons_libs    = libraries,
@@ -967,7 +972,7 @@ run_isolated <- function(expr, args = list(), what, options = list(), libraries 
   ### raised as the condition it was; any other error value, the process's
   ### end without a result, recorded here as it is raised
   value <- task_value(value, function(v) {
-    withCallingHandlers(abort_process_died(v, what, call = call),
+    withCallingHandlers(abort_process_died(v, what, kills = oom_kills() - kills_before, call = call),
                         horizons_error_process_died = note_process_death)
   })
 
@@ -1097,26 +1102,29 @@ ISOLATED_BODY <- '{
 #' The process [run_isolated()] started for one call ended without sending
 #' its value back: killed, most often by the system for memory, which mirai
 #' reads as `errorValue` 19 (Connection reset). A daemon of the user's pool
-#' did not die, so no pool shrank. The message starts with `PROCESS_DIED`, by
+#' did not die, so no pool shrank. The message says memory ran out when the
+#' out-of-memory count rose while the process ran, and otherwise names the
+#' usual causes ([death_cause_lines()]). It starts with `PROCESS_DIED`, by
 #' which [check_tune_result()] finds it in tune's notes, where tune keeps an
 #' error raised inside a fit as text.
 #'
 #' @param value The task's error value.
 #' @param what Character(1). What ran in the process.
+#' @param kills Integer(1). The out-of-memory count's rise while it ran
+#'   ([oom_kills()]), `NA` when it could not be read.
 #' @param call The frame the error reports.
 #' @return Does not return; aborts with class `horizons_error_process_died`
 #'   (kind `run`).
 #' @keywords internal
 #' @noRd
-abort_process_died <- function(value, what, call = rlang::caller_env()) {
+abort_process_died <- function(value, what, kills = NA_integer_, call = rlang::caller_env()) {
 
   code   <- as.integer(value)
   reason <- if (identical(code, 19L)) "{.code errorValue} 19, Connection reset" else "{.code errorValue} {code}"
 
   abort_horizons(c(
     paste0(PROCESS_DIED, " {what} ended without returning its result (mirai's ", reason, ")."),
-    "i" = "A process ends this way when it is killed, most often by the system when memory runs out.",
-    "i" = "{.code control_horizons(isolate = FALSE)} runs the work in this session instead."
+    death_cause_lines(kills, "process")
   ), kind = "run", class = "horizons_error_process_died", call = call)
 
 }
@@ -1244,7 +1252,9 @@ isolated_deaths <- function(on_daemons) {
 #' `collect()`. A `miraiError` is the task's own error, raised again as the
 #' condition it was. Any other error value is the transport, and the window
 #' stops the run itself, as `horizons_error_systemic` with the rows so far:
-#' `errorValue` 19 is the daemon's death ([abort_task_ended()]). A daemon
+#' `errorValue` 19 is the daemon's death ([abort_task_ended()]), whose
+#' message reads the out-of-memory count taken as the window opened
+#' ([oom_kills()]). A daemon
 #' that could not read a file the run wrote for it returns what went wrong
 #' instead of a value, and the window stops the run on it the same way
 #' ([abort_run_file_unread()]), and so does a configuration whose inner
@@ -1304,6 +1314,9 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
   waiting <- order
   n_done  <- 0L
 
+  ## The out-of-memory count as the window opens, for a death's message
+  kills_before <- oom_kills()
+
   no_daemons <- function() {
     abort_no_daemons(rows_so_far(), n_left %||% (n - n_done), output_dir, verb = verb, call = call)
   }
@@ -1350,7 +1363,8 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
         abort_inner_daemon_died(ended$value, label(ended$i), rows_so_far(), output_dir, verb = verb, call = call)
       }
       task_value(ended$value, function(value) {
-        abort_task_ended(value, label(ended$i), rows_so_far(), output_dir, verb = verb, call = call)
+        abort_task_ended(value, label(ended$i), rows_so_far(), output_dir, verb = verb,
+                         kills = oom_kills() - kills_before, call = call)
       })
     }
 
@@ -1493,7 +1507,9 @@ pass_finish_order <- function(units) {
 #' error value came back in place of its result. Raised where the task is
 #' read, by the window ([dispatch_units()]) and by the check of the
 #' daemons at the door ([daemon_reports()]), with the rows so far, as every
-#' other stop on the daemons is. Its message names the error value.
+#' other stop on the daemons is. Its message names the error value, and for
+#' a death its cause as far as it is known ([death_cause_lines()]): memory,
+#' when the out-of-memory count rose while the work ran.
 #'
 #' @param value The task's error value.
 #' @param unit The unit the task ran, a list with `what` and `id`
@@ -1501,13 +1517,15 @@ pass_finish_order <- function(units) {
 #' @param results The rows finished so far, carried as `results`.
 #' @param output_dir The run's `output_dir`, or `NULL`.
 #' @param verb Character(1). The verb that stops.
+#' @param kills Integer(1). The out-of-memory count's rise while the work
+#'   ran ([oom_kills()]), `NA` when it could not be read.
 #' @param call The frame the error reports.
 #' @return Does not return; aborts with class `horizons_error_systemic`
 #'   (kind `run`).
 #' @keywords internal
 #' @noRd
 abort_task_ended <- function(value, unit, results, output_dir = NULL, verb = "evaluate",
-                             call = rlang::caller_env()) {
+                             kills = NA_integer_, call = rlang::caller_env()) {
 
   code <- as.integer(value)
   died <- identical(code, 19L)
@@ -1525,6 +1543,7 @@ abort_task_ended <- function(value, unit, results, output_dir = NULL, verb = "ev
     } else {
       "{What} {.val {id}}'s task ended in mirai's {.code errorValue} {code} rather than a result, so {.fn {verb}} cannot go on."
     },
+    if (died) death_cause_lines(kills),
     resume_hint(results, output_dir)
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 
