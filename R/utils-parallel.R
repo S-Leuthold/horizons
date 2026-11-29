@@ -510,6 +510,142 @@ task_value <- function(value, transport) {
 
 }
 
+## ---------------------------------------------------------------------------
+## What ended a process: the kernel's out-of-memory count
+## ---------------------------------------------------------------------------
+## horizons does not check memory: how many daemons a machine can hold is the
+## user's to say, and on Linux a pool too large for it is ended by the
+## kernel, or by a job's or a container's limit. mirai keeps no handle on a
+## process it starts, so a death reaches this session only as errorValue 19,
+## which cannot tell a kill for memory from an engine that crashed. The
+## kernel counts what its out-of-memory killer ends in each control group
+## and the groups below it (cgroup v2's memory.events, oom_kill), and a
+## process started from this one stays in its group. So a death's message
+## reads the count before the work and after it: when it moved, the message
+## says memory ran out and what was counted; otherwise it names the usual
+## causes and claims neither. Without the count (macOS, Windows, cgroup v1,
+## no memory controller) the message is the second.
+
+#' Where this process's control group is named, and where the groups are
+#'
+#' @description
+#' A seam, so a test can point the readers at a tree it builds.
+#'
+#' @return List: `self` (the file naming this process's groups) and `root`
+#'   (where the unified hierarchy is mounted).
+#' @keywords internal
+#' @noRd
+cgroup_paths <- function() {
+
+  list(self = "/proc/self/cgroup", root = "/sys/fs/cgroup")
+
+}
+
+#' This process's memory control group, on cgroup v2
+#'
+#' @description
+#' The group the kernel charges this process's memory to: its own group in
+#' the unified hierarchy (the `0::` line of `/proc/self/cgroup`), or the
+#' nearest above it with `memory.events`, since the memory controller is
+#' enabled for a subtree, not for every group in it. Inside a container
+#' with a cgroup namespace of its own the path is `/`, and the mount's root
+#' is the container's group. A system without the file (macOS, Windows),
+#' cgroup v1, and a group with no memory controller above it give `NULL`.
+#'
+#' @return Character(1), the group's directory, or `NULL`.
+#' @keywords internal
+#' @noRd
+memory_cgroup <- function() {
+
+  paths <- cgroup_paths()
+
+  if (!file.exists(paths$self)) return(NULL)
+
+  lines   <- readLines(paths$self, warn = FALSE)
+  unified <- lines[startsWith(lines, "0::")]
+
+  if (length(unified) != 1L) return(NULL)
+
+  root <- sub("/+$", "", paths$root)
+  dir  <- sub("/+$", "", paste0(root, substring(unified, 4L)))
+
+  ## Up to the mount's root, which has the file only inside a container
+  repeat {
+    if (file.exists(file.path(dir, "memory.events"))) return(dir)
+    if (nchar(dir) <= nchar(root)) return(NULL)
+    dir <- dirname(dir)
+  }
+
+}
+
+#' How many processes the kernel's out-of-memory killer has ended in this
+#' process's control group
+#'
+#' @description
+#' The `oom_kill` line of [memory_cgroup()]'s `memory.events`: every process
+#' in the group, or below it, that any out-of-memory killer ended, the
+#' kernel's own when the machine runs out and the group's when its limit is
+#' reached. Every read is guarded: a cause read for a message must never
+#' fail the stop it explains.
+#'
+#' @return Integer(1), or `NA` when there is no group, no file or no line.
+#' @keywords internal
+#' @noRd
+oom_kills <- function() {
+
+  tryCatch(suppressWarnings({
+
+    dir    <- memory_cgroup()
+    events <- if (!is.null(dir)) readLines(file.path(dir, "memory.events"), warn = FALSE)
+    line   <- events[startsWith(events, "oom_kill ")]
+
+    if (length(line) == 1L) as.integer(substring(line, 10L)) else NA_integer_
+
+  }), error = function(e) NA_integer_)
+
+}
+
+#' The lines a death's message gives for its cause and its remedy
+#'
+#' @description
+#' The one wording every stop on a process's death shares: the window's and
+#' the door's on a daemon's ([abort_task_ended()]), `stop_on_worker_death()`'s
+#' when the count moved, a configuration's inner daemons stopping
+#' ([log_inner_daemons()]) and an isolated call's process
+#' ([abort_process_died()]). When the out-of-memory count moved while the
+#' work ran ([oom_kills()], read before it and after), it says memory ran out
+#' and what was counted, not which process; otherwise the usual causes,
+#' neither claimed. Then the remedy: fewer daemons and no inner daemons for
+#' a daemon, the work in this session for an isolated process.
+#'
+#' @param kills Integer(1). The count's rise over the work, `NA` when it
+#'   could not be read.
+#' @param what Character(1). `"daemon"` or `"process"`: what stopped.
+#' @return A named character vector of cli lines.
+#' @keywords internal
+#' @noRd
+death_cause_lines <- function(kills, what = c("daemon", "process")) {
+
+  what <- match.arg(what)
+
+  cause <- if (isTRUE(kills > 0L)) {
+    c("x" = paste0("Memory ran out while it ran: the system's out-of-memory killer ended ", kills,
+                   if (kills == 1L) " process" else " processes", " in this session's control group."))
+  } else {
+    c("i" = paste0(if (what == "daemon") "A daemon" else "A process",
+                   " stops this way when the system kills it, most often for memory, or when the engine it is running crashes."))
+  }
+
+  remedy <- if (what == "daemon") {
+    c("i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons.")
+  } else {
+    c("i" = "{.code control_horizons(isolate = FALSE)} runs the work in this session instead.")
+  }
+
+  c(cause, remedy)
+
+}
+
 #' The progress tree's lines on how a run goes: its parallel axis and its
 #' isolated fits
 #'

@@ -584,6 +584,150 @@ describe("daemon_reports()", {
 })
 
 ## =========================================================================
+## What ended a process: the kernel's out-of-memory count
+## =========================================================================
+## The readers on control-group trees built in a temporary directory, through
+## the cgroup_paths() seam.
+
+## A cgroup v2 tree, until the calling frame exits: this process named in
+## its groups' file by `self`, and a `memory.events` holding `oom_kill`
+## `count` in each group of `with` ("/" the mount's root), with a
+## `memory.events.local` beside it whose count is lower, as a group's own is
+## when the kills were below it. Returns the mount's root.
+local_cgroup_tree <- function(path, with = path, count = 3L, self = paste0("0::", path), .env = parent.frame()) {
+
+  base <- withr::local_tempdir(.local_envir = .env)
+  root <- file.path(base, "cgroup")
+  at   <- function(p) if (p %in% c("", "/")) root else file.path(root, sub("^/+", "", p))
+
+  dir.create(at(path), recursive = TRUE)
+
+  for (w in with) {
+    dir.create(at(w), recursive = TRUE, showWarnings = FALSE)
+    events <- function(k) c("low 0", "high 0", "max 4", paste("oom", k + 1L), paste("oom_kill", k), "oom_group_kill 0")
+    writeLines(events(count), file.path(at(w), "memory.events"))
+    writeLines(events(max(count - 2L, 0L)), file.path(at(w), "memory.events.local"))
+  }
+
+  if (!is.null(self)) writeLines(self, file.path(base, "self"))
+
+  testthat::local_mocked_bindings(cgroup_paths = function() list(self = file.path(base, "self"), root = root),
+                                  .package = "horizons", .env = .env)
+
+  root
+
+}
+
+describe("memory_cgroup() and oom_kills()", {
+
+  it("read the count of this process's own group, the hierarchical one, not the group's local count", {
+
+    root <- local_cgroup_tree("/user.slice/user-1000.slice/session-2.scope")
+
+    expect_identical(memory_cgroup(), file.path(root, "user.slice/user-1000.slice/session-2.scope"))
+    expect_identical(oom_kills(), 3L)
+
+  })
+
+  it("walk up to the nearest group with memory.events, which a group below an enabled subtree lacks", {
+
+    ## A Slurm task's processes, with the controller enabled down to the
+    ## step's user group only
+    root <- local_cgroup_tree("/system.slice/slurmstepd.scope/job_7/step_0/user/task_0",
+                              with = "/system.slice/slurmstepd.scope/job_7/step_0/user", count = 5L)
+
+    expect_identical(memory_cgroup(), file.path(root, "system.slice/slurmstepd.scope/job_7/step_0/user"))
+    expect_identical(oom_kills(), 5L)
+
+  })
+
+  it("read a container's own group at the mount's root, where its cgroup namespace puts it", {
+
+    root <- local_cgroup_tree("/", with = "/", count = 1L)
+
+    expect_identical(memory_cgroup(), root)
+    expect_identical(oom_kills(), 1L)
+
+  })
+
+  it("give no count where there is none to read, and never fail", {
+
+    ## The host's root, which has no memory.events
+    local_cgroup_tree("/", with = character(0))
+    expect_null(memory_cgroup())
+    expect_identical(oom_kills(), NA_integer_)
+
+  })
+
+  it("give no count on cgroup v1, without the file (macOS, Windows), without an oom_kill line, or with a file they cannot read", {
+
+    ## cgroup v1: no line for the unified hierarchy
+    local_cgroup_tree("/user.slice", self = c("12:memory:/user.slice", "1:name=systemd:/user.slice"))
+    expect_identical(oom_kills(), NA_integer_)
+
+    ## No file naming this process's groups
+    local_cgroup_tree("/user.slice", self = NULL)
+    expect_identical(oom_kills(), NA_integer_)
+
+    ## A memory.events without the line
+    root <- local_cgroup_tree("/user.slice")
+    writeLines(c("low 0", "high 0"), file.path(root, "user.slice", "memory.events"))
+    expect_identical(oom_kills(), NA_integer_)
+
+    ## One that cannot be read: a directory in its place
+    root <- local_cgroup_tree("/user.slice", with = character(0))
+    dir.create(file.path(root, "user.slice", "memory.events"))
+    expect_no_warning(expect_identical(oom_kills(), NA_integer_))
+
+  })
+
+  it("read this system's own files as a count or NA, never an error", {
+
+    kills <- oom_kills()
+
+    expect_type(kills, "integer")
+    expect_length(kills, 1L)
+    expect_true(is.na(kills) || kills >= 0L)
+
+  })
+
+})
+
+describe("death_cause_lines()", {
+
+  it("says memory ran out, and what was counted, when the count rose while the work ran", {
+
+    expect_identical(death_cause_lines(2L), c(
+      "x" = "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes in this session's control group.",
+      "i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons."
+    ))
+    expect_match(death_cause_lines(1L)[["x"]], "ended 1 process in this session's control group.", fixed = TRUE)
+
+  })
+
+  it("names the usual causes and claims neither when the count did not rise or could not be read", {
+
+    for (kills in list(0L, NA_integer_)) {
+      lines <- death_cause_lines(kills)
+      expect_named(lines, c("i", "i"))
+      expect_identical(lines[[1]], "A daemon stops this way when the system kills it, most often for memory, or when the engine it is running crashes.")
+    }
+
+  })
+
+  it("words an isolated process's cause and gives its own remedy", {
+
+    expect_identical(death_cause_lines(NA_integer_, "process"), c(
+      "i" = "A process stops this way when the system kills it, most often for memory, or when the engine it is running crashes.",
+      "i" = "{.code control_horizons(isolate = FALSE)} runs the work in this session instead."
+    ))
+    expect_named(death_cause_lines(3L, "process"), c("x", "i"))
+
+  })
+
+})
+
+## =========================================================================
 ## Inner daemons: a long configuration's folds on daemons of its own
 ## =========================================================================
 ## A configuration's task starts them on its daemon's default profile. Here
