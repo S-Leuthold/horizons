@@ -615,16 +615,20 @@ oom_kills <- function() {
 #' ([abort_process_died()]). When the out-of-memory count moved while the
 #' work ran ([oom_kills()], read before it and after), it says memory ran out
 #' and what was counted, not which process; otherwise the usual causes,
-#' neither claimed. Then the remedy: fewer daemons and no inner daemons for
-#' a daemon, the work in this session for an isolated process.
+#' neither claimed. Then the remedy: fewer daemons for a daemon, and no
+#' inner daemons where the run split a unit over them; the work in this
+#' session for an isolated process.
 #'
 #' @param kills Integer(1). The count's rise over the work, `NA` when it
 #'   could not be read.
 #' @param what Character(1). `"daemon"` or `"process"`: what stopped.
+#' @param split Logical(1). Whether the run started inner daemons, so
+#'   `control_horizons(inner_daemons = FALSE)` is a remedy: only the configs
+#'   and members axes split a unit ([inner_daemon_plan()]).
 #' @return A named character vector of cli lines.
 #' @keywords internal
 #' @noRd
-death_cause_lines <- function(kills, what = c("daemon", "process")) {
+death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALSE) {
 
   what <- match.arg(what)
 
@@ -636,8 +640,10 @@ death_cause_lines <- function(kills, what = c("daemon", "process")) {
                    " stops this way when the system kills it, most often for memory, or when the engine it is running crashes."))
   }
 
-  remedy <- if (what == "daemon") {
+  remedy <- if (what == "daemon" && isTRUE(split)) {
     c("i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons.")
+  } else if (what == "daemon") {
+    c("i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}).")
   } else {
     c("i" = "{.code control_horizons(isolate = FALSE)} runs the work in this session instead.")
   }
@@ -836,7 +842,7 @@ log_inner_daemons <- function(collector, ids, planned, inner, setting, pinned, r
 
     log_note(collector, c(
       "The inner daemons {.fn {verb}} started for {n} {unit}{cli::qty(n)}{?s} stopped while {cli::qty(n)}{?it/they} ran, so {?it/they} ran again on {?its/their} own daemon{?s}, without them: {.val {retried}}.",
-      death_cause_lines(kills)
+      death_cause_lines(kills, split = TRUE)
     ), ids = retried)
 
   }
@@ -1365,8 +1371,10 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
   n_done  <- 0L
 
   ## The out-of-memory count as each unit is sent, for its death's message:
-  ## a kill counted before a unit started is not its cause
+  ## a kill counted before a unit started is not its cause. Turning inner
+  ## daemons off is a remedy only where some unit runs on them.
   kills_at <- rep(NA_integer_, n)
+  split    <- any(vapply(seq_len(n), slots, integer(1)) > 1L)
 
   no_daemons <- function() {
     abort_no_daemons(rows_so_far(), n_left %||% (n - n_done), output_dir, verb = verb, call = call)
@@ -1410,7 +1418,7 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
       }
       task_value(ended$value, function(value) {
         abort_task_ended(value, label(ended$i), rows_so_far(), output_dir, verb = verb,
-                         kills = oom_kills() - kills_at[[ended$i]], call = call)
+                         kills = oom_kills() - kills_at[[ended$i]], split = split, call = call)
       })
     }
 
@@ -1566,13 +1574,15 @@ pass_finish_order <- function(units) {
 #' @param verb Character(1). The verb that stops.
 #' @param kills Integer(1). The out-of-memory count's rise while the work
 #'   ran ([oom_kills()]), `NA` when it could not be read.
+#' @param split Logical(1). Whether some unit of the window runs on inner
+#'   daemons, for the remedy ([death_cause_lines()]); `FALSE` at the door.
 #' @param call The frame the error reports.
 #' @return Does not return; aborts with class `horizons_error_systemic`
 #'   (kind `run`).
 #' @keywords internal
 #' @noRd
 abort_task_ended <- function(value, unit, results, output_dir = NULL, verb = "evaluate",
-                             kills = NA_integer_, call = rlang::caller_env()) {
+                             kills = NA_integer_, split = FALSE, call = rlang::caller_env()) {
 
   code <- as.integer(value)
   died <- identical(code, 19L)
@@ -1590,7 +1600,7 @@ abort_task_ended <- function(value, unit, results, output_dir = NULL, verb = "ev
     } else {
       "{What} {.val {id}}'s task ended in mirai's {.code errorValue} {code} rather than a result, so {.fn {verb}} cannot go on."
     },
-    if (died) death_cause_lines(kills),
+    if (died) death_cause_lines(kills, split = split),
     resume_hint(results, output_dir)
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 

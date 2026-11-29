@@ -326,8 +326,8 @@ describe("dispatch_configs()", {
     }, .package = "mirai")
 
     ## The count read as the configuration is sent and as it stops, `counts`
-    ## in turn
-    stop_with <- function(counts) {
+    ## in turn; the configuration on `inner` daemons
+    stop_with <- function(counts, inner = 2L) {
       reads <- 0L
       local_mocked_bindings(oom_kills = function() {
         reads <<- reads + 1L
@@ -336,7 +336,7 @@ describe("dispatch_configs()", {
       finished      <- new.env(parent = emptyenv())
       finished$rows <- list()
       err <- expect_error(dispatch_configs(configs, 1, "payload.rds", finished, function() NULL,
-                                           finish = function(i, row) NULL),
+                                           finish = function(i, row) NULL, inner = inner),
                           class = "horizons_error_systemic")
       gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
     }
@@ -347,6 +347,11 @@ describe("dispatch_configs()", {
     expect_match(rose, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`), and `control_horizons(inner_daemons = FALSE)` starts no inner daemons.",
                  fixed = TRUE)
     expect_no_match(rose, "A daemon stops this way", fixed = TRUE)
+
+    ## With no configuration on inner daemons, turning them off is no remedy
+    unsplit <- stop_with(c(0L, 2L), inner = 1L)
+    expect_match(unsplit, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`).", fixed = TRUE)
+    expect_no_match(unsplit, "inner_daemons", fixed = TRUE)
 
     ## Kills counted before it was sent are not its cause; and no count, no
     ## claim
@@ -647,7 +652,7 @@ describe("daemon_reports()", {
 
   })
 
-  it("says memory ran out when the out-of-memory count rose during the check", {
+  it("says memory ran out when the out-of-memory count rose during the check, and gives no remedy of inner daemons, none having started", {
 
     local_mocked_bindings(everywhere = function(...) structure(list(list(data = died_value())), class = "mirai_map"),
                           .package = "mirai")
@@ -658,10 +663,12 @@ describe("daemon_reports()", {
     })
 
     err <- expect_error(daemon_reports("rules", "evaluate"), class = "horizons_error_systemic")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
 
-    expect_match(gsub("\\s+", " ", conditionMessage(err)),
-                 "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+    expect_match(msg, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
                  fixed = TRUE)
+    expect_match(msg, "Fewer daemons need less memory", fixed = TRUE)
+    expect_no_match(msg, "inner_daemons", fixed = TRUE)
 
   })
 
@@ -783,9 +790,21 @@ describe("death_cause_lines()", {
 
     expect_identical(death_cause_lines(2L), c(
       "x" = "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes in this session's control group.",
-      "i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons."
+      "i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()})."
     ))
     expect_match(death_cause_lines(1L)[["x"]], "ended 1 process in this session's control group.", fixed = TRUE)
+
+  })
+
+  it("gives turning inner daemons off as a remedy only where the run split a unit over them", {
+
+    for (kills in list(2L, NA_integer_)) {
+      expect_identical(death_cause_lines(kills, split = TRUE)[[2]],
+                       "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons.")
+      expect_no_match(death_cause_lines(kills)[[2]], "inner_daemons", fixed = TRUE)
+    }
+
+    expect_identical(death_cause_lines(2L, "process", split = TRUE), death_cause_lines(2L, "process"))
 
   })
 

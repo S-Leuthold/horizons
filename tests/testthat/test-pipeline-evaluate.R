@@ -4561,6 +4561,8 @@ describe("evaluate() - a worker's death", {
     expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
                  fixed = TRUE)
     expect_match(rose, "Fewer daemons need less memory", fixed = TRUE)
+    ## No inner daemons run under tune, so turning them off is no remedy
+    expect_no_match(rose, "inner_daemons", fixed = TRUE)
 
     ## A daemon that exits under its own limit is not a death, so with no
     ## rise nothing is said of a cause
