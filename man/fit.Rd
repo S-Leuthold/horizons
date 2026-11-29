@@ -359,8 +359,9 @@ rows for each member in flight. A member whose share of the work is
 large runs its folds on inner daemons its task starts on its daemon,
 within the daemons set, as \code{\link[=evaluate]{evaluate()}}'s configurations do ("Inner
 daemons" there; \code{control_horizons(inner_daemons = FALSE)} runs every
-member on one daemon). The progress tree prints each member's block, in
-rank order, once every member is in.
+member on one daemon); one whose inner daemon stops runs again on its
+own daemon without them, as a configuration does. The progress tree
+prints each member's block, in rank order, once every member is in.
 \item \code{"auto"} (default): \code{"configs"} when there are at least as many members
 as \code{cv_folds}, otherwise \code{"resamples"}, so the default five members on
 \code{\link[=configure]{configure()}}'s default five folds are fitted on the members axis, and
@@ -394,10 +395,9 @@ checkpoints: a run after the stop fits every member again. A pool whose
 daemons all exit during one of tune's calls waits inside tune, and a
 daemon whose library loses a package after the check before the run
 fails the member with tune's "Argument 1 must be a data frame or a named
-atomic vector". Before anything is fitted, a parallel \code{fit()} checks that
-the daemons on this machine fit in its memory, as \code{\link[=evaluate]{evaluate()}} does
-("Parallelism" there), warning with class \code{horizons_warning_input} when
-they would not.
+atomic vector". \code{fit()} does not check memory, and a daemon's death says
+memory ran out when the system counted it, as in \code{\link[=evaluate]{evaluate()}}
+("Parallelism" there).
 
 Each \code{cubist} fit runs in a process of its own, wherever it runs, as in
 \code{\link[=evaluate]{evaluate()}} ("Isolated fits" there), so a member's results depend on the

@@ -301,8 +301,9 @@
 #'   large runs its folds on inner daemons its task starts on its daemon,
 #'   within the daemons set, as [evaluate()]'s configurations do ("Inner
 #'   daemons" there; `control_horizons(inner_daemons = FALSE)` runs every
-#'   member on one daemon). The progress tree prints each member's block, in
-#'   rank order, once every member is in.
+#'   member on one daemon); one whose inner daemon stops runs again on its
+#'   own daemon without them, as a configuration does. The progress tree
+#'   prints each member's block, in rank order, once every member is in.
 #' * `"auto"` (default): `"configs"` when there are at least as many members
 #'   as `cv_folds`, otherwise `"resamples"`, so the default five members on
 #'   [configure()]'s default five folds are fitted on the members axis, and
@@ -335,10 +336,9 @@
 #' daemons all exit during one of tune's calls waits inside tune, and a
 #' daemon whose library loses a package after the check before the run
 #' fails the member with tune's "Argument 1 must be a data frame or a named
-#' atomic vector". Before anything is fitted, a parallel `fit()` checks that
-#' the daemons on this machine fit in its memory, as [evaluate()] does
-#' ("Parallelism" there), warning with class `horizons_warning_input` when
-#' they would not.
+#' atomic vector". `fit()` does not check memory, and a daemon's death says
+#' memory ran out when the system counted it, as in [evaluate()]
+#' ("Parallelism" there).
 #'
 #' Each `cubist` fit runs in a process of its own, wherever it runs, as in
 #' [evaluate()] ("Isolated fits" there), so a member's results depend on the

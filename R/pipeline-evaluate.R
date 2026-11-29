@@ -210,8 +210,15 @@
 #' many, are a line in the progress tree and a note on the `log`.
 #' `control_horizons(inner_daemons = FALSE)`, or `options(horizons.inner_daemons
 #' = FALSE)`, runs every config on one daemon, which the `log` notes when a
-#' config would have had inner daemons. A split is made only when its inner
-#' daemons fit in this machine's memory (see below).
+#' config would have had inner daemons. A split never uses more cores than
+#' the daemons set, but it uses more memory: each inner daemon is a process
+#' of its own holding about one fold's data, and the config's daemon holds
+#' the folds' data while they run. An inner daemon that stops while its
+#' config runs (killed for memory, say) does not stop the run: the config is
+#' run again on its own daemon, without inner daemons, once, which gives the
+#' row an unsplit run gives, and the `log` notes it, with what the system
+#' counted of the cause (below), and the progress tree's summary says how
+#' many ran again.
 #'
 #' Every process that fits runs BLAS and OpenMP on one thread, as is usual
 #' for a pool inside a pool: the inner daemons from their start, and each
@@ -271,8 +278,7 @@
 #' A daemon that dies stops the run with `horizons_error_systemic`, the rows
 #' finished so far as its `results` (and in `output_dir`): on the configs
 #' axis when its configuration's task comes back as mirai's `errorValue` 19,
-#' or fewer of its inner daemons are connected after it than before, and
-#' on the resamples axis when fewer daemons are connected after a
+#' and on the resamples axis when fewer daemons are connected after a
 #' configuration than before it, since tune reads a death as a failure of
 #' its own. That count cannot tell a death from a daemon exiting under
 #' `maxtasks`, `idletime` or `walltime`, so on the resamples axis such an exit
@@ -328,23 +334,25 @@
 #' not relayed, and a warning raised while a daemon loads horizons itself is
 #' dropped.
 #'
-#' A parallel run checks, before anything is drawn, that the daemons on this
-#' machine fit in the memory it has. Each daemon holds a copy of the run's
-#' data and, while it fits a model whose fits are isolated, that fit's
-#' process beside it; what one needs is estimated from the run's rows and
-#' predictors, by a rule fitted to measured runs, so it is approximate. When
-#' the daemons on this machine (each names its machine in the check at the
-#' door) would need more than the memory available, `evaluate()` warns once,
-#' with class `horizons_warning_input`, naming the count that fits, records
-#' it on the `log`, and under `verbose` the tree's parallel line says "more
-#' memory than available"; the run goes on. The memory available is
-#' `ps::ps_system_memory()`'s, which under a container's or `systemd-run`'s
-#' memory cap is the machine's, not the cap's. Daemons on another machine
-#' are not checked. When a configuration is to run on inner daemons, they
-#' are counted too, each as a daemon of the run, with what its
-#' configuration's daemon holds while they run its folds; when
-#' they would not fit beside the daemons, no configuration is split, and a
-#' note on the `log` gives the figures.
+#' `evaluate()` does not check memory: how many daemons a machine can hold
+#' is the user's to say.
+#' Each daemon holds a copy of the run's data and, while it fits a model
+#' whose fits are isolated, that fit's process beside it, and a config on
+#' inner daemons adds them (see "Inner daemons"). On Linux a pool too large
+#' for the machine is ended by the system, the kernel's out-of-memory killer
+#' or a job's or a container's memory limit. A daemon ended this way stops
+#' the run as above, and its message says memory ran out when the kernel
+#' counted an out-of-memory kill in this session's control group (cgroup v2)
+#' while the work ran; otherwise it names the usual causes, memory or an
+#' engine crashing, and claims neither. The configs finished are in
+#' `output_dir`, and calling `evaluate()` again with it resumes from them.
+#' The kill can end this session too: the kernel may choose it, a Slurm step
+#' can be set to end together (`--oom-kill-step`), and a `systemd` unit with
+#' the default `OOMPolicy` is stopped whole. No message prints then, which
+#' is what `output_dir` is for. On macOS and Windows a pool too large for
+#' the machine swaps and slows down rather than failing, and the message
+#' names the usual causes. A daemon on another machine is not in this
+#' session's control group, so a kill there is not counted here.
 #'
 #' @section Isolated fits:
 #' A model whose engine keeps state from one fit to the next in the process
@@ -361,7 +369,8 @@
 #' in the process that asked, with their classes, so a configuration records
 #' them as it would. A fit's process that ends without its result (killed,
 #' most often for memory) fails its configuration, whatever fold or stage it
-#' was, with `error_message` saying so and `class`
+#' was, with `error_message` saying so, and that memory ran out when the
+#' system counted it (see "Parallelism"), and `class`
 #' `horizons_error_process_died`, and the run goes on, since no daemon died.
 #' `control_horizons(isolate = FALSE)`, or `options(horizons.isolate =
 #' FALSE)`, fits them in the process that runs the configuration instead;
