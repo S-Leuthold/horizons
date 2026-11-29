@@ -334,25 +334,24 @@
 #' not relayed, and a warning raised while a daemon loads horizons itself is
 #' dropped.
 #'
-#' `evaluate()` does not check memory: how many daemons a machine can hold
-#' is the user's to say.
-#' Each daemon holds a copy of the run's data and, while it fits a model
-#' whose fits are isolated, that fit's process beside it, and a config on
-#' inner daemons adds them (see "Inner daemons"). On Linux a pool too large
-#' for the machine is ended by the system, the kernel's out-of-memory killer
-#' or a job's or a container's memory limit. A daemon ended this way stops
-#' the run as above, and its message says memory ran out when the kernel
-#' counted an out-of-memory kill in this session's control group (cgroup v2)
-#' while the work ran; otherwise it names the usual causes, memory or an
-#' engine crashing, and claims neither. The configs finished are in
-#' `output_dir`, and calling `evaluate()` again with it resumes from them.
-#' The kill can end this session too: the kernel may choose it, a Slurm step
-#' can be set to end together (`--oom-kill-step`), and a `systemd` unit with
-#' the default `OOMPolicy` is stopped whole. No message prints then, which
-#' is what `output_dir` is for. On macOS and Windows a pool too large for
-#' the machine swaps and slows down rather than failing, and the message
-#' names the usual causes. A daemon on another machine is not in this
-#' session's control group, so a kill there is not counted here.
+#' `evaluate()` does not check memory: how many daemons to set is the
+#' user's. Each daemon holds a copy of the run's data and, while it fits a
+#' model whose fits are isolated, that fit's process beside it, and a config
+#' on inner daemons adds them (see "Inner daemons"). When a run needs more
+#' memory than the machine or its job allows, then depending on the system
+#' it slows down while memory swaps, or a daemon is killed (by the kernel's
+#' out-of-memory killer, or by the job's memory limit, and the kill can stop
+#' this session too, with no message), or an allocation fails with an R
+#' error. A daemon of the pool that dies stops the run as above; an inner
+#' daemon that dies costs its config a second run (see "Inner daemons"). On
+#' the configs axis the stop says memory ran out when the system counted an
+#' out-of-memory kill while the config ran (Linux, with cgroup v2), and
+#' otherwise names the usual causes, memory or an engine crashing, and
+#' claims neither. On the resamples axis, where a daemon exiting under
+#' `maxtasks` looks the same, it says fewer daemons were connected after the
+#' config than before it, and says memory ran out only when the count rose.
+#' A stopped run keeps the configs that finished in `output_dir`, and calling
+#' `evaluate()` again with it, on fewer daemons, resumes from them.
 #'
 #' @section Isolated fits:
 #' A model whose engine keeps state from one fit to the next in the process

@@ -336,9 +336,12 @@
 #' daemons all exit during one of tune's calls waits inside tune, and a
 #' daemon whose library loses a package after the check before the run
 #' fails the member with tune's "Argument 1 must be a data frame or a named
-#' atomic vector". `fit()` does not check memory, and a daemon's death says
-#' memory ran out when the system counted it, as in [evaluate()]
-#' ("Parallelism" there).
+#' atomic vector". `fit()` does not check memory, and a run that needs more
+#' than the machine or its job allows goes as in [evaluate()]
+#' ("Parallelism" there). On the members axis a daemon's death says memory
+#' ran out when the system counted an out-of-memory kill while the member
+#' ran, and otherwise names the usual causes and claims neither; on the
+#' folds axis it says memory ran out only when the count rose.
 #'
 #' Each `cubist` fit runs in a process of its own, wherever it runs, as in
 #' [evaluate()] ("Isolated fits" there), so a member's results depend on the

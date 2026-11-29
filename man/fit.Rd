@@ -395,9 +395,12 @@ checkpoints: a run after the stop fits every member again. A pool whose
 daemons all exit during one of tune's calls waits inside tune, and a
 daemon whose library loses a package after the check before the run
 fails the member with tune's "Argument 1 must be a data frame or a named
-atomic vector". \code{fit()} does not check memory, and a daemon's death says
-memory ran out when the system counted it, as in \code{\link[=evaluate]{evaluate()}}
-("Parallelism" there).
+atomic vector". \code{fit()} does not check memory, and a run that needs more
+than the machine or its job allows goes as in \code{\link[=evaluate]{evaluate()}}
+("Parallelism" there). On the members axis a daemon's death says memory
+ran out when the system counted an out-of-memory kill while the member
+ran, and otherwise names the usual causes and claims neither; on the
+folds axis it says memory ran out only when the count rose.
 
 Each \code{cubist} fit runs in a process of its own, wherever it runs, as in
 \code{\link[=evaluate]{evaluate()}} ("Isolated fits" there), so a member's results depend on the
