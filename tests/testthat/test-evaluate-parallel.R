@@ -275,7 +275,8 @@ describe("evaluate() parallel worker footprint", {
     expect_identical(row$settings[[1]], shared$settings)
     ## What the row says of its inner daemons is the session's, which also
     ## writes the row's checkpoint as it collects it
-    expect_identical(attr(row, "inner_daemons"), list(daemons = 1L, started = FALSE, completed = 0L))
+    expect_identical(attr(row, "inner_daemons"),
+                     list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
     expect_identical(list.files(dirname(path), all.files = TRUE, no.. = TRUE), "payload.rds")
 
     ## Another version's worker is a dependency error, which no unit
@@ -686,8 +687,10 @@ describe("evaluate() - the parallel axis's setup", {
 ## through the window and the worker, which keep the daemons each was sent
 ## and what its row says of its inner daemons; the inner daemons are mocked
 ## to connect or not (`connects`), and BLAS to be pinnable or not
-## (`pinned`). The configurations' own work is a row of an earlier run.
-run_split <- function(inner_daemons = TRUE, connects = TRUE, pinned = TRUE, .env = parent.frame()) {
+## (`pinned`), and one of them to stop while the split configuration runs
+## (`dies`), so its task runs it again without them. The configurations' own
+## work is a row of an earlier run.
+run_split <- function(inner_daemons = TRUE, connects = TRUE, pinned = TRUE, dies = FALSE, .env = parent.frame()) {
 
   template <- allow_par_run()$result$evaluation$results[1, ]
   sent     <- integer(0)
@@ -712,6 +715,14 @@ run_split <- function(inner_daemons = TRUE, connects = TRUE, pinned = TRUE, .env
     sent <<- c(sent, .args$inner)
     list(data = eval(.expr, .args))
   }, .package = "mirai", .env = .env)
+
+  if (dies) {
+    local_mocked_bindings(watch_inner_daemons = function(expr, n, id) {
+      expr
+      structure(list(id = id, started = n, connected = n - 1L, oom_kills = NA_integer_),
+                class = "horizons_inner_daemon_died")
+    }, .env = .env)
+  }
 
   out <- utils::capture.output(got <- collect_warnings(
     evaluate(make_eval_object(n = 60, n_configs = 3), seed = 42L,
@@ -795,6 +806,23 @@ describe("evaluate() - saying which configurations run on inner daemons", {
     expect_identical(note$ids[[1]], "cfg_001")
     expect_match(gsub("\\s+", " ", note$message), "can differ in floating-point rounding from the same run without them",
                  fixed = TRUE)
+
+  })
+
+  it("says, in the summary and as a note naming it, that a configuration ran again on its own daemon after its inner daemons stopped, and finishes the run", {
+
+    got  <- run_split(dies = TRUE)
+    msg  <- gsub("\\s+", " ", got$log$message)
+    note <- got$log[grepl("stopped while it ran", msg, fixed = TRUE), ]
+
+    expect_identical(got$inner, c(2L, 1L, 1L))
+    expect_identical(note$type, "note")
+    expect_identical(note$ids[[1]], "cfg_001")
+    expect_match(gsub("\\s+", " ", note$message),
+                 "The inner daemons `evaluate()` started for 1 configuration stopped while it ran, so it ran again on its own daemon, without them:",
+                 fixed = TRUE)
+    expect_false(any(grepl("on inner daemons it started", msg, fixed = TRUE)))
+    expect_true("\u2502  Inner daemons: 1 configuration ran again on its own daemon after its inner daemons stopped (see the log)" %in% got$out)
 
   })
 
@@ -2238,7 +2266,8 @@ describe("evaluate() - inner daemons", {
     row <- evaluate_config_worker(1L, path, inner = 2L)
 
     expect_identical(row$status, "success")
-    expect_identical(attr(row, "inner_daemons"), list(daemons = 2L, started = FALSE, completed = 0L))
+    expect_identical(attr(row, "inner_daemons"),
+                     list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
     expect_false(mirai::daemons_set())
 
   })
@@ -2261,12 +2290,62 @@ describe("evaluate() - inner daemons", {
     expect_true(attr(split, "inner_daemons")$started)
     expect_gte(attr(split, "inner_daemons")$completed, 3L)
     expect_identical(attr(split, "inner_daemons")$completed %% 3L, 0L)
-    expect_identical(attr(unsplit, "inner_daemons"), list(daemons = 1L, started = FALSE, completed = 0L))
+    expect_identical(attr(unsplit, "inner_daemons"),
+                     list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
+    expect_identical(attr(split, "inner_daemons")$died, 0L)
     expect_false(mirai::daemons_set())
 
     cols <- setdiff(names(split), "runtime_secs")
     attr(split, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
     expect_identical(split[cols], unsplit[cols])
+
+  })
+
+  it("runs a configuration again on its own daemon, without inner daemons, when one of them dies, and its row is the unsplit one (installed build)", {
+
+    skip_on_cran()
+    skip_if_dev_package()
+    skip_on_os("windows")
+
+    ## The worker in this session, which stands in for its daemon. Its inner
+    ## daemons start as the real ones do; then the model's fit (ranger) is
+    ## planted on them to kill the process it runs in, once, claimed with
+    ## dir.create(), which succeeds in one process only. Never this session,
+    ## which runs the configuration's final fit and its second run.
+    mirai::daemons(0)
+    path       <- worker_payload_file()
+    killed     <- file.path(withr::local_tempdir(), "killed")
+    real_start <- start_inner_daemons
+
+    local_mocked_bindings(start_inner_daemons = function(...) {
+      started <- real_start(...)
+      if (started) {
+        mirai::everywhere({
+          real <- ranger::ranger
+          utils::assignInNamespace("ranger", function(...) {
+            if (Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
+              tools::pskill(Sys.getpid(), tools::SIGKILL)
+            }
+            real(...)
+          }, ns = "ranger")
+        }, killed = killed, parent = Sys.getpid())[]
+      }
+      started
+    })
+
+    retried <- with_deadline(evaluate_config_worker(1L, path, inner = 2L), 120)
+    unsplit <- with_deadline(evaluate_config_worker(1L, path, inner = 1L), 120)
+    record  <- attr(retried, "inner_daemons")
+
+    expect_true(dir.exists(killed))
+    expect_identical(record[c("daemons", "started", "completed", "died")],
+                     list(daemons = 2L, started = TRUE, completed = 0L, died = 1L))
+    expect_type(record$oom_kills, "integer")
+    expect_false(mirai::daemons_set())
+
+    cols <- setdiff(names(retried), "runtime_secs")
+    attr(retried, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
+    expect_identical(retried[cols], unsplit[cols])
 
   })
 

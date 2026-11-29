@@ -593,17 +593,6 @@ describe("dispatch_units() for fit()'s members", {
 
   })
 
-  it("stops as systemic, naming the member and fit(), when a member's inner daemon dies", {
-
-    died <- structure(list(id = "cfg_001", started = 3L, connected = 2L), class = "horizons_inner_daemon_died")
-    err  <- expect_error(run_members(list(died)), class = "horizons_error_systemic")
-
-    expect_match(gsub("\\s+", " ", conditionMessage(err)),
-                 "An inner mirai daemon running member \"cfg_001\"'s folds stopped while it ran, so `fit()` cannot go on.",
-                 fixed = TRUE)
-
-  })
-
 })
 
 describe("daemon_reports()", {
@@ -877,6 +866,9 @@ describe("watch_inner_daemons()", {
 
     expect_s3_class(died, "horizons_inner_daemon_died")
     expect_identical(died[c("id", "started", "connected")], list(id = "cfg_001", started = 2L, connected = 1L))
+    ## A kill by a signal is not the out-of-memory killer's
+    expect_type(died$oom_kills, "integer")
+    expect_true(is.na(died$oom_kills) || died$oom_kills == 0L)
 
     ## The same when the configuration's error is how the death showed
     fail_after <- function() {
@@ -896,37 +888,74 @@ describe("watch_inner_daemons()", {
 
   })
 
-})
+  it("puts the out-of-memory count's rise over the work on the death's record", {
 
-describe("dispatch_configs() and an inner daemon's death", {
+    connected <- 2L
+    counts    <- c(7L, 9L)
+    local_mocked_bindings(connected_daemons = function() connected,
+                          oom_kills         = function() { k <- counts[[1]]; counts <<- counts[-1]; k })
 
-  it("stops as systemic with the rows so far, naming the configuration and the setting that turns inner daemons off", {
+    died <- watch_inner_daemons({ connected <- 1L; "row" }, 2L, "cfg_001")
 
-    configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002"), model = "plsr", feature_selection = "none")
-    died    <- structure(list(id = "cfg_002", started = 2L, connected = 1L), class = "horizons_inner_daemon_died")
-    values  <- list(tibble::tibble(config_id = "cfg_001", status = "success"), died)
-
-    local_mocked_bindings(connected_daemons = function() 3L)
-    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
-      list(data = values[[.args$config_i]])
-    }, .package = "mirai")
-
-    finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
-
-    err <- expect_error(
-      dispatch_configs(configs, c(1, 1), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
-                       finish = function(i, row) NULL, inner = c(1L, 2L)),
-      class = "horizons_error_systemic"
-    )
-
-    msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
-    expect_match(msg, "An inner mirai daemon running configuration \"cfg_002\"'s folds stopped while it ran", fixed = TRUE)
-    expect_match(msg, "1 of the 2 inner daemons `evaluate()` started on its daemon was gone after it.", fixed = TRUE)
-    expect_match(msg, "`control_horizons(inner_daemons = FALSE)` runs each configuration on one daemon.", fixed = TRUE)
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(died$oom_kills, 2L)
 
   })
+
+})
+
+describe("run_on_inner_daemons()", {
+
+  it("runs the unit again on its own daemon, once, without inner daemons, after one of them stops, resetting them first", {
+
+    calls <- character(0)
+
+    local_mocked_bindings(
+      start_inner_daemons = function(...) TRUE,
+      watch_inner_daemons = function(expr, n, id) {
+        expr
+        structure(list(id = id, started = n, connected = n - 1L, oom_kills = 2L), class = "horizons_inner_daemon_died")
+      }
+    )
+    local_mocked_bindings(
+      daemons = function(n, ...) calls <<- c(calls, paste("daemons", n)),
+      info    = function(...) c(completed = 4L),
+      .package = "mirai"
+    )
+
+    run   <- function(on_inner) {
+      calls <<- c(calls, paste("run", on_inner))
+      tibble::tibble(config_id = "cfg_001", on_inner = on_inner)
+    }
+    value <- run_on_inner_daemons(run, 3L, tibble::tibble(config_id = "cfg_001", model = "rf", feature_selection = "none"))
+
+    expect_identical(calls, c("run TRUE", "daemons 0", "run FALSE", "daemons 0"))
+    expect_false(value$on_inner)
+    expect_identical(attr(value, "inner_daemons"),
+                     list(daemons = 3L, started = TRUE, completed = 0L, died = 1L, oom_kills = 2L))
+
+  })
+
+  it("records no death, and the tasks the inner daemons ran, when none stops", {
+
+    completed <- 4L
+
+    local_mocked_bindings(start_inner_daemons = function(...) TRUE,
+                          watch_inner_daemons = function(expr, n, id) expr)
+    local_mocked_bindings(daemons = function(...) NULL,
+                          info    = function(...) c(completed = completed),
+                          .package = "mirai")
+
+    value <- run_on_inner_daemons(function(on_inner) { completed <<- 10L; "row" }, 2L,
+                                  tibble::tibble(config_id = "cfg_001", model = "rf", feature_selection = "none"))
+
+    expect_identical(attr(value, "inner_daemons"),
+                     list(daemons = 2L, started = TRUE, completed = 6L, died = 0L, oom_kills = NA_integer_))
+
+  })
+
+})
+
+describe("dispatch_configs() and inner daemons", {
 
   it("sends each configuration's daemons with its task and keeps its row's record of them apart", {
 
@@ -937,7 +966,8 @@ describe("dispatch_configs() and an inner daemon's death", {
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
       sent[[length(sent) + 1L]] <<- .args$inner
       row <- tibble::tibble(config_id = configs$config_id[.args$config_i], status = "success")
-      attr(row, "inner_daemons") <- list(daemons = .args$inner, started = .args$inner > 1L, completed = 0L)
+      attr(row, "inner_daemons") <- list(daemons = .args$inner, started = .args$inner > 1L, completed = 0L, died = 0L,
+                                         oom_kills = NA_integer_)
       list(data = row)
     }, .package = "mirai")
 
@@ -1005,10 +1035,10 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
   ## daemons connected, the second's and third's did not, the fourth ran
   ## whole
   records <- list(
-    cfg_001 = list(daemons = 2L, started = TRUE, completed = 6L),
-    cfg_002 = list(daemons = 2L, started = FALSE, completed = 0L),
-    cfg_003 = list(daemons = 2L, started = FALSE, completed = 0L),
-    cfg_004 = list(daemons = 1L, started = FALSE, completed = 0L)
+    cfg_001 = list(daemons = 2L, started = TRUE, completed = 6L, died = 0L, oom_kills = NA_integer_),
+    cfg_002 = list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_),
+    cfg_003 = list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_),
+    cfg_004 = list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_)
   )
   ids  <- names(records)
   plan <- c(2L, 2L, 2L, 1L)
@@ -1069,6 +1099,63 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
     expect_identical(rows$ids, list(c("cfg_001", "cfg_002", "cfg_003")))
     expect_match(rows$message, "as `control_horizons(inner_daemons = FALSE)` asked; it would have run the folds of 3 long configurations on inner daemons.",
                  fixed = TRUE)
+
+  })
+
+  it("notes the units that ran again on their own daemon after their inner daemons stopped, with what the count says, and names them nowhere else", {
+
+    again_note <- function(rows) rows[grepl("stopped while", rows$message, fixed = TRUE), ]
+
+    ## The first configuration's inner daemons connected and one stopped,
+    ## the out-of-memory count up by one
+    recs         <- records
+    recs$cfg_001 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 1L, oom_kills = 1L)
+    rows         <- notes(recs = recs, pinned = FALSE)
+    again        <- again_note(rows)
+
+    expect_identical(again$type, "note")
+    expect_identical(again$ids, list("cfg_001"))
+    expect_match(again$message, "The inner daemons `evaluate()` started for 1 configuration stopped while it ran, so it ran again on its own daemon, without them:",
+                 fixed = TRUE)
+    expect_match(again$message, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process in this session's control group.",
+                 fixed = TRUE)
+    expect_match(again$message, "`control_horizons(inner_daemons = FALSE)` starts no inner daemons.", fixed = TRUE)
+
+    ## Not also among those that ran on inner daemons, nor among those that
+    ## can differ in rounding: it ran unsplit
+    expect_false(any(grepl("ran the folds of", rows$message, fixed = TRUE)))
+    expect_false(any(grepl("could not pin BLAS", rows$message, fixed = TRUE)))
+
+    ## Two, one with no count: the largest count is said; with none, no claim
+    recs$cfg_002 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 2L, oom_kills = 3L)
+    recs$cfg_001$oom_kills <- NA_integer_
+    two <- again_note(notes(recs = recs))
+    expect_identical(two$ids, list(c("cfg_001", "cfg_002")))
+    expect_match(two$message, "started for 2 configurations stopped while they ran, so they ran again on their own daemons, without them:",
+                 fixed = TRUE)
+    expect_match(two$message, "ended 3 processes", fixed = TRUE)
+
+    recs$cfg_002$oom_kills <- NA_integer_
+    none <- again_note(notes(recs = recs))
+    expect_no_match(none$message, "Memory ran out", fixed = TRUE)
+    expect_match(none$message, "A daemon stops this way when the system kills it, most often for memory", fixed = TRUE)
+
+  })
+
+  it("words the summary's line on the units that ran again, and gives none when no unit did", {
+
+    recs         <- records
+    recs$cfg_001 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 1L, oom_kills = 1L)
+
+    expect_identical(inner_retry_tree_line(recs, "configuration"),
+                     "Inner daemons: 1 configuration ran again on its own daemon after its inner daemons stopped (see the log)")
+
+    recs$cfg_002 <- list(daemons = 2L, started = TRUE, completed = 0L, died = 1L, oom_kills = NA_integer_)
+    expect_identical(inner_retry_tree_line(recs, "member"),
+                     "Inner daemons: 2 members ran again on their own daemons after their inner daemons stopped (see the log)")
+
+    expect_null(inner_retry_tree_line(records))
+    expect_null(inner_retry_tree_line(list()))
 
   })
 

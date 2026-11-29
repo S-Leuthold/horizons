@@ -723,6 +723,34 @@ inner_daemons_tree_line <- function(planned, inner, setting, pinned, unit = "con
 
 }
 
+#' The progress tree's line on the units that ran again without their inner
+#' daemons
+#'
+#' @description
+#' How many configurations or members ran again on their own daemon after
+#' an inner daemon stopped ([run_on_inner_daemons()]), for the summary of
+#' `evaluate()`'s and `fit()`'s trees; the log names them
+#' ([log_inner_daemons()]). Read from what each task said, once the window
+#' has run.
+#'
+#' @param records Named list: each unit's record of its inner daemons, as
+#'   [log_inner_daemons()]'s.
+#' @param unit Character(1). The verb's word for a unit.
+#' @return Character(1), without the tree's prefix, or `NULL` when none ran
+#'   again.
+#' @keywords internal
+#' @noRd
+inner_retry_tree_line <- function(records, unit = "configuration") {
+
+  n <- sum(vapply(records, function(r) isTRUE(r$died > 0L), logical(1)))
+
+  if (n == 0L) return(NULL)
+
+  paste0("Inner daemons: ", n, " ", unit, if (n != 1L) "s", " ran again on ", if (n == 1L) "its own daemon" else "their own daemons",
+         " after ", if (n == 1L) "its" else "their", " inner daemons stopped (see the log)")
+
+}
+
 #' Say on the log which configurations ran their folds on inner daemons
 #'
 #' @description
@@ -732,9 +760,14 @@ inner_daemons_tree_line <- function(planned, inner, setting, pinned, unit = "con
 #' each configuration whose inner daemons connected and ran its folds, and
 #' on how many, with the setting that turns it off; a note naming each the
 #' plan split whose inner daemons did not connect, so it ran its folds on
-#' its own daemon; and, when BLAS could not be pinned ([blas_pinnable()])
+#' its own daemon; a note naming each whose inner daemons stopped while it
+#' ran, so it ran again on its own daemon without them
+#' ([run_on_inner_daemons()]), with what the out-of-memory count says of the
+#' cause ([death_cause_lines()], the largest count among them) and the
+#' remedies; and, when BLAS could not be pinned ([blas_pinnable()])
 #' and some ran split, a note saying they can differ from an unsplit run in
-#' rounding, with how to pin it. With the setting off, read from the plan
+#' rounding, with how to pin it. A unit that ran again is said in that note
+#' alone. With the setting off, read from the plan
 #' alone: a note when it would have split some, as the run notes isolation
 #' turned off.
 #'
@@ -768,8 +801,10 @@ log_inner_daemons <- function(collector, ids, planned, inner, setting, pinned, r
   }
 
   started   <- vapply(ids, function(id) isTRUE(records[[id]]$started), logical(1), USE.NAMES = FALSE)
-  split     <- ids[inner > 1L & started]
+  again     <- vapply(ids, function(id) isTRUE(records[[id]]$died > 0L), logical(1), USE.NAMES = FALSE)
+  split     <- ids[inner > 1L & started & !again]
   unstarted <- ids[inner > 1L & !started]
+  retried   <- ids[again]
 
   if (length(split) > 0L) {
 
@@ -790,6 +825,19 @@ log_inner_daemons <- function(collector, ids, planned, inner, setting, pinned, r
     log_note(collector,
       "The inner daemons {.fn {verb}} started for {n} {unit}{cli::qty(n)}{?s} did not connect within {INNER_START_SECONDS} seconds, so {cli::qty(n)}{?it/they} ran {?its/their} folds on {?its/their} own daemon{?s}: {.val {unstarted}}.",
       ids = unstarted)
+
+  }
+
+  if (length(retried) > 0L) {
+
+    n     <- length(retried)
+    kills <- vapply(retried, function(id) as.integer(records[[id]]$oom_kills %||% NA_integer_), integer(1))
+    kills <- if (all(is.na(kills))) NA_integer_ else max(kills, na.rm = TRUE)
+
+    log_note(collector, c(
+      "The inner daemons {.fn {verb}} started for {n} {unit}{cli::qty(n)}{?s} stopped while {cli::qty(n)}{?it/they} ran, so {?it/they} ran again on {?its/their} own daemon{?s}, without them: {.val {retried}}.",
+      death_cause_lines(kills)
+    ), ids = retried)
 
   }
 
@@ -1257,8 +1305,9 @@ isolated_deaths <- function(on_daemons) {
 #' ([oom_kills()]). A daemon
 #' that could not read a file the run wrote for it returns what went wrong
 #' instead of a value, and the window stops the run on it the same way
-#' ([abort_run_file_unread()]), and so does a configuration whose inner
-#' daemons fell ([abort_inner_daemon_died()]). Every task that finished in a
+#' ([abort_run_file_unread()]). A unit whose inner daemons fell ran again
+#' on its own daemon in its task ([run_on_inner_daemons()]), so its value is
+#' a value like any other. Every task that finished in a
 #' pass is collected, and `pass()` then given them all, before the first that
 #' ended in an error is raised, so a stop carries every row that came in with
 #' it. A pool left with no daemon stops the run here too
@@ -1339,10 +1388,8 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
       tasks[[key]] <- NULL
 
       ### A miraiError is an error value too; a run file the daemon could not
-      ### read, and an inner daemon's death, are neither, and stop the run as
-      ### they do
-      if (mirai::is_error_value(value) ||
-          inherits(value, c("horizons_run_file_unread", "horizons_inner_daemon_died"))) {
+      ### read is neither, and stops the run as they do
+      if (mirai::is_error_value(value) || inherits(value, "horizons_run_file_unread")) {
         if (is.null(ended)) ended <- list(value = value, i = as.integer(key))
         next
       }
@@ -1358,9 +1405,6 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
     if (!is.null(ended)) {
       if (inherits(ended$value, "horizons_run_file_unread")) {
         abort_run_file_unread(ended$value, label(ended$i), rows_so_far(), output_dir, verb = verb, call = call)
-      }
-      if (inherits(ended$value, "horizons_inner_daemon_died")) {
-        abort_inner_daemon_died(ended$value, label(ended$i), rows_so_far(), output_dir, verb = verb, call = call)
       }
       task_value(ended$value, function(value) {
         abort_task_ended(value, label(ended$i), rows_so_far(), output_dir, verb = verb,
@@ -1603,7 +1647,9 @@ abort_run_file_unread <- function(unread, unit, results, output_dir = NULL, verb
 ## holds that many of its slots, so the cores busy stay within the user's
 ## daemons: the configuration's daemon waits in tune while its inner daemons
 ## fit the folds. The task that starts them resets them on its exit, however
-## it ends; a daemon that dies takes them with it (mirai's autoexit).
+## it ends; a daemon that dies takes them with it (mirai's autoexit). An inner
+## daemon that dies costs its configuration time, not the run: the task runs
+## it again on its own daemon, without them (run_on_inner_daemons()).
 
 #' Start inner daemons on this daemon for its configuration's folds
 #'
@@ -1673,21 +1719,25 @@ start_inner_daemons <- function(n, models, selections, seconds = INNER_START_SEC
 #' data frame", or, inside a Bayesian iteration, ends the search quietly.
 #' So the inner daemons connected are read after the configuration, on its
 #' return and on its error, and fewer than `n` is a death: the value is then
-#' the death's record, which the window stops the run on in the session,
-#' where the rows so far are ([abort_inner_daemon_died()]).
+#' the death's record, which the bracket answers by running the unit again
+#' without them ([run_on_inner_daemons()]). The out-of-memory count is read
+#' before the work and put on the record ([oom_kills()]), for the note.
 #'
 #' @param expr The configuration's work.
 #' @param n Integer(1). The inner daemons connected before it.
 #' @param id Character(1). The configuration's id.
 #' @return The value of `expr`, or a list of class
-#'   `horizons_inner_daemon_died` holding `id`, `started` (`n`) and
-#'   `connected` (those left).
+#'   `horizons_inner_daemon_died` holding `id`, `started` (`n`),
+#'   `connected` (those left) and `oom_kills` (the out-of-memory count's
+#'   rise while it ran, `NA` when it could not be read).
 #' @keywords internal
 #' @noRd
 watch_inner_daemons <- function(expr, n, id) {
 
+  kills_before <- oom_kills()
+
   died <- function() {
-    structure(list(id = id, started = n, connected = connected_daemons()),
+    structure(list(id = id, started = n, connected = connected_daemons(), oom_kills = oom_kills() - kills_before),
               class = "horizons_inner_daemon_died")
   }
 
@@ -1712,15 +1762,26 @@ watch_inner_daemons <- function(expr, n, id) {
 #' the tasks the inner daemons ran for the unit past their set-up. The one
 #' writer of the record [log_inner_daemons()] reads for both verbs.
 #'
+#' When an inner daemon dies, the inner daemons left are reset, so their
+#' memory is free, and the unit runs again here, on its own daemon, without
+#' them: once, since the second run has no inner daemons to lose, and a
+#' death during it is this daemon's own, which the window stops the run on.
+#' The unit's results do not depend on whether it was split (every draw is
+#' seeded from the run's seed and its own name), so the second run's value
+#' is the unsplit one; the first's is dropped whole, and never reached the
+#' session.
+#'
 #' @param run A function of one logical, `on_inner`: the unit's work.
 #' @param inner Integer(1). The daemons the unit's folds run on
 #'   ([split_plan()]).
 #' @param config_row The unit's configuration, a one-row data frame: its
 #'   `model`, `feature_selection` and `config_id`.
 #' @return The value of `run()`, with the attribute `"inner_daemons"`:
-#'   `daemons` (`inner`), `started` (whether they connected) and
-#'   `completed` (the tasks they ran for it, past their set-up); or, when an
-#'   inner daemon died, the record [watch_inner_daemons()] returns.
+#'   `daemons` (`inner`), `started` (whether they connected), `completed`
+#'   (the tasks they ran for it, past their set-up, 0 when it ran again),
+#'   `died` (the inner daemons that stopped while it ran, 0 when none did)
+#'   and `oom_kills` (the out-of-memory count's rise over the first run when
+#'   one stopped, `NA` otherwise or when it could not be read).
 #' @keywords internal
 #' @noRd
 run_on_inner_daemons <- function(run, inner, config_row) {
@@ -1738,43 +1799,25 @@ run_on_inner_daemons <- function(run, inner, config_row) {
   before          <- if (on_inner) inner_completed() else 0L
 
   value <- if (on_inner) watch_inner_daemons(run(TRUE), inner, config_row$config_id) else run(FALSE)
+  died  <- NULL
 
-  if (inherits(value, "horizons_inner_daemon_died")) return(value)
+  if (inherits(value, "horizons_inner_daemon_died")) {
+
+    ## The unit again, on this daemon alone: the inner daemons left are
+    ## reset first, so their memory is free while it runs
+    died  <- value
+    mirai::daemons(0, .compute = NULL)
+    value <- run(FALSE)
+
+  }
 
   attr(value, "inner_daemons") <- list(daemons   = as.integer(inner),
                                        started   = on_inner,
-                                       completed = if (on_inner) inner_completed() - before else 0L)
+                                       completed = if (on_inner && is.null(died)) inner_completed() - before else 0L,
+                                       died      = if (is.null(died)) 0L else as.integer(died$started - died$connected),
+                                       oom_kills = if (is.null(died)) NA_integer_ else died$oom_kills)
 
   value
-
-}
-
-#' Stop the call because a configuration's inner daemon died
-#'
-#' @param died The task's value, from [watch_inner_daemons()].
-#' @param unit The unit the task ran, a list with `what` and `id`.
-#' @param results The rows finished so far, carried as `results`.
-#' @param output_dir The run's `output_dir`, or `NULL`.
-#' @param verb Character(1). The verb that stops.
-#' @param call The frame the error reports.
-#' @return Does not return; aborts with class `horizons_error_systemic`
-#'   (kind `run`).
-#' @keywords internal
-#' @noRd
-abort_inner_daemon_died <- function(died, unit, results, output_dir = NULL, verb = "evaluate",
-                                    call = rlang::caller_env()) {
-
-  what <- unit$what
-  id   <- unit$id
-  n    <- died$started
-  left <- died$connected
-
-  abort_horizons(c(
-    "An inner mirai daemon running {what} {.val {id}}'s folds stopped while it ran, so {.fn {verb}} cannot go on.",
-    "i" = "{n - left} of the {n} inner daemon{?s} {.fn {verb}} started on its daemon {cli::qty(n - left)}{?was/were} gone after it.",
-    "i" = "{.fn {verb}} runs a long {what}'s folds on daemons it starts on that {what}'s daemon, within the daemons set; {.code control_horizons(inner_daemons = FALSE)} runs each {what} on one daemon.",
-    resume_hint(results, output_dir)
-  ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 
 }
 

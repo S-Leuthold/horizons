@@ -1272,6 +1272,10 @@ evaluate <- function(x,
   ## Step 8: Config loop (sequential or parallel)
   ## -----------------------------------------------------------------------
 
+  ## The configs axis's line on configurations that ran again without their
+  ## inner daemons, which only it can have
+  retry_line <- NULL
+
   if (!axis$dispatch_configs) {
 
     ## -------------------------------------------------------------------
@@ -1498,11 +1502,12 @@ evaluate <- function(x,
                  call           = eval_env)
     }
 
-    ## A daemon that dies, a pool left with none, a daemon that cannot read
-    ## the payload, or a configuration's inner daemon that dies stops the
-    ## run in the window, with the rows so far, which are checkpointed; a
-    ## package missing on a daemon comes back as the worker's error, and is
-    ## systemic here.
+    ## A daemon that dies, a pool left with none, or a daemon that cannot
+    ## read the payload stops the run in the window, with the rows so far,
+    ## which are checkpointed; a configuration whose inner daemon dies runs
+    ## again on its own daemon in its task, and its row comes back as any
+    ## other; a package missing on a daemon comes back as the worker's
+    ## error, and is systemic here.
     stop_on_worker_death(
       dispatch_configs(configs = pending_configs, costs = pending_costs, payload_path = payload_path,
                        finished = finished, rows_so_far = rows_so_far, finish = finish,
@@ -1517,6 +1522,10 @@ evaluate <- function(x,
     ## its own daemon, which costs time only
     log_inner_daemons(collector, pending_configs$config_id, planned, inner_plan, control$inner_daemons,
                       blas_pinned, finished$inner)
+
+    ## The configurations that ran again without their inner daemons, a line
+    ## in the summary
+    retry_line <- inner_retry_tree_line(finished$inner, "configuration")
 
   }
 
@@ -1672,6 +1681,7 @@ evaluate <- function(x,
     ))
 
     if (!is.null(stop_line)) cat(paste0("\u2502  ", stop_line, "\n"))
+    if (!is.null(retry_line)) cat(paste0("\u2502  ", retry_line, "\n"))
 
     if (is.na(best_config_id)) {
 
@@ -4410,14 +4420,14 @@ prepare_worker <- function(models, selections) {
 #'   records still on it for the parent to lift, any warning raised in the
 #'   worker's own steps before the unit rendered in its `warnings` with the
 #'   unit's, and its inner daemons as the attribute
-#'   `"inner_daemons"`: `daemons` (`inner`), `started` (whether they
-#'   connected) and `completed` (the tasks they ran for it, past their
-#'   set-up). When the file at
+#'   `"inner_daemons"` ([run_on_inner_daemons()]'s record: `daemons`,
+#'   `started`, `completed`, `died` and `oom_kills`). A configuration whose
+#'   inner daemons stopped ran again here without them, and its row is that
+#'   run's. When the file at
 #'   `payload_path`, or one of its fold preparations, cannot be read,
 #'   instead, a list of class `horizons_run_file_unread` holding the `path`,
 #'   the `reason` (what base R said, any warning before the error, or that
-#'   the file holds another preparation) and what the `file` holds; when an
-#'   inner daemon died, the record [watch_inner_daemons()] returns.
+#'   the file holds another preparation) and what the `file` holds.
 #' @keywords internal
 #' @noRd
 

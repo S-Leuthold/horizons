@@ -1116,6 +1116,10 @@ fit <- function(x,
     }
   }
 
+  ## The members axis's line on members that ran again without their inner
+  ## daemons, which only it can have
+  retry_line <- NULL
+
   if (!members_axis) {
 
     ## -------------------------------------------------------------------
@@ -1173,9 +1177,10 @@ fit <- function(x,
     ## folds on inner daemons its task starts, within the daemons set
     ## (split_plan()), each member's result collected into its rank's place
     ## as it finishes, and those in flight cancelled when the call stops. A
-    ## daemon that dies, a pool left with none, or a member's inner daemon
-    ## that dies stops the call as systemic with the members so far, as on
-    ## every axis. fit() has no output_dir, so each task carries its member's
+    ## daemon that dies, or a pool left with none, stops the call as systemic
+    ## with the members so far, as on every axis; a member whose inner daemon
+    ## dies runs again on its own daemon in its task. fit() has no
+    ## output_dir, so each task carries its member's
     ## data (member_payload()): the session holds one copy of the rows for
     ## each member in flight, since mirai keeps a task's message until it is
     ## collected. A member's result exists only here once it returns, so a
@@ -1259,6 +1264,10 @@ fit <- function(x,
     ## own daemon, which costs time only
     log_inner_daemons(collector, member_rows$config_id, planned, inner_plan, control$inner_daemons,
                       blas_pinned, inner_records, verb = "fit", unit = "member")
+
+    ## The members that ran again without their inner daemons, a line in the
+    ## summary
+    retry_line <- inner_retry_tree_line(inner_records, "member")
 
   }
 
@@ -1487,6 +1496,7 @@ fit <- function(x,
 
     if (!is.null(stop_line)) cat(paste0("\u2502  \u251C\u2500 ", stop_line, "\n"))
     if (!is.null(kept_line)) cat(paste0("\u2502  \u251C\u2500 ", kept_line, "\n"))
+    if (!is.null(retry_line)) cat(paste0("\u2502  \u251C\u2500 ", retry_line, "\n"))
 
     if (n_degraded > 0) {
 
@@ -1767,10 +1777,10 @@ member_task_payload <- function(shared, config_row, best_params, fold_entries) {
 #'   ([split_plan()]). With 1, tune runs them sequentially in this task.
 #' @return What [fit_single_config()] returns, its unit's records on it for
 #'   `fit()` to lift, and its inner daemons as the attribute
-#'   `"inner_daemons"`: `daemons` (`inner`), `started` (whether they
-#'   connected) and `completed` (the tasks they ran for it, past their
-#'   set-up). When an inner daemon died, instead, the record
-#'   [watch_inner_daemons()] returns.
+#'   `"inner_daemons"` ([run_on_inner_daemons()]'s record: `daemons`,
+#'   `started`, `completed`, `died` and `oom_kills`). A member whose inner
+#'   daemons stopped ran again here without them, and its result is that
+#'   run's.
 #' @keywords internal
 #' @noRd
 fit_member_worker <- function(payload, inner = 1L) {
