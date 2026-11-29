@@ -358,7 +358,7 @@ describe("dispatch_configs()", {
     for (flat in list(c(3L, 3L), c(NA_integer_, NA_integer_))) {
       msg <- stop_with(flat)
       expect_no_match(msg, "Memory ran out", fixed = TRUE)
-      expect_match(msg, "A daemon stops this way when the system kills it, most often for memory, or when the engine it is running crashes.",
+      expect_match(msg, "A daemon stops this way when the system kills it, most often for memory, or when its engine crashes.",
                    fixed = TRUE)
       expect_match(msg, "Fewer daemons need less memory", fixed = TRUE)
     }
@@ -813,7 +813,7 @@ describe("death_cause_lines()", {
     for (kills in list(0L, NA_integer_)) {
       lines <- death_cause_lines(kills)
       expect_named(lines, c("i", "i"))
-      expect_identical(lines[[1]], "A daemon stops this way when the system kills it, most often for memory, or when the engine it is running crashes.")
+      expect_identical(lines[[1]], "A daemon stops this way when the system kills it, most often for memory, or when its engine crashes.")
     }
 
   })
@@ -821,8 +821,8 @@ describe("death_cause_lines()", {
   it("words an isolated process's cause and gives its own remedy", {
 
     expect_identical(death_cause_lines(NA_integer_, "process"), c(
-      "i" = "A process stops this way when the system kills it, most often for memory, or when the engine it is running crashes.",
-      "i" = "{.code control_horizons(isolate = FALSE)} runs the work in this session instead."
+      "i" = "A process stops this way when the system kills it, most often for memory, or when its engine crashes.",
+      "i" = "{.code control_horizons(isolate = FALSE)} starts no process for it."
     ))
     expect_named(death_cause_lines(3L, "process"), c("x", "i"))
 
@@ -1453,18 +1453,27 @@ describe("run_isolated()", {
         with_deadline(run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit"), 30),
         class = "horizons_error_process_died"
       )
-      gsub("\\s+", " ", conditionMessage(err))
+      conditionMessage(err)
     }
 
     rose <- die(c(5L, 6L))
-    expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
+    expect_match(gsub("\\s+", " ", rose), "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
                  fixed = TRUE)
-    expect_match(rose, "`control_horizons(isolate = FALSE)` runs the work in this session instead.", fixed = TRUE)
+    expect_match(gsub("\\s+", " ", rose), "`control_horizons(isolate = FALSE)` starts no process for it.", fixed = TRUE)
 
     flat <- die(c(5L, 5L))
     expect_no_match(flat, "Memory ran out", fixed = TRUE)
-    expect_match(flat, "A process stops this way when the system kills it, most often for memory, or when the engine it is running crashes.",
+    expect_match(gsub("\\s+", " ", flat), "A process stops this way when the system kills it, most often for memory, or when its engine crashes.",
                  fixed = TRUE)
+
+    ## A row keeps tune's note of it within condition_summary()'s 300
+    ## characters, which cuts a longer text: either way it is kept whole
+    for (msg in list(rose, flat)) {
+      kept <- condition_summary(msg)
+      expect_lte(nchar(kept), 300L)
+      expect_false(endsWith(kept, "..."))
+      expect_true(endsWith(kept, "`control_horizons(isolate = FALSE)` starts no process for it."))
+    }
 
     ## The deaths recorded here for a Bayesian search, taken so none is left
     take_process_deaths()

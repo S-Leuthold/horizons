@@ -619,8 +619,10 @@ oom_kills <- function() {
 #' that stopped (this session for a daemon of the pool, a daemon for its
 #' inner daemons and its isolated fits), so the line names no group. Then
 #' the remedy: fewer daemons for a daemon, and no
-#' inner daemons where the run split a unit over them; the work in this
-#' session for an isolated process.
+#' inner daemons where the run split a unit over them; no process of its own
+#' for isolated work. An isolated fit's message is kept in a row's
+#' `error_message` through tune's note, cut at 300 characters
+#' ([condition_summary()]), so its lines are short enough to be kept whole.
 #'
 #' @param kills Integer(1). The count's rise over the work, `NA` when it
 #'   could not be read.
@@ -640,7 +642,7 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
                    if (kills == 1L) " process." else " processes."))
   } else {
     c("i" = paste0(if (what == "daemon") "A daemon" else "A process",
-                   " stops this way when the system kills it, most often for memory, or when the engine it is running crashes."))
+                   " stops this way when the system kills it, most often for memory, or when its engine crashes."))
   }
 
   remedy <- if (what == "daemon" && isTRUE(split)) {
@@ -648,7 +650,7 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
   } else if (what == "daemon") {
     c("i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}).")
   } else {
-    c("i" = "{.code control_horizons(isolate = FALSE)} runs the work in this session instead.")
+    c("i" = "{.code control_horizons(isolate = FALSE)} starts no process for it.")
   }
 
   c(cause, remedy)
