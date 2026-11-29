@@ -1519,6 +1519,41 @@ describe("fit() - the members axis (#60)", {
 
   })
 
+  it("says in its summary and on the log that a member ran again on its own daemon after its inner daemons stopped", {
+
+    obj <- ranked_members(3L)
+
+    ## The plan splits the first member over two inner daemons, which start,
+    ## and one of them stops while it runs, the count up by one; its task
+    ## runs it again without them
+    local_tasks_in_session(2L)
+    local_mocked_bindings(
+      fit_single_config   = function(config_row, ...) stand_in(config_row),
+      split_plan          = function(costs, n, folds) c(2L, rep(1L, length(costs) - 1L)),
+      start_inner_daemons = function(...) TRUE,
+      watch_inner_daemons = function(expr, n, id) {
+        expr
+        structure(list(id = id, started = n, connected = n - 1L, oom_kills = 1L), class = "horizons_inner_daemon_died")
+      }
+    )
+
+    out <- utils::capture.output(fitted <- suppressWarnings(
+      fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
+          control = control_horizons(allow_par = TRUE, parallelize_over = "configs", verbose = TRUE))
+    ))
+
+    expect_identical(fitted$models$results$status, rep("success", 3L))
+    expect_identical(grep("ran again on its own daemon", out, value = TRUE, fixed = TRUE),
+                     "\u2502  \u251C\u2500 Inner daemons: 1 member ran again on its own daemon after its inner daemons stopped (see the log)")
+
+    note <- fitted$log[fitted$log$type == "note" & grepl("stopped while it ran", fitted$log$message, fixed = TRUE), ]
+    expect_identical(note$ids, list("cfg_001"))
+    expect_match(gsub("\\s+", " ", note$message),
+                 "The inner daemons `fit()` started for 1 member stopped while it ran, so it ran again on its own daemon, without them:",
+                 fixed = TRUE)
+
+  })
+
   it("runs a debug run in this session, as one asked for in parallel on the members axis", {
 
     obj <- members_axis_obj()
