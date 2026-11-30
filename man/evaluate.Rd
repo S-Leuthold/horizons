@@ -67,7 +67,8 @@ defaults filled in, is recorded as \code{evaluation$control}.}
 A \code{horizons_eval} object (inherits from \code{horizons_data}) with
 \code{evaluation$results}, \code{evaluation$best_config}, \code{evaluation$split}, and
 associated metadata populated, including \code{evaluation$layout} (how the
-run was laid out across the daemons, \code{NULL} when sequential; see
+run was laid out across the daemons, \code{NULL} when sequential or every
+configuration was resumed; see
 "Parallelism"), \code{evaluation$workers} (the daemons connected when the
 run began; 1 when sequential) and \code{evaluation$recipe} (the
 \code{sg_window}, its width in cm-1 on the evaluated axis as \code{sg_window_cm},
@@ -256,7 +257,8 @@ there are fewer configurations than groups, the width that would use the
 empty ones. \code{evaluation$layout} records it: \code{workers_per_config} (asked),
 \code{width} (run), \code{groups}, \code{unused}, \code{order} and \code{reruns} (configurations
 run again without their inner daemons, below); \code{NULL} for a run in this
-session.
+session, and for one whose every configuration was resumed from
+checkpoints, which runs none.
 
 Before any configuration runs, each fold's recipe is prepared once for
 every configuration that shares its preprocessing and feature selection
