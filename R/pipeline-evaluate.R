@@ -1306,7 +1306,10 @@ evaluate <- function(x,
     ## Sequential path — identical to pre-workers behavior
     ## -------------------------------------------------------------------
 
-    results_list <- list()
+    ## Each row in its configuration's place, whatever order they run in, so
+    ## a stop carries the rows so far in configuration order
+    results_list <- vector("list", nrow(configs))
+    collected    <- function() Filter(Negate(is.null), results_list)
 
     ## The circuit breaker watches the first configurations to run, so a
     ## failure every configuration would share stops the call early
@@ -1316,8 +1319,7 @@ evaluate <- function(x,
     ## When tune runs the folds on the daemons, the configurations run in
     ## the order every width starts them in (dispatch_order(),
     ## control_horizons(optimize_order = )); in this session alone, in grid
-    ## order. Each keeps its place in the grid in the tree, and the rows go
-    ## back in configuration order below.
+    ## order. Each keeps its place in the grid in the tree and in the rows.
     loop_order <- if (axis$axis == "resamples") {
       dispatch_order(config_costs(configs, n_train), control$optimize_order)
     } else {
@@ -1351,7 +1353,7 @@ evaluate <- function(x,
 
         }
 
-        results_list[[step]] <- checkpoint_results[[ cfg$config_id ]]
+        results_list[[i]] <- checkpoint_results[[ cfg$config_id ]]
         next
 
       }
@@ -1371,7 +1373,7 @@ evaluate <- function(x,
         config_fold_entries(fold_store, cfg, cv_fold_obj, role_map, verb = "evaluate",
                             data = data_fp$data_fields, seed = seed,
                             sg_window = recipe_cfg$sg_window, pca_threshold = recipe_cfg$pca_threshold,
-                            results = results_so_far(results_list))
+                            results = results_so_far(collected()))
       }
 
       ## Evaluate this config. On the resamples axis tune runs its folds on
@@ -1400,13 +1402,13 @@ evaluate <- function(x,
         isolate         = control$isolate,
         threads         = if (axis$axis == "sequential") control$threads else ENGINE_THREADS,
         fold_entries    = fold_entries
-      ), results_so_far(results_list), output_dir, daemons = axis$tune_allow_par)
+      ), results_so_far(collected()), output_dir, daemons = axis$tune_allow_par)
 
       ## Stamp before anything else sees the row, so the in-memory results and
       ## the checkpointed copy carry the same provenance.
       result_row        <- stamp_data_fingerprint(result_row, data_fp)
-      result_row           <- stamp_eval_settings(result_row, settings)
-      results_list[[step]] <- result_row
+      result_row        <- stamp_eval_settings(result_row, settings)
+      results_list[[i]] <- result_row
 
       ## Render result
       if (verbose) {
@@ -1471,14 +1473,12 @@ evaluate <- function(x,
       ## only store), as the configs axis finishes each row
       not_run <- setdiff(configs$config_id[loop_order[-seq_len(step)]], completed_ids)
 
-      finish_row(result_row, cfg, breaker, length(not_run), checkpoint_dir, results_list)
+      finish_row(result_row, cfg, breaker, length(not_run), checkpoint_dir, collected())
 
       ## Memory cleanup
       gc(verbose = FALSE)
 
     }
-
-    results_list <- in_config_order(results_list, configs$config_id)
 
   } else {
 

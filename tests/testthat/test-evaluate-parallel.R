@@ -2414,6 +2414,10 @@ describe("evaluate() - inner daemons", {
     expect_s3_class(tripped$result, "horizons_error_systemic")
     expect_identical(tripped$started, c("cfg_002", "cfg_004", "cfg_001"))
 
+    ## The stop carries the rows so far in configuration order, as every
+    ## width's does
+    expect_identical(tripped$result$results$config_id, c("cfg_001", "cfg_002", "cfg_004"))
+
   })
 
   it("resumes checkpoints written at one width and order in a run at another, since the results do not depend on them", {

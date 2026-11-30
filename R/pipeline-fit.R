@@ -1133,6 +1133,11 @@ fit <- function(x,
   ## daemons, which only it can have
   retry_line <- NULL
 
+  ## Each member in its rank's place, whatever order they run or finish in,
+  ## so a stop carries the members so far in rank order
+  results_list <- vector("list", n_best)
+  collected    <- function() Filter(Negate(is.null), results_list)
+
   if (!members_axis) {
 
     ## -------------------------------------------------------------------
@@ -1149,9 +1154,6 @@ fit <- function(x,
     } else {
       seq_len(n_best)
     }
-
-    results_list <- vector("list", n_best)
-    collected    <- function() Filter(Negate(is.null), results_list)
 
     for (step in seq_along(loop_order)) {
 
@@ -1217,10 +1219,8 @@ fit <- function(x,
     inner_plan   <- rep(axis$width, n_best)
     blas_pinned  <- blas_pinnable()
 
-    results_list  <- vector("list", n_best)
     inner_records <- list()
     fit_env       <- rlang::current_env()
-    collected     <- function() Filter(Negate(is.null), results_list)
     rows_so_far   <- function() member_results(collected())
 
     ## What every task carries, built once; each task adds its member's own
