@@ -906,9 +906,9 @@ test_that("add_response() refuses at its door a key whose class has no common ty
   hd  <- with_site(make_test_hd(), c(1L, 2L, 3L))
   lab <- tibble::tibble(plot = structure(c(3L, 1L, 2L), class = "plot_no"), SOC = c(5.6, 1.2, 3.4))
 
-  err <- expect_error(add_response(hd, lab, variable = "SOC", by = c(site = "plot"), verbose = FALSE),
-                      "The join keys hold different types, so no key can match exactly.",
-                      fixed = TRUE, class = "horizons_error_input")
+  err <- expect_error(add_response(hd, lab, variable = "SOC", by = c(site = "plot"), verbose = FALSE))
+  expect_s3_class(err, "horizons_error_input")
+  expect_match(conditionMessage(err), "The join keys hold different types, so no key can match exactly.", fixed = TRUE)
   expect_match(gsub("\\s+", " ", conditionMessage(err)), "plot is a <plot_no> object in the source", fixed = TRUE)
 
   ## The message names the type the key was given in, before any reading as
