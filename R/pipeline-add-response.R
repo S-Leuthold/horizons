@@ -237,25 +237,9 @@ add_response <- function(x,
   }
 
   ## 1.5c variable columns are plain numbers ----------------------------------
-  ## A number carrying a class (units, integer64) keeps it on the object, and
-  ## the verbs after this one compute with it as a plain number, which its
-  ## class's own arithmetic need not allow. What a class means is the
-  ## caller's to resolve, so it is refused here, as spectra() refuses one on
-  ## a wavelength column.
+  ## The rule spectra() holds a wavelength column to (check_plain_numbers())
 
-  classed <- variable[vapply(source[variable], is.object, logical(1))]
-
-  if (length(classed) > 0) {
-
-    classed_strs <- paste0(classed, " (", vapply(source[classed], function(col) class(col)[1], character(1)), ")")
-
-    abort_horizons(c(
-      "Response variables must be plain numbers, not numbers carrying a class.",
-      "x" = "Carrying a class: {classed_strs}.",
-      "i" = "{cli::qty(length(classed))}Convert {?it/them} to plain numbers first, as {.code as.numeric()} does for most classes, and check the values {?it gives/they give}."
-    ), kind = "input")
-
-  }
+  check_plain_numbers(source, variable, "Response variables")
 
   ## 1.6 variable names don't already exist in horizons data -------------------
 

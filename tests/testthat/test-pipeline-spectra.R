@@ -1292,11 +1292,8 @@ test_that("spectra() refuses wavelength columns of numbers carrying a class, nam
 
   expect_true(is.numeric(src$wn_2000))
 
-  err <- expect_error(spectra(src, id_col = "sample_id"),
-                      "Wavelength columns must hold plain numbers, not numbers carrying a class.",
-                      fixed = TRUE, class = "horizons_error_input")
-  expect_match(conditionMessage(err), "wn_2000 (measurement)", fixed = TRUE)
-  expect_match(conditionMessage(err), "wn_1990 (measurement)", fixed = TRUE)
+  expect_error(spectra(src, id_col = "sample_id"), class = "horizons_error_input", inherit = FALSE)
+  expect_snapshot(error = TRUE, spectra(src, id_col = "sample_id"))
 
   ## A metadata column may carry one (the test above), and plain columns read
   sim$spectra$depth <- structure(seq(5, 25, by = 5), class = "measurement")

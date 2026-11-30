@@ -979,6 +979,83 @@ bind_spectra_files <- function(tables, collector, call = rlang::caller_env()) {
 #' @noRd
 is_spectral_column <- function(v) is.numeric(v) || (is.logical(v) && all(is.na(v)))
 
+#' Refuse columns of numbers that carry a class
+#'
+#' @description
+#' The one rule for a column the verbs compute with as plain numbers (a
+#' response, a wavelength column): a number carrying a class (`units`,
+#' `integer64`, `I()`) would keep it on the object, or lose it without a
+#' word at `standardize()`'s resample, while the verbs compute with it as a
+#' plain number, which its class's own arithmetic need not allow. What a
+#' class means is the caller's to resolve, so the door refuses it, naming
+#' each column and its class.
+#'
+#' @param data The table.
+#' @param cols The columns of `data` the rule applies to.
+#' @param what What the columns are, the message's subject: `"Response
+#'   variables"`, `"Wavelength columns"`.
+#' @param kind The refusal's kind: `"input"` at a door, or [source_kind()]
+#'   for a table read from a file.
+#' @param call The frame the refusal reports: the verb's.
+#' @return `NULL`, invisibly, when no column carries a class.
+#' @keywords internal
+#' @noRd
+check_plain_numbers <- function(data, cols, what, kind = "input", call = rlang::caller_env()) {
+
+  classed <- cols[vapply(data[cols], is.object, logical(1))]
+
+  if (length(classed) == 0) return(invisible(NULL))
+
+  classed_strs <- paste0(classed, " (", vapply(data[classed], function(col) class(col)[1], character(1)), ")")
+
+  abort_horizons(c(
+    "{what} must hold plain numbers, not numbers carrying a class.",
+    "x" = "Carrying a class: {classed_strs}.",
+    "i" = "{cli::qty(length(classed))}Convert {?it/them} to plain numbers first, as {.code as.numeric()} does for most classes, and check the values {?it gives/they give}."
+  ), kind = kind, call = call)
+
+}
+
+#' Refuse wavelength columns that do not hold plain numbers
+#'
+#' @description
+#' The rule for spectra at every door they enter by, `spectra()`'s and
+#' `predict()`'s data frame: each wavelength column holds numbers (or, read
+#' from a file, nothing at all, [is_spectral_column()]), so a list or a text
+#' column is refused, and none of them carries a class
+#' ([check_plain_numbers()]).
+#'
+#' @param data The table.
+#' @param wn_cols Its wavelength columns.
+#' @param kind,call As [check_plain_numbers()].
+#' @return `NULL`, invisibly.
+#' @keywords internal
+#' @noRd
+check_spectral_columns <- function(data, wn_cols, kind = "input", call = rlang::caller_env()) {
+
+  ## Spectra are numbers ------------------------------------------------------
+  ## A column with no value in any row is read as logical (readr, a one-scan
+  ## file missing a value); it holds missing values, which standardize()
+  ## flags, not text
+
+  non_numeric_wn <- wn_cols[!vapply(data[wn_cols], is_spectral_column, logical(1))]
+
+  if (length(non_numeric_wn) > 0) {
+
+    abort_horizons(c(
+      "Wavelength columns must contain numeric data.",
+      "x" = "Non-numeric columns: {.val {non_numeric_wn}}.",
+      "i" = "Check that the spectral columns hold absorbance or reflectance values."
+    ), kind = kind, call = call)
+
+  }
+
+  ## Spectra are plain numbers ------------------------------------------------
+
+  check_plain_numbers(data, wn_cols, "Wavelength columns", kind = kind, call = call)
+
+}
+
 #' Whether a column holds text, of any class
 #'
 #' @param x A column.
@@ -1155,42 +1232,9 @@ check_source_columns <- function(data, id_col, wavelength_cols, file = NULL, cal
 
   }
 
-  ## Spectra are numbers ------------------------------------------------------
-  ## A column with no value in any row is read as logical (readr, a one-scan
-  ## file missing a value); it holds missing values, which standardize()
-  ## flags, not text
+  ## Spectra are plain numbers, as at every door spectra enter by -------------
 
-  non_numeric_wn <- wn_cols[!vapply(data[wn_cols], is_spectral_column, logical(1))]
-
-  if (length(non_numeric_wn) > 0) {
-
-    abort_horizons(c(
-      "Wavelength columns must contain numeric data.",
-      "x" = "Non-numeric columns: {.val {non_numeric_wn}}.",
-      "i" = "Check that the spectral columns hold absorbance or reflectance values."
-    ), kind = source_kind(file), call = call)
-
-  }
-
-  ## Spectra are plain numbers -------------------------------------------------
-  ## A number carrying a class (units) would lose it without a word at
-  ## standardize()'s resample, and what the class means is the caller's to
-  ## resolve, so it is refused here, as add_response() refuses one on a
-  ## response.
-
-  classed_wn <- wn_cols[vapply(data[wn_cols], is.object, logical(1))]
-
-  if (length(classed_wn) > 0) {
-
-    classed_strs <- paste0(classed_wn, " (", vapply(data[classed_wn], function(col) class(col)[1], character(1)), ")")
-
-    abort_horizons(c(
-      "Wavelength columns must hold plain numbers, not numbers carrying a class.",
-      "x" = "Carrying a class: {.val {classed_strs}}.",
-      "i" = "{cli::qty(length(classed_wn))}Convert {?it/them} to plain numbers first, as {.code as.numeric()} does for most classes, and check the values {?it gives/they give}."
-    ), kind = source_kind(file), call = call)
-
-  }
+  check_spectral_columns(data, wn_cols, kind = source_kind(file), call = call)
 
   list(id_column = id_column, wn_cols = wn_cols)
 

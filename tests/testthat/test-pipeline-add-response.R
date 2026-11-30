@@ -849,10 +849,9 @@ test_that("add_response() refuses a variable of numbers carrying a class, naming
   expect_true(is.numeric(lab$SOC) && is.numeric(lab$roots))
 
   err <- expect_error(add_response(hd, lab, variable = c("SOC", "roots", "clay"), verbose = FALSE),
-                      "Response variables must be plain numbers, not numbers carrying a class.",
-                      fixed = TRUE, class = "horizons_error_input")
-  expect_match(conditionMessage(err), "Carrying a class: SOC (measurement) and roots (count).", fixed = TRUE)
+                      class = "horizons_error_input", inherit = FALSE)
   expect_identical(rlang::call_name(err$call), "add_response")
+  expect_snapshot(error = TRUE, add_response(hd, lab, variable = c("SOC", "roots", "clay"), verbose = FALSE))
 
   ## A plain integer is a plain number, and joins
   joined <- add_response(hd, lab, variable = "clay", verbose = FALSE)

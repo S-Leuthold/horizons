@@ -208,6 +208,40 @@ describe("predict.horizons_fit() - metadata columns of any kind", {
 })
 
 
+describe("predict.horizons_fit() - the wavelength columns at the door", {
+
+  ## The rule spectra() holds a data frame's wavelength columns to: each
+  ## column the model reads holds plain numbers, so a list column, or
+  ## numbers carrying a class, is refused before any configuration bakes it
+  new_df <- make_new_spectra()
+  wn     <- grep("^wn_", names(new_df), value = TRUE)
+
+  it("refuses wavelength columns of numbers carrying a class, naming them and the class", {
+
+    classed <- new_df
+    for (col in wn[1:2]) classed[[col]] <- structure(classed[[col]], class = "measurement")
+    expect_true(is.numeric(classed[[wn[1]]]))
+
+    err <- expect_error(predict(fitted_fixture, classed, interval = FALSE))
+    expect_s3_class(err, "horizons_error_input")
+    expect_snapshot(error = TRUE, predict(fitted_fixture, classed, interval = FALSE))
+
+  })
+
+  it("refuses a list wavelength column, naming it", {
+
+    listed <- new_df
+    listed[[wn[1]]] <- as.list(listed[[wn[1]]])
+
+    err <- expect_error(predict(fitted_fixture, listed, interval = FALSE))
+    expect_s3_class(err, "horizons_error_input")
+    expect_snapshot(error = TRUE, predict(fitted_fixture, listed, interval = FALSE))
+
+  })
+
+})
+
+
 ## ---------------------------------------------------------------------------
 ## Config selection
 ## ---------------------------------------------------------------------------
