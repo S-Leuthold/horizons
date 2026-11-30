@@ -537,7 +537,10 @@ describe("evaluate_single_config() - the prune gate under the fold rule (#101)",
     cm  <- tune::collect_metrics(grid)
     rpd <- cm[cm$.metric == "rpd", ]
     rpd <- rpd[order(-rpd$mean), ]
-    skip_if(rpd$mean[1] == rpd$mean[2], "the two best candidates tie")
+
+    ## The test needs two distinct best candidates for its threshold to sit
+    ## between; every draw here is seeded, so a tie is a change to fail on
+    expect_gt(rpd$mean[1], rpd$mean[2])
 
     ## The best candidate is marked as missing a fold, and the threshold sits
     ## between it and the next: read alone, the next is below it

@@ -66,10 +66,15 @@ describe("compute_c_alpha() - finite-sample correction", {
     ## values beside enough finite ones, and predict() hands them over as
     ## they are. Counted, an Inf would move the order statistic; an NA would
     ## stop quantile().
+    ##
+    ## By hand: 30 finite scores evenly spaced on [0, 1] at level 0.90 give
+    ## k = ceiling(0.9 * 31) = 28, and the quantile at 28/30 of an evenly
+    ## spaced grid on [0, 1] is 28/30 itself, 14/15. Counting the three
+    ## non-finite values (n = 33) would give k = 31 and a different value.
     scores <- seq(0, 1, length.out = 30)
 
-    expect_equal(compute_c_alpha(c(scores, NA, NaN, Inf), level = 0.90),
-                 compute_c_alpha(scores, level = 0.90))
+    expect_equal(compute_c_alpha(scores, level = 0.90), 14 / 15)
+    expect_equal(compute_c_alpha(c(scores, NA, NaN, Inf), level = 0.90), 14 / 15)
 
   })
 
@@ -243,7 +248,15 @@ describe("fit_uq() - return contract", {
     q        <- stats::predict(narrow$quantile_model, data = as.data.frame(features),
                                type = "quantiles",
                                quantiles = c(alpha / 2, 1 - alpha / 2))$predictions
-    c_alpha  <- compute_c_alpha(narrow$scores, 0.90)
+
+    ## The conformal quantile by hand, as an order statistic: with n scores
+    ## sorted, k = ceiling((1 - alpha) * (n + 1)), and the k-th smallest plus
+    ## 1 - k / n of the step to the next (the k-th itself when k = n)
+    sorted   <- sort(narrow$scores)
+    n        <- length(sorted)
+    k        <- ceiling((1 - alpha) * (n + 1))
+    expect_lt(k, n)
+    c_alpha  <- sorted[k] + (1 - k / n) * (sorted[k + 1] - sorted[k])
     lower    <- oof$.pred + q[, 1] - c_alpha
     upper    <- oof$.pred + q[, 2] + c_alpha
     covered  <- oof$truth >= lower & oof$truth <= upper
