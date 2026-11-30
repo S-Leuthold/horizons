@@ -105,7 +105,9 @@ SPECTRA_TYPES <- c("opus", "csv")
 #' @param id_col Character. Column name to use as sample ID. If `NULL`,
 #'   auto-detects from common aliases. Default: `NULL`. The id column becomes
 #'   `sample_id`, so a source that also has a `sample_id` column, which is
-#'   not the id, is refused rather than having it overwrite the ids.
+#'   not the id, is refused rather than having it overwrite the ids. Ids are
+#'   read as text: text of any class as the strings it holds, and a whole
+#'   number as it is written, `100000` as `"100000"`.
 #' @param wavelength_cols Character vector. Column names containing spectral data.
 #'   If `NULL`, auto-detects numeric column names or `wn_*` prefix. Default: `NULL`.
 #'   The columns must hold plain numbers: a data frame's column of numbers
@@ -367,7 +369,7 @@ spectra_from_tibble <- function(data,
 
   ## The table ----------------------------------------------------------------
 
-  analysis <- tibble::tibble(sample_id = as.character(data[[id_column]]))
+  analysis <- tibble::tibble(sample_id = read_ids(data[[id_column]]))
 
   for (col in meta_cols) {
 
@@ -998,6 +1000,36 @@ is_text <- function(x) is.character(x) || is.factor(x)
 #' @keywords internal
 #' @noRd
 plain_text <- function(x) if (is.factor(x)) as.character(x) else as.character(unclass(x))
+
+#' Sample ids read as text
+#'
+#' @description
+#' Text of any class is read with [plain_text()]. A plain double that is a
+#' whole number is written in full, since `as.character(1e5)` is `"1e+05"`,
+#' which matches no lab table's `"100000"`; any other plain number is
+#' written as `as.character()` writes it. Anything else (a list column, a
+#' number carrying a class) goes through `as.character()`.
+#'
+#' @param ids The id column.
+#' @return A character vector, one id per element of `ids`.
+#' @keywords internal
+#' @noRd
+read_ids <- function(ids) {
+
+  if (is_text(ids)) return(plain_text(ids))
+
+  out <- as.character(ids)
+
+  if (is.double(ids) && !is.object(ids)) {
+
+    whole      <- is.finite(ids) & ids == trunc(ids)
+    out[whole] <- sprintf("%.0f", ids[whole])
+
+  }
+
+  out
+
+}
 
 #' The kind of a problem with a source table's columns
 #'

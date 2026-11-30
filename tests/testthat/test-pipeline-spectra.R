@@ -337,6 +337,42 @@ test_that("spectra() keeps a metadata column that carries a class, and a list co
 
 })
 
+test_that("spectra() reads a numeric id as it is written, never in scientific notation", {
+
+  ## Whole numbers R would write as 1e+05, from a data frame and from a CSV
+  ## file, whose reader gives such ids as numbers
+  sim <- withr::with_seed(1, make_peak_spectra(4, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$sample_id <- c(100000, 200000, 300000, 123456)
+  ids <- c("100000", "200000", "300000", "123456")
+
+  expect_identical(as.character(1e5), "1e+05")
+  expect_identical(spectra(src, id_col = "sample_id")$data$analysis$sample_id, ids)
+
+  csv <- withr::local_tempfile(fileext = ".csv")
+  readr::write_csv(src, csv)
+  expect_identical(spectra(csv, id_col = "sample_id")$data$analysis$sample_id, ids)
+
+  ## A number that is not whole is written as R writes it
+  src$sample_id <- c(1.5, 2.25, 3, 4)
+  expect_identical(spectra(src, id_col = "sample_id")$data$analysis$sample_id, c("1.5", "2.25", "3", "4"))
+
+})
+
+test_that("spectra() reads an id column of text of any class as the text it holds", {
+
+  ## Text whose class refuses as.character(), as a vctrs class without a cast
+  ## to character does
+  local_mocked_s3_method("as.character", "lab_vctr", function(x, ...) stop("Can't convert to <character>."))
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$sample_id <- structure(src$sample_id, class = "lab_vctr")
+
+  expect_no_error(read <- spectra(src, id_col = "sample_id"))
+  expect_identical(read$data$analysis$sample_id, sim$spectra$sample_id)
+
+})
+
 test_that("spectra() reads a list id column as text, value for value", {
 
   sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
