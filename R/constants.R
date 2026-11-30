@@ -672,8 +672,9 @@ SCORING_SCHEMA <- 11L
 # out to evaluate (those it did not resume from checkpoints), so the
 # monitor's rate and ETA count this run's work alone. Schema 7 records
 # `layout`, how the run was laid out across the daemons (parallel_layout(),
-# NULL when sequential), from which the monitor prints the run's plan line,
-# and drops the requested axes nothing read. Bump it when a field the
+# NULL when sequential), and `no_dispatcher`, from which the monitor prints
+# the run's plan line as the tree did, and drops the requested axes nothing
+# read. Bump it when a field the
 # monitor reads changes; the monitor refuses a manifest of any other schema.
 EVAL_MANIFEST_SCHEMA <- 7L
 

@@ -262,7 +262,8 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   cat(paste0("  evaluate() monitor \u2014 ", format(Sys.time(), "%H:%M:%S"), "\n"))
 
   ## A parallel run's plan line, as the tree printed it as the run began,
-  ## from its layout on the user's daemons (`workers` is how many)
+  ## from its layout on the user's daemons (`workers` is how many) and
+  ## whether they had the dispatcher
   units <- length(manifest$pending_ids)
 
   cat(paste0("  Parallel:  ",
@@ -272,7 +273,8 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
                "none (sequential)"
              } else {
                sub("^Parallel: ", "", parallel_plan_line(manifest$layout, manifest$workers, units, manifest$cv_folds,
-                                                         no_dispatcher = FALSE, unit = "configuration"))
+                                                         no_dispatcher = isTRUE(manifest$no_dispatcher),
+                                                         unit = "configuration"))
              },
              "\n"))
 

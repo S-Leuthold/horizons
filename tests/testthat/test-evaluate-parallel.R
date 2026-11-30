@@ -625,7 +625,7 @@ describe("evaluate() - the parallel axis's setup", {
 
   })
 
-  it("says on the configs axis's parallel line that the daemons have no dispatcher, before any configuration runs", {
+  it("says on the configs axis's parallel line, and the monitor's, that the daemons have no dispatcher, before any configuration runs", {
 
     ## The dispatch is stopped at the window, as an interrupt would stop it:
     ## the line is already on the console. Mocked, so this runs under
@@ -649,12 +649,17 @@ describe("evaluate() - the parallel axis's setup", {
         dispatched = function(e) NULL
       ))
 
-      grep("Parallel:", out, value = TRUE, fixed = TRUE)
+      ## The monitor's line, from the manifest the run wrote, after the tree's
+      monitor <- grep("Parallel:", utils::capture.output(monitor_evaluate(dir)), value = TRUE, fixed = TRUE)
+
+      c(grep("Parallel:", out, value = TRUE, fixed = TRUE), sub("^  Parallel:  ", "", monitor))
 
     }
 
-    expect_identical(line(FALSE), "│  Parallel: 2 configurations at a time, one worker each (2 daemons, no dispatcher); longest first.")
-    expect_identical(line(TRUE), "│  Parallel: 2 configurations at a time, one worker each (2 daemons); longest first.")
+    expect_identical(line(FALSE), c("│  Parallel: 2 configurations at a time, one worker each (2 daemons, no dispatcher); longest first.",
+                                    "2 configurations at a time, one worker each (2 daemons, no dispatcher); longest first."))
+    expect_identical(line(TRUE), c("│  Parallel: 2 configurations at a time, one worker each (2 daemons); longest first.",
+                                   "2 configurations at a time, one worker each (2 daemons); longest first."))
 
   })
 
