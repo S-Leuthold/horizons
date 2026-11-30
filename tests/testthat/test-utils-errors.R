@@ -345,3 +345,147 @@ describe("check_wn_range()", {
   })
 
 })
+
+
+## ---------------------------------------------------------------------------
+## Each message written at one site
+## ---------------------------------------------------------------------------
+## A message names where it was raised: a user searching the code, or a
+## test matching a finding's text, finds one place. The walk reads the body
+## of every function in the namespace for calls to the condition helpers
+## with a literal message, and takes the message's first line. A function
+## that carries a class (the metric objects) is built from a function the
+## walk already reads, so it is left out.
+
+## The argument each condition helper takes its message in, by position
+## among the unnamed arguments and by name (base R's take theirs in `...`,
+## so by position only)
+MESSAGE_ARGS <- list(
+  abort_horizons          = list(1L, "message"),
+  cli_abort               = list(1L, "message"),
+  cli_warn                = list(1L, "message"),
+  cli_inform              = list(1L, "message"),
+  abort                   = list(1L, "message"),
+  warn                    = list(1L, "message"),
+  inform                  = list(1L, "message"),
+  stop                    = list(1L, NA_character_),
+  warning                 = list(1L, NA_character_),
+  message                 = list(1L, NA_character_),
+  log_warning             = list(3L, "message"),
+  log_note                = list(2L, "message"),
+  warn_in_unit            = list(2L, "message"),
+  note_in_unit            = list(1L, "message"),
+  abort_findings          = list(2L, "header"),
+  abort_prediction_failed = list(2L, "header")
+)
+
+## The first line of a literal message: a string, or c() of strings. A line
+## that is one interpolated value and nothing else ("{line}") is written
+## where the value is made, not here.
+message_headline <- function(expr) {
+
+  line <- if (is.character(expr) && length(expr) == 1L) {
+    expr
+  } else if (is.call(expr) && identical(expr[[1]], as.name("c")) && length(expr) > 1L &&
+             is.character(expr[[2]]) && length(expr[[2]]) == 1L) {
+    expr[[2]]
+  }
+
+  if (is.null(line) || grepl("^\\{[^{}]*\\}$", line)) NULL else line
+
+}
+
+## The helper a call names and the message it writes, or NULL
+call_message <- function(cl) {
+
+  head <- cl[[1]]
+  name <- if (is.symbol(head)) {
+    as.character(head)
+  } else if (is.call(head) && identical(head[[1]], as.name("::"))) {
+    as.character(head[[3]])
+  } else {
+    ""
+  }
+
+  spec <- MESSAGE_ARGS[[name]]
+  if (is.null(spec)) return(NULL)
+
+  args  <- as.list(cl)[-1]
+  named <- if (is.null(names(args))) rep(FALSE, length(args)) else nzchar(names(args))
+  expr  <- if (spec[[2]] %in% names(args)) {
+    args[[spec[[2]]]]
+  } else if (sum(!named) >= spec[[1]]) {
+    args[!named][[spec[[1]]]]
+  }
+
+  msg <- message_headline(expr)
+  if (!is.null(msg)) c(helper = name, message = msg)
+
+}
+
+## Every literal message the namespace's functions write, one row per site
+message_sites <- function(ns) {
+
+  sites <- list()
+
+  walk <- function(x, fn) {
+    if (is.call(x)) {
+      site <- call_message(x)
+      if (!is.null(site)) sites[[length(sites) + 1L]] <<- c(fn = fn, site)
+    }
+    if (is.call(x) || is.pairlist(x)) {
+      for (el in as.list(x)) if (!missing(el)) walk(el, fn)
+    }
+  }
+
+  for (name in ls(ns, all.names = TRUE)) {
+    f <- get(name, envir = ns)
+    if (!is.function(f) || is.primitive(f) || !is.null(oldClass(f))) next
+    walk(formals(f), name)
+    walk(body(f), name)
+  }
+
+  as.data.frame(do.call(rbind, sites), stringsAsFactors = FALSE)
+
+}
+
+describe("the package's condition messages", {
+
+  it("writes each message at one site, but for the repeats each given a reason", {
+
+    sites <- message_sites(asNamespace("horizons"))
+
+    ## The walk found the package's messages, so a walk that reads nothing
+    ## cannot pass
+    expect_gt(nrow(sites), 250)
+    expect_true(all(c("abort_horizons", "cli_abort", "log_warning", "log_note") %in% sites$helper))
+
+    shared <- c(
+      ## Every verb that takes a horizons_data refuses another object in the
+      ## same words: one rule, at each verb's door
+      "{.arg x} must be a horizons_data object, not {.obj_type_friendly {x}}.",
+      ## The three selection steps keep recipes' own words for a step baked
+      ## before it is trained
+      "This step has not been trained yet. Please call `prep()` first.",
+      ## parse_ids() reports one event as an error or as a warning, as its
+      ## too_few argument asks
+      "Pattern did not match {n_unmatched} filename{?s}."
+    )
+
+    counts   <- table(sites$message)
+    repeated <- names(counts)[counts > 1]
+    where    <- vapply(repeated, function(m) paste(sites$fn[sites$message == m], collapse = ", "), character(1))
+
+    expect(
+      setequal(repeated, shared),
+      paste0("Messages written at more than one site, other than the listed ones:\n",
+             paste0("  \"", setdiff(repeated, shared), "\" in ", where[setdiff(repeated, shared)], collapse = "\n"),
+             if (length(setdiff(shared, repeated))) {
+               paste0("\nListed as repeated but written once or not at all:\n",
+                      paste0("  \"", setdiff(shared, repeated), "\"", collapse = "\n"))
+             })
+    )
+
+  })
+
+})

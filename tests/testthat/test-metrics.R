@@ -378,6 +378,115 @@ describe("tuning_metric_set()", {
 
 })
 
+## ===========================================================================
+## The six metrics on differently trained models
+## ===========================================================================
+## One truth and four sets of predictions that differ in kind: a good model
+## (small unbiased errors), one biased by a constant, one shrunk halfway to
+## the mean (as an over-regularised model is), and a noisy one (large
+## unbiased errors). Each metric is computed by hand from its definition, and
+## the places the metrics disagree are stated: R² reads only the
+## correlation, so it scores both biased models a perfect 1; RPD and RRMSE
+## read only the size of the errors; CCC reads agreement, so it ranks the
+## shrunk model last where RPD ranks it second.
+
+describe("tuning_metric_set() - the six metrics on a good, a biased and a noisy model", {
+
+  truth  <- c(3, 5, 6, 8, 9, 11, 12, 14, 15, 17)
+  models <- list(
+    good    = truth + c(0.3, -0.2, 0.1, -0.4, 0.2, -0.1, 0.3, -0.2, 0.1, -0.1),
+    shifted = truth + 3,
+    shrunk  = mean(truth) + 0.5 * (truth - mean(truth)),
+    noisy   = truth + c(2.5, -3, 1.5, -2, 3, -2.5, 2, -1.5, 3, -3)
+  )
+
+  ## By hand: RMSE and MAE from the errors, RRMSE as a percentage of the mean
+  ## truth, R² the squared Pearson correlation, RPD the truth's standard
+  ## deviation over the RMSE, and Lin's CCC on sample moments
+  by_hand <- function(t, e) {
+    err  <- e - t
+    rmse <- sqrt(mean(err^2))
+    c(rmse  = rmse,
+      rrmse = 100 * rmse / mean(t),
+      rsq   = stats::cor(t, e)^2,
+      mae   = mean(abs(err)),
+      rpd   = stats::sd(t) / rmse,
+      ccc   = 2 * stats::cov(t, e) / (stats::var(t) + stats::var(e) + (mean(t) - mean(e))^2))
+  }
+
+  scored_by_set <- function(e) {
+    got <- tuning_metric_set("none")(tibble::tibble(truth = truth, estimate = e),
+                                     truth = truth, estimate = estimate)
+    stats::setNames(got$.estimate, got$.metric)
+  }
+
+  it("scores each model's six metrics as their definitions give them, R² and MAE among them", {
+
+    for (name in names(models)) {
+
+      ## Every prediction is inside the default range, so the clamp is idle
+      expect_true(all(models[[name]] > 0), label = name)
+
+      got  <- scored_by_set(models[[name]])
+      want <- by_hand(truth, models[[name]])
+
+      expect_named(got, names(want))
+      expect_equal(got, want, tolerance = 1e-12, label = name)
+
+    }
+
+    ## Two values written out, so the hand definitions are pinned as well:
+    ## the shrunk model's errors are half the truth's deviations, so its MAE
+    ## is half their mean absolute deviation, 1.9, and its CCC is
+    ## 2 * 0.5 / (1 + 0.25) = 0.8
+    expect_equal(scored_by_set(models$shrunk)[["mae"]], 1.9, tolerance = 1e-12)
+    expect_equal(scored_by_set(models$shrunk)[["ccc"]], 0.8, tolerance = 1e-12)
+
+  })
+
+  it("gives the biased models an R² of 1, above the good model's, where CCC, RPD and RRMSE count the bias", {
+
+    scored <- lapply(models, scored_by_set)
+    metric <- function(m) vapply(scored, `[[`, numeric(1), m)
+
+    rsq <- metric("rsq")
+    expect_equal(rsq[["shifted"]], 1, tolerance = 1e-12)
+    expect_equal(rsq[["shrunk"]],  1, tolerance = 1e-12)
+    expect_gt(min(rsq[c("shifted", "shrunk")]), rsq[["good"]])
+    expect_gt(rsq[["good"]], rsq[["noisy"]])
+
+    for (biased in c("shifted", "shrunk")) {
+      expect_lt(metric("ccc")[[biased]],   metric("ccc")[["good"]])
+      expect_lt(metric("rpd")[[biased]],   metric("rpd")[["good"]])
+      expect_gt(metric("rrmse")[[biased]], metric("rrmse")[["good"]])
+    }
+
+  })
+
+  it("ranks the models differently by RPD and RRMSE, by CCC, and by R²", {
+
+    scored <- lapply(models, scored_by_set)
+    metric <- function(m) vapply(scored, `[[`, numeric(1), m)
+
+    ## RPD and RRMSE read the errors' size: the shrunk model's are smaller
+    ## than the noisy one's, and the shifted one's are the largest
+    expect_identical(names(sort(metric("rpd"), decreasing = TRUE)),
+                     c("good", "shrunk", "noisy", "shifted"))
+    expect_identical(names(sort(metric("rrmse"))),
+                     c("good", "shrunk", "noisy", "shifted"))
+
+    ## CCC reads agreement with the truth, so shrinking costs more than noise
+    expect_identical(names(sort(metric("ccc"), decreasing = TRUE)),
+                     c("good", "noisy", "shifted", "shrunk"))
+
+    ## R² reads correlation alone: the noisy model is the only one below the
+    ## good one
+    expect_identical(names(which.min(metric("rsq"))), "noisy")
+
+  })
+
+})
+
 describe("make_original_scale_metric()", {
 
   it("carries nothing of its caller's frame, so a tune task stays small", {

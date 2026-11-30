@@ -500,20 +500,32 @@ describe("build_recipe() serialization footprint", {
 
   })
 
-  it("selects the same columns as an unstripped build, across the grid", {
+  it("selects the same columns as an unstripped build, on recipes whose selectors hold a frame", {
 
     ## The footprint tests prove the recipe is small and the functional tests
     ## prove it preps — but neither proves it selects the RIGHT columns. PCA
     ## hides a wrong `wn_` set entirely. Comparing baked output against a build
     ## whose selector environments were left heavy is the assertion that would
     ## catch a binding this function failed to harvest.
+    ##
+    ## The comparison means something only where the unstripped build does
+    ## hold a frame: a selection step's selectors are made in build_recipe()'s
+    ## frame and a response step's in its helper's, while a recipe with
+    ## neither has nothing to strip. So each configuration below first shows
+    ## its unstripped build carrying at least one more copy of the training
+    ## data, which fails when both builds are stripped or neither is.
     strip <- horizons:::strip_selector_envs
 
-    for (fs in c("none", "pca")) {
+    configs <- list(
+      make_config_row(preprocessing = "snv", feature_selection = "pca"),
+      make_config_row(preprocessing = "snv", feature_selection = "correlation"),
+      make_config_row(preprocessing = "snv", transformation = "log")
+    )
 
+    for (config in configs) {
+
+      label  <- paste(config$transformation, config$feature_selection)
       td     <- make_test_data(n = 60, n_wn = 40)
-      config <- make_config_row(preprocessing     = "snv",
-                                feature_selection = fs)
 
       stripped <- build_recipe(config, td$data, td$role_map)
 
@@ -527,11 +539,46 @@ describe("build_recipe() serialization footprint", {
         build_recipe(config, td$data, td$role_map)
       })
 
+      expect_gt(serialized_size(unstripped) - serialized_size(stripped),
+                serialized_size(td$data), label = label)
+
       baked_stripped   <- recipes::bake(recipes::prep(stripped),   NULL)
       baked_unstripped <- recipes::bake(recipes::prep(unstripped), NULL)
 
-      expect_equal(baked_stripped, baked_unstripped,
-                   info = paste("fs =", fs))
+      expect_equal(baked_stripped, baked_unstripped, info = label)
+
+    }
+
+  })
+
+  it("carries nothing of its caller's frame, whatever it leaves unread", {
+
+    ## A selection step's selectors are made in build_recipe()'s frame, whose
+    ## arguments are promises on the caller's: a fold's recipe never reads
+    ## `sg_window`, and only Boruta and CARS read `selection_seed`. If the
+    ## frame stayed reachable from the recipe, every argument still a promise
+    ## would carry its caller's frame with it, here 40 MB, in the verbs the
+    ## folds and the training rows. Every selection method, since each one's
+    ## selectors are made there.
+    in_a_heavy_frame <- function(config, td) {
+      heavy <- numeric(5e6)
+      build_recipe(config,
+                   td$data[seq_len(nrow(td$data)) + 0L * length(heavy), ],
+                   td$role_map,
+                   sg_window      = 9L + 0L * length(heavy),
+                   pca_threshold  = 0.995 + 0 * heavy[1],
+                   transformed    = length(heavy) < 0,
+                   selection_seed = length(heavy[1]))
+    }
+
+    td <- make_test_data(n = 60, n_wn = 40)
+
+    for (fs in setdiff(VALID_FEATURE_SELECTION, "none")) {
+
+      config <- make_config_row(preprocessing = "snv", feature_selection = fs)
+
+      expect_lt(serialized_size(in_a_heavy_frame(config, td)),
+                serialized_size(td$data) + 1e6, label = fs)
 
     }
 

@@ -313,6 +313,79 @@ test_that("spectra() preserves meta columns", {
 })
 
 
+test_that("spectra() keeps a metadata column that carries a class, and a list column, as given, through standardize()", {
+
+  ## A column beside the spectra is metadata whatever it holds: a measurement
+  ## carrying a class (with an attribute of its own) and a list column are
+  ## carried untouched, with the meta role
+  sim <- withr::with_seed(1, make_peak_spectra(30, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$depth <- structure(seq(5, 150, by = 5), unit = "cm", class = "measurement")
+  src$notes <- lapply(seq_len(30), function(i) letters[seq_len(i %% 3 + 1)])
+
+  expect_no_error(read <- spectra(src, id_col = "sample_id"))
+  expect_no_error(standardized <- standardize(read, resample = 10))
+
+  for (x in list(read, standardized)) {
+
+    roles <- x$data$role_map
+    expect_identical(roles$role[match(c("depth", "notes"), roles$variable)], c("meta", "meta"))
+    expect_identical(x$data$analysis$depth, src$depth)
+    expect_identical(x$data$analysis$notes, src$notes)
+
+  }
+
+})
+
+test_that("spectra() reads a numeric id as it is written, never in scientific notation", {
+
+  ## Whole numbers R would write as 1e+05, from a data frame and from a CSV
+  ## file, whose reader gives such ids as numbers
+  sim <- withr::with_seed(1, make_peak_spectra(4, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$sample_id <- c(100000, 200000, 300000, 123456)
+  ids <- c("100000", "200000", "300000", "123456")
+
+  expect_identical(as.character(1e5), "1e+05")
+  expect_identical(spectra(src, id_col = "sample_id")$data$analysis$sample_id, ids)
+
+  csv <- withr::local_tempfile(fileext = ".csv")
+  readr::write_csv(src, csv)
+  expect_identical(spectra(csv, id_col = "sample_id")$data$analysis$sample_id, ids)
+
+  ## A number that is not whole is written as R writes it
+  src$sample_id <- c(1.5, 2.25, 3, 4)
+  expect_identical(spectra(src, id_col = "sample_id")$data$analysis$sample_id, c("1.5", "2.25", "3", "4"))
+
+})
+
+test_that("spectra() reads an id column of text of any class as the text it holds", {
+
+  ## Text whose class refuses as.character(), as a vctrs class without a cast
+  ## to character does
+  local_mocked_s3_method("as.character", "lab_vctr", function(x, ...) stop("Can't convert to <character>."))
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$sample_id <- structure(src$sample_id, class = "lab_vctr")
+
+  expect_no_error(read <- spectra(src, id_col = "sample_id"))
+  expect_identical(read$data$analysis$sample_id, sim$spectra$sample_id)
+
+})
+
+test_that("spectra() reads a list id column as text, value for value", {
+
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$sample_id <- as.list(src$sample_id)
+
+  read <- spectra(src, id_col = "sample_id")
+
+  expect_identical(read$data$analysis$sample_id, sim$spectra$sample_id)
+
+})
+
+
 ## ---------------------------------------------------------------------------
 ## spectra() — The record of the call
 ## ---------------------------------------------------------------------------
@@ -1191,6 +1264,40 @@ test_that("spectra() errors when wavelength columns contain non-numeric data", {
     spectra(test_data),
     "Wavelength columns must contain numeric data", class = "horizons_error_input"
   )
+
+})
+
+test_that("spectra() refuses a list wavelength column, naming it", {
+
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$wn_2000 <- as.list(src$wn_2000)
+
+  expect_error(spectra(src, id_col = "sample_id"),
+               "Wavelength columns must contain numeric data.", fixed = TRUE,
+               class = "horizons_error_input")
+  expect_error(spectra(src, id_col = "sample_id"), "wn_2000", fixed = TRUE,
+               class = "horizons_error_input")
+
+})
+
+test_that("spectra() refuses wavelength columns of numbers carrying a class, naming them and the class", {
+
+  ## A class on a spectral column would be lost without a word at
+  ## standardize()'s resample
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$wn_2000 <- structure(src$wn_2000, class = "measurement")
+  src$wn_1990 <- structure(src$wn_1990, class = "measurement")
+
+  expect_true(is.numeric(src$wn_2000))
+
+  expect_error(spectra(src, id_col = "sample_id"), class = "horizons_error_input", inherit = FALSE)
+  expect_snapshot(error = TRUE, spectra(src, id_col = "sample_id"))
+
+  ## A metadata column may carry one (the test above), and plain columns read
+  sim$spectra$depth <- structure(seq(5, 25, by = 5), class = "measurement")
+  expect_s3_class(spectra(sim$spectra, id_col = "sample_id"), "horizons_data")
 
 })
 

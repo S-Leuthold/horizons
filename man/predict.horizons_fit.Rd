@@ -21,7 +21,9 @@ tibble/data.frame whose predictor (wavelength) columns match the training
 schema. \strong{The spectra must already be on the training axis} — \code{predict()}
 replays per-config recipe steps (preprocessing, feature selection) but
 does not re-run object-level \code{standardize()}. Resample/trim/water-band
-alignment is the caller's responsibility (see Details).}
+alignment is the caller's responsibility (see Details). The columns the
+models read must hold plain numbers, as \code{spectra()} requires of a data
+frame: a list column, or numbers carrying a class, is refused.}
 
 \item{config}{Which fitted model to use. One of:
 \itemize{

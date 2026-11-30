@@ -170,6 +170,78 @@ describe("predict.horizons_fit() - point predictions", {
 })
 
 
+describe("predict.horizons_fit() - metadata columns of any kind", {
+
+  ## A column beside the spectra is not a predictor, whatever it holds: one
+  ## carrying a class (a measurement in units, say) and a list column are
+  ## carried past the model, and the predictions are the ones without them
+  new_df <- make_new_spectra()
+  plain  <- predict(fitted_fixture, new_df, interval = FALSE)
+
+  with_meta <- new_df
+  with_meta$depth <- structure(seq(5, by = 10, length.out = nrow(new_df)), unit = "cm",
+                               class = "measurement")
+  with_meta$notes <- lapply(seq_len(nrow(new_df)), function(i) letters[seq_len(i %% 3 + 1)])
+
+  it("predicts the same values for new data with a classed and a list metadata column", {
+
+    expect_true(is.numeric(with_meta$depth) && inherits(with_meta$depth, "measurement"))
+    expect_type(with_meta$notes, "list")
+
+    expect_no_error(got <- predict(fitted_fixture, with_meta, interval = FALSE))
+
+    expect_identical(got$sample_id, plain$sample_id)
+    expect_identical(got$.pred, plain$.pred)
+
+  })
+
+  it("predicts the same values when the metadata columns come through spectra()", {
+
+    expect_no_error(read <- spectra(with_meta, id_col = "sample_id"))
+    meta <- read$data$role_map$variable[read$data$role_map$role == "meta"]
+
+    expect_setequal(meta, c("depth", "notes"))
+    expect_identical(predict(fitted_fixture, read, interval = FALSE)$.pred, plain$.pred)
+
+  })
+
+})
+
+
+describe("predict.horizons_fit() - the wavelength columns at the door", {
+
+  ## The rule spectra() holds a data frame's wavelength columns to: each
+  ## column the model reads holds plain numbers, so a list column, or
+  ## numbers carrying a class, is refused before any configuration bakes it
+  new_df <- make_new_spectra()
+  wn     <- grep("^wn_", names(new_df), value = TRUE)
+
+  it("refuses wavelength columns of numbers carrying a class, naming them and the class", {
+
+    classed <- new_df
+    for (col in wn[1:2]) classed[[col]] <- structure(classed[[col]], class = "measurement")
+    expect_true(is.numeric(classed[[wn[1]]]))
+
+    err <- expect_error(predict(fitted_fixture, classed, interval = FALSE))
+    expect_s3_class(err, "horizons_error_input")
+    expect_snapshot(error = TRUE, predict(fitted_fixture, classed, interval = FALSE))
+
+  })
+
+  it("refuses a list wavelength column, naming it", {
+
+    listed <- new_df
+    listed[[wn[1]]] <- as.list(listed[[wn[1]]])
+
+    err <- expect_error(predict(fitted_fixture, listed, interval = FALSE))
+    expect_s3_class(err, "horizons_error_input")
+    expect_snapshot(error = TRUE, predict(fitted_fixture, listed, interval = FALSE))
+
+  })
+
+})
+
+
 ## ---------------------------------------------------------------------------
 ## Config selection
 ## ---------------------------------------------------------------------------

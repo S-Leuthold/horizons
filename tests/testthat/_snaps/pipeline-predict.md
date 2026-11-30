@@ -1,3 +1,23 @@
+# predict.horizons_fit() - the wavelength columns at the door / refuses wavelength columns of numbers carrying a class, naming them and the class
+
+    Code
+      predict(fitted_fixture, classed, interval = FALSE)
+    Condition
+      Error in `predict()`:
+      ! Wavelength columns must hold plain numbers, not numbers carrying a class.
+      x Carrying a class: wn_4000 (measurement) and wn_3998 (measurement).
+      i Convert them to plain numbers first, as `as.numeric()` does for most classes, and check the values they give.
+
+# predict.horizons_fit() - the wavelength columns at the door / refuses a list wavelength column, naming it
+
+    Code
+      predict(fitted_fixture, listed, interval = FALSE)
+    Condition
+      Error in `predict()`:
+      ! Wavelength columns must contain numeric data.
+      x Non-numeric columns: "wn_4000".
+      i Check that the spectral columns hold absorbance or reflectance values.
+
 # predict.horizons_fit() - input validation / refuses new_data that is neither a horizons_data nor a data frame, as predict()
 
     Code

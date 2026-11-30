@@ -967,6 +967,72 @@ describe("config_fold_entries()", {
 
   })
 
+  it("stops, as a bug, when the run's store in memory lacks a preparation the configuration reads", {
+
+    ## Without an output_dir the session keeps every entry it builds in the
+    ## store's environment, so one missing is the run's own bug
+    case  <- prep_fold_case("pca")
+    store <- open_fold_store(NULL, results_so_far(list()))
+    read  <- function() {
+      config_fold_entries(store, case$config, case$folds, case$role_map, "evaluate", NULL, 8L,
+                          DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = results_so_far(list()))
+    }
+
+    expect_null(store$dir)
+    expect_error(read(), paste0("The run holds no fold preparation for \"", case$units$folds[[1]]$label, "\""),
+                 fixed = TRUE, class = "horizons_error_internal")
+
+    ## With the entries in it, they are read
+    for (i in seq_along(case$units$folds)) assign(case$units$folds[[i]]$name, case$entries[[i]], envir = store$memory)
+    expect_identical(read(), list(training = NULL, folds = case$entries))
+
+  })
+
+})
+
+describe("fold_entry_reader()", {
+
+  it("reads the entries a configuration was handed, and refuses, as a bug, a fold it was not handed", {
+
+    case    <- prep_fold_case("pca")
+    handed  <- case$entries
+    handed[2] <- list(NULL)
+    reader  <- fold_entry_reader(list(training = NULL, folds = handed), case$units,
+                                 build = function(...) stop("built"), folds = case$folds)
+
+    expect_identical(reader(1L), case$entries[[1]])
+    expect_error(reader(2L), paste0("No fold preparation was handed in for \"", case$units$folds[[2]]$label, "\""),
+                 fixed = TRUE, class = "horizons_error_internal")
+
+  })
+
+})
+
+describe("open_fold_store()", {
+
+  it("stops the run as systemic, naming the directory and why, with the rows so far, when the run's directory cannot be made", {
+
+    ## A file of the user's where the run's tmp/ goes, which is left as it
+    ## was
+    dir  <- withr::local_tempdir()
+    rows <- results_so_far(list())
+    writeLines("the user's", file.path(dir, "tmp"))
+
+    err <- expect_error(open_fold_store(dir, rows), class = "horizons_error_systemic")
+    msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
+
+    expect_match(msg, "could not write to", fixed = TRUE)
+    expect_match(msg, "tmp: ", fixed = TRUE)
+    expect_identical(err$results, rows)
+    expect_identical(readLines(file.path(dir, "tmp")), "the user's")
+
+    ## Where it can be made, the store is that directory
+    ok    <- withr::local_tempdir()
+    store <- open_fold_store(ok, rows)
+    expect_identical(store$dir, normalizePath(file.path(ok, "tmp"), winslash = "/"))
+
+  })
+
 })
 
 describe("fold_prep_scope()", {

@@ -20,7 +20,9 @@ add_response(
 If a path, read via \code{readr::read_csv()}.}
 
 \item{variable}{\verb{character vector}. Column name(s) in the source to join as
-response variables. Required - no default. Must be numeric columns.}
+response variables. Required - no default. Must be columns of plain
+numbers: a number carrying a class (\code{units}, \code{integer64}) is refused,
+naming its class, to be converted first.}
 
 \item{by}{\code{character}. Join key. Default \code{"sample_id"}. Use a named vector
 for mismatched column names: \code{c("sample_id" = "Lab_ID")} where the name
@@ -63,11 +65,12 @@ the tibble.
 \strong{Join behavior:}
 
 Left-join semantics matching \code{dplyr::left_join()} conventions. Strict exact
-matching - no case-folding or fuzzy matching, and no key converted to
-another type: keys that \code{dplyr::left_join()} cannot join without
+matching - no case-folding or fuzzy matching, and no number read as text
+or text as a number: keys that \code{dplyr::left_join()} cannot join without
 converting one are refused at the door, naming both types. An integer key
-joins a double one and a
-factor joins text; text does not join a number, so a source whose lab ids
+joins a double one, and a key of text of any class on either side (a
+factor, ids built with \code{glue}) is read as the plain text it holds before
+the join; text does not join a number, so a source whose lab ids
 \code{readr::read_csv()} read as numbers is refused against \code{sample_id}, which
 is text (read the key as text instead). When no sample matches, the
 join is refused; when fewer than half match, it runs and warns

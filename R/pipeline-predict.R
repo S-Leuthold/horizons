@@ -29,7 +29,9 @@ NULL
 #'   schema. **The spectra must already be on the training axis** — `predict()`
 #'   replays per-config recipe steps (preprocessing, feature selection) but
 #'   does not re-run object-level `standardize()`. Resample/trim/water-band
-#'   alignment is the caller's responsibility (see Details).
+#'   alignment is the caller's responsibility (see Details). The columns the
+#'   models read must hold plain numbers, as `spectra()` requires of a data
+#'   frame: a list column, or numbers carrying a class, is refused.
 #' @param config Which fitted model to use. One of:
 #'   - `"best"` (default): the top-ranked config by the object's rank metric.
 #'   - a `config_id` string: a specific fitted model.
@@ -738,7 +740,11 @@ log_interval_quality <- function(collector, object, returned) {
 #' the transform reads beside them, against what `new_data` supplies, and
 #' aborts with an actionable message on mismatch. A `horizons_data` that
 #' masks a column the model was trained on is refused too: the model would
-#' read a column the data says is not to be modelled. The extra columns of
+#' read a column the data says is not to be modelled. The columns the model
+#' reads hold plain numbers, by the rule `spectra()` holds a data frame's
+#' wavelength columns to ([check_spectral_columns()]), so a data frame's list
+#' column or classed numbers are refused here rather than failing every
+#' configuration's bake. The extra columns of
 #' new data the model did not mask are read as they are, so a masked model
 #' predicts unmasked data.
 #'
@@ -777,6 +783,9 @@ check_predictor_schema <- function(object, new_spectra, new_data, call = rlang::
     ), kind = "input", call = call)
 
   }
+
+  ## The columns the model reads hold plain numbers
+  check_spectral_columns(new_spectra, c(expected, masked), call = call)
 
   ## New data that masks a column the model was trained on
   new_masked <- if (inherits(new_data, "horizons_data")) masked_columns(new_data$data$role_map) else character(0)

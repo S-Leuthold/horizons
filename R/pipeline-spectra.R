@@ -105,9 +105,14 @@ SPECTRA_TYPES <- c("opus", "csv")
 #' @param id_col Character. Column name to use as sample ID. If `NULL`,
 #'   auto-detects from common aliases. Default: `NULL`. The id column becomes
 #'   `sample_id`, so a source that also has a `sample_id` column, which is
-#'   not the id, is refused rather than having it overwrite the ids.
+#'   not the id, is refused rather than having it overwrite the ids. Ids are
+#'   read as text: text of any class as the strings it holds, and a whole
+#'   number as it is written, `100000` as `"100000"`.
 #' @param wavelength_cols Character vector. Column names containing spectral data.
 #'   If `NULL`, auto-detects numeric column names or `wn_*` prefix. Default: `NULL`.
+#'   The columns must hold plain numbers: a data frame's column of numbers
+#'   carrying a class (`units`, say) is refused, naming the class, to be
+#'   converted first.
 #' @param recursive Logical. For directory paths, search subdirectories.
 #'   Default: `FALSE`.
 #' @param verbose Logical. Print progress messages. Default:
@@ -364,7 +369,7 @@ spectra_from_tibble <- function(data,
 
   ## The table ----------------------------------------------------------------
 
-  analysis <- tibble::tibble(sample_id = as.character(data[[id_column]]))
+  analysis <- tibble::tibble(sample_id = read_ids(data[[id_column]]))
 
   for (col in meta_cols) {
 
@@ -974,6 +979,135 @@ bind_spectra_files <- function(tables, collector, call = rlang::caller_env()) {
 #' @noRd
 is_spectral_column <- function(v) is.numeric(v) || (is.logical(v) && all(is.na(v)))
 
+#' Refuse columns of numbers that carry a class
+#'
+#' @description
+#' The one rule for a column the verbs compute with as plain numbers (a
+#' response, a wavelength column): a number carrying a class (`units`,
+#' `integer64`, `I()`) would keep it on the object, or lose it without a
+#' word at `standardize()`'s resample, while the verbs compute with it as a
+#' plain number, which its class's own arithmetic need not allow. What a
+#' class means is the caller's to resolve, so the door refuses it, naming
+#' each column and its class.
+#'
+#' @param data The table.
+#' @param cols The columns of `data` the rule applies to.
+#' @param what What the columns are, the message's subject: `"Response
+#'   variables"`, `"Wavelength columns"`.
+#' @param kind The refusal's kind: `"input"` at a door, or [source_kind()]
+#'   for a table read from a file.
+#' @param call The frame the refusal reports: the verb's.
+#' @return `NULL`, invisibly, when no column carries a class.
+#' @keywords internal
+#' @noRd
+check_plain_numbers <- function(data, cols, what, kind = "input", call = rlang::caller_env()) {
+
+  classed <- cols[vapply(data[cols], is.object, logical(1))]
+
+  if (length(classed) == 0) return(invisible(NULL))
+
+  classed_strs <- paste0(classed, " (", vapply(data[classed], function(col) class(col)[1], character(1)), ")")
+
+  abort_horizons(c(
+    "{what} must hold plain numbers, not numbers carrying a class.",
+    "x" = "Carrying a class: {classed_strs}.",
+    "i" = "{cli::qty(length(classed))}Convert {?it/them} to plain numbers first, as {.code as.numeric()} does for most classes, and check the values {?it gives/they give}."
+  ), kind = kind, call = call)
+
+}
+
+#' Refuse wavelength columns that do not hold plain numbers
+#'
+#' @description
+#' The rule for spectra at every door they enter by, `spectra()`'s and
+#' `predict()`'s data frame: each wavelength column holds numbers (or, read
+#' from a file, nothing at all, [is_spectral_column()]), so a list or a text
+#' column is refused, and none of them carries a class
+#' ([check_plain_numbers()]).
+#'
+#' @param data The table.
+#' @param wn_cols Its wavelength columns.
+#' @param kind,call As [check_plain_numbers()].
+#' @return `NULL`, invisibly.
+#' @keywords internal
+#' @noRd
+check_spectral_columns <- function(data, wn_cols, kind = "input", call = rlang::caller_env()) {
+
+  ## Spectra are numbers ------------------------------------------------------
+  ## A column with no value in any row is read as logical (readr, a one-scan
+  ## file missing a value); it holds missing values, which standardize()
+  ## flags, not text
+
+  non_numeric_wn <- wn_cols[!vapply(data[wn_cols], is_spectral_column, logical(1))]
+
+  if (length(non_numeric_wn) > 0) {
+
+    abort_horizons(c(
+      "Wavelength columns must contain numeric data.",
+      "x" = "Non-numeric columns: {.val {non_numeric_wn}}.",
+      "i" = "Check that the spectral columns hold absorbance or reflectance values."
+    ), kind = kind, call = call)
+
+  }
+
+  ## Spectra are plain numbers ------------------------------------------------
+
+  check_plain_numbers(data, wn_cols, "Wavelength columns", kind = kind, call = call)
+
+}
+
+#' Whether a column holds text, of any class
+#'
+#' @param x A column.
+#' @return `TRUE` for a character vector or a factor, whatever its class.
+#' @keywords internal
+#' @noRd
+is_text <- function(x) is.character(x) || is.factor(x)
+
+#' The text a column holds, read without its class's methods
+#'
+#' @description
+#' A factor is read through its levels. Anything else stored as character
+#' (ids built with glue, a vctrs class, a class with no methods of its own)
+#' is read as the strings it stores, since a class's own `as.character()`
+#' method need not give them: a vctrs class may refuse the cast.
+#'
+#' @param x A column for which [is_text()] is `TRUE`.
+#' @return A character vector with no attributes.
+#' @keywords internal
+#' @noRd
+plain_text <- function(x) if (is.factor(x)) as.character(x) else as.character(unclass(x))
+
+#' Sample ids read as text
+#'
+#' @description
+#' Text of any class is read with [plain_text()]. A plain double that is a
+#' whole number is written in full, since `as.character(1e5)` is `"1e+05"`,
+#' which matches no lab table's `"100000"`; any other plain number is
+#' written as `as.character()` writes it. Anything else (a list column, a
+#' number carrying a class) goes through `as.character()`.
+#'
+#' @param ids The id column.
+#' @return A character vector, one id per element of `ids`.
+#' @keywords internal
+#' @noRd
+read_ids <- function(ids) {
+
+  if (is_text(ids)) return(plain_text(ids))
+
+  out <- as.character(ids)
+
+  if (is.double(ids) && !is.object(ids)) {
+
+    whole      <- is.finite(ids) & ids == trunc(ids)
+    out[whole] <- sprintf("%.0f", ids[whole])
+
+  }
+
+  out
+
+}
+
 #' The kind of a problem with a source table's columns
 #'
 #' @description
@@ -998,7 +1132,7 @@ source_kind <- function(file) if (is.null(file)) "input" else "run"
 #' column but the id may be named `sample_id` (the name the id column takes),
 #' none may take a name horizons reserves ([check_reserved_columns()]),
 #' the wavelength columns must be named by wavenumber (#121), and they must
-#' hold numbers. Either is detected when not
+#' hold plain numbers, none carrying a class. Either is detected when not
 #' given ([detect_id_column()], [detect_wavelength_columns()]). Each
 #' problem keeps its remedy in its bullets and reports as `spectra()`. For
 #' a data frame it is a refusal at the door; for a CSV file it is the
@@ -1098,22 +1232,9 @@ check_source_columns <- function(data, id_col, wavelength_cols, file = NULL, cal
 
   }
 
-  ## Spectra are numbers ------------------------------------------------------
-  ## A column with no value in any row is read as logical (readr, a one-scan
-  ## file missing a value); it holds missing values, which standardize()
-  ## flags, not text
+  ## Spectra are plain numbers, as at every door spectra enter by -------------
 
-  non_numeric_wn <- wn_cols[!vapply(data[wn_cols], is_spectral_column, logical(1))]
-
-  if (length(non_numeric_wn) > 0) {
-
-    abort_horizons(c(
-      "Wavelength columns must contain numeric data.",
-      "x" = "Non-numeric columns: {.val {non_numeric_wn}}.",
-      "i" = "Check that the spectral columns hold absorbance or reflectance values."
-    ), kind = source_kind(file), call = call)
-
-  }
+  check_spectral_columns(data, wn_cols, kind = source_kind(file), call = call)
 
   list(id_column = id_column, wn_cols = wn_cols)
 

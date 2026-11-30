@@ -35,6 +35,16 @@
       x Block extraction failed: The file holds no absorbance block ("ab" or "ab_no_atm_comp"). Its blocks: "sc_sample". (b.0)
       i The failures are on this condition as results: `rlang::last_error()$results`.
 
+# spectra() refuses wavelength columns of numbers carrying a class, naming them and the class
+
+    Code
+      spectra(src, id_col = "sample_id")
+    Condition
+      Error in `spectra()`:
+      ! Wavelength columns must hold plain numbers, not numbers carrying a class.
+      x Carrying a class: wn_2000 (measurement) and wn_1990 (measurement).
+      i Convert them to plain numbers first, as `as.numeric()` does for most classes, and check the values they give.
+
 # a CSV file whose columns cannot be read fails as a file, each cause keeping its remedy
 
     Code
