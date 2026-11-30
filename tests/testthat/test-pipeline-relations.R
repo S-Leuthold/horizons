@@ -113,13 +113,21 @@ metric_columns <- function(results) {
 ## Independent noise bands, where a selection made with the folds' held-out
 ## rows has room to show: `n` rows of 851 bands on a 4 cm-1 axis with no
 ## shape in common, and an outcome that is the sum of six bands plus noise,
-## shifted positive. `permute` (a seed) shuffles the outcome under it.
-noise_bands <- function(n = 120L, seed = 42L, permute = NULL) {
+## shifted positive. With `shared`, bands 50 to 109 share a factor and the
+## outcome follows the factor instead, a signal plsr can find through the
+## selection. `permute` (a seed) shuffles the outcome under it.
+noise_bands <- function(n = 120L, seed = 42L, permute = NULL, shared = FALSE) {
 
   sim <- withr::with_seed(seed, {
     X <- matrix(stats::rnorm(n * 851L), nrow = n)
     colnames(X) <- paste0("wn_", seq(4000, by = -4, length.out = 851L))
-    y <- 10 + 2 * rowSums(X[, c(50, 51, 52, 300, 301, 302)]) + stats::rnorm(n, sd = 0.5)
+    if (shared) {
+      factor_values <- stats::rnorm(n)
+      X[, 50:109]   <- X[, 50:109] + factor_values
+      y <- 10 + 3 * factor_values + stats::rnorm(n, sd = 0.5)
+    } else {
+      y <- 10 + 2 * rowSums(X[, c(50, 51, 52, 300, 301, 302)]) + stats::rnorm(n, sd = 0.5)
+    }
     spectra <- tibble::as_tibble(X)
     spectra$sample_id <- sprintf("N%03d", seq_len(n))
     list(spectra = spectra, response = tibble::tibble(sample_id = spectra$sample_id, SOC = y - min(y) + 1))
@@ -133,9 +141,9 @@ noise_bands <- function(n = 120L, seed = 42L, permute = NULL) {
 
 ## One configuration through evaluate() on noise bands, unpruned, since a
 ## permuted outcome's RPD sits near the default prune threshold of 1
-build_noise_run <- function(model, feature_selection, permute = NULL, seed = 42L) {
+build_noise_run <- function(model, feature_selection, permute = NULL, seed = 42L, shared = FALSE) {
 
-  sim  <- noise_bands(seed = seed, permute = permute)
+  sim  <- noise_bands(seed = seed, permute = permute, shared = shared)
   pool <- spectra(sim$spectra, id_col = "sample_id") |>
     standardize(resample = 4, trim = NULL) |>
     add_response(source = sim$response, variable = "SOC")
@@ -148,9 +156,11 @@ build_noise_run <- function(model, feature_selection, permute = NULL, seed = 42L
 
 }
 
-noise_run <- function(model, feature_selection, permute = NULL) {
-  memo_fixture(paste("noise_run", model, feature_selection, if (is.null(permute)) "learned" else permute),
-               build_noise_run, model = model, feature_selection = feature_selection, permute = permute)
+noise_run <- function(model, feature_selection, permute = NULL, shared = FALSE) {
+  memo_fixture(paste("noise_run", model, feature_selection, if (is.null(permute)) "learned" else permute,
+                     if (shared) "shared"),
+               build_noise_run, model = model, feature_selection = feature_selection, permute = permute,
+               shared = shared)
 }
 
 
@@ -460,6 +470,8 @@ describe("relations - outcome units", {
     base   <- relations_base()
     scaled <- relations_scaled(10, models = "plsr")
 
+    expect_fits_nontrivial(base$evaluated)
+
     b <- scaled$evaluation$results
     a <- base$evaluated$evaluation$results
     a <- a[match(b$config_id, a$config_id), ]
@@ -495,25 +507,33 @@ describe("relations - outcome units", {
 ## package as it is and with each leak planted: a permuted outcome scored a
 ## CV RPD of at most 1.073 (a selection prepped with the folds' held-out
 ## rows: at least 1.240) and a test RPD of at most 1.078 (a final fit on the
-## test rows as well: at least 1.752); the unpermuted outcome scored a CV
-## RPD of at least 4.71. CARS is not asserted: its 20 seeds overlap (at most
-## 1.05 as it is, as low as 0.94 with the leak), so no ceiling separates
-## them. Boruta is not asserted: on a permuted outcome it confirms no band
-## with the leak planted or without it, so there is no skill to see.
+## test rows as well: at least 1.752). CARS is not asserted: its 20 seeds
+## overlap (at most 1.05 as it is, as low as 0.94 with the leak), so no
+## ceiling separates them. Boruta is not asserted: on a permuted outcome it
+## confirms no band with the leak planted or without it, so there is no
+## skill to see.
+##
+## The engine and selection asserted are first shown to find skill on noise
+## bands. plsr does not learn the six-band outcome through the selection (a
+## CV RPD of 1.04 to 1.37 over 20 seeds), so that arm gives 60 of the bands
+## a factor the outcome follows (noise_bands(shared = TRUE)), where plsr
+## scored a CV RPD of at least 3.98. The permuted arm stays on independent
+## bands: with the shared factor a final fit on the test rows scored a test
+## RPD as low as 1.01 over 20 seeds, so the leak would not show.
 
 describe("relations - permuted labels", {
 
-  it("score no skill through evaluate() with correlation selection, where the outcome itself scores well", {
+  it("score no skill through evaluate() with correlation selection, where an outcome the bands hold scores well", {
 
     skip_unless_slow_tier()
 
-    learned  <- noise_run("elastic_net", "correlation")$evaluation$results
+    learned  <- noise_run("plsr", "correlation", shared = TRUE)$evaluation$results
     permuted <- noise_run("plsr", "correlation", permute = 1L)$evaluation$results
 
     expect_identical(c(learned$status, permuted$status), c("success", "success"))
 
-    ## The outcome itself is learned through the same selection: floor 3,
-    ## 1.71 under the worst of 20 seeds
+    ## plsr finds an outcome the bands hold through the same selection: floor
+    ## 3, 0.98 under the worst of 20 seeds
     expect_gt(learned$cv_rpd, 3)
 
     ## Shuffled, it is not: ceilings 1.15 in cross-validation (0.077 over the
