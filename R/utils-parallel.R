@@ -33,7 +33,7 @@
 #' each configuration (or `fit()` member) is one task on a daemon, the
 #' configs axis, and its folds run on that many workers: tune runs them in
 #' the task when the width is 1, and on that many inner daemons its task
-#' starts on its own daemon otherwise ([run_on_inner_daemons()]). At `n`
+#' starts on its own daemon otherwise (`run_on_inner_daemons()`). At `n`
 #' configurations run one at a time in the session, the resamples axis, and
 #' tune sends each one's folds to the daemons directly, so no extra process
 #' starts and nothing is packed onto one machine. The internal names
