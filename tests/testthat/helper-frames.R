@@ -7,9 +7,9 @@
 ## unforced promise in the frame carries its own caller's frame too. No
 ## static check sees it, so test-frame-walker.R walks what the package
 ## returns and ships. The walk starts from any object and follows lists,
-## attributes, language, function environments and their parents, stopping
-## at shared environments (a namespace, the global, base or empty
-## environment, or any named one). Lists and calls are read without their
+## attributes (a function's too), language, function environments and their
+## parents, stopping at shared environments (a namespace, the global, base
+## or empty environment, or any named one). Lists and calls are read without their
 ## class's methods, and each environment is visited once, by its address.
 ##
 ## A frame is reported when it holds an unforced promise (a named argument,
@@ -87,10 +87,9 @@ walk_frames <- function(x, max_nodes = 2e5) {
 
     }
 
-    if (is.function(x)) {
-      if (!is.primitive(x)) visit(environment(x), paste0(path, "<fn env>"))
-      return(invisible())
-    }
+    ## A function's environment, and then its attributes, as any object's: a
+    ## metric set holds its metrics there
+    if (is.function(x) && !is.primitive(x)) visit(environment(x), paste0(path, "<fn env>"))
 
     a <- attributes(x)
     for (an in setdiff(names(a), c("srcref", "srcfile", "wholeSrcref", "names", "row.names",

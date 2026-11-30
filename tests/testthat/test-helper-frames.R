@@ -106,6 +106,22 @@ describe("walk_frames()", {
 
   })
 
+  it("reports a closure held in a function's attributes, as a metric set holds its metrics", {
+
+    closure <- made_apart({
+      rows <- data.frame(x = seq_len(100))
+      function() nrow(rows)
+    })
+    holder <- structure(function(x) x, metrics = list(closure))
+    environment(holder) <- globalenv()
+
+    found <- reported_frames(holder)
+
+    expect_length(found, 1)
+    expect_identical(names(found[[1]]$tables), "rows")
+
+  })
+
   it("reports a closure held inside a call", {
 
     closure <- made_apart({
