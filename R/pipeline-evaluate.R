@@ -854,7 +854,8 @@ evaluate <- function(x,
   ## output_dir resumed the old results silently (#42). This list is the one
   ## place a setting is added. The metric is absent on purpose: every row
   ## carries all six cv_ columns and the ranking is recomputed on each run, so
-  ## changing it cannot make a row stale. So is the parallel axis, which the
+  ## changing it cannot make a row stale. So is the layout
+  ## (control_horizons(workers_per_config = , optimize_order = )), which the
   ## results do not depend on. Isolation is recorded below it, for the grids
   ## it changes.
 
@@ -1301,7 +1302,8 @@ evaluate <- function(x,
   if (!axis$dispatch_configs) {
 
     ## -------------------------------------------------------------------
-    ## Sequential path — identical to pre-workers behavior
+    ## In this session, one configuration after another; at the full width
+    ## tune runs each one's folds on the daemons
     ## -------------------------------------------------------------------
 
     ## Each row in its configuration's place, whatever order they run in, so
