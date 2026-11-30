@@ -17,6 +17,13 @@
 ##   again by hand without copying horizons' settings for it; everything
 ##   computed from it is rebuilt.
 ##
+## The settings a run uses are written here as the package documents them,
+## not read from the objects, and each test that uses one asserts the run
+## recorded the same: the 0.8 shares of the split and of the calibration
+## rows, PCA's 0.995 share of variance, the outcome range c(0, Inf) and plsr's
+## 1 to 30 components. The strata are rsample's defaults (four bins, a 10%
+## pool), which the rebuild calls rsample with.
+##
 ## Tolerance 1e-8 throughout: with the resample rebuilt as standardize()
 ## documents it, every difference is rounding.
 
@@ -56,22 +63,38 @@ reference <- function() memo_fixture("reference", build_reference)
 ## The rebuild
 ## ---------------------------------------------------------------------------
 
+## The documented settings the run used (the header)
+REF_SPLIT_PROP    <- 0.8
+REF_CALIB_PROP    <- 0.8
+REF_PCA_THRESHOLD <- 0.995
+REF_OUTCOME_RANGE <- c(0, Inf)
+REF_MAX_COMP      <- 30L
+
+## The run recorded the documented settings the rebuild writes out
+expect_documented_settings <- function(ref) {
+  expect_identical(SPLIT_PROP, REF_SPLIT_PROP)
+  expect_identical(CALIB_PROP, REF_CALIB_PROP)
+  expect_identical(ref$evaluated$evaluation$recipe$pca_threshold, REF_PCA_THRESHOLD)
+  expect_identical(ref$configured$config$outcome_range, REF_OUTCOME_RANGE)
+  expect_equal(ref$configured$config$tuning$ranges$num_comp, c(1, REF_MAX_COMP))
+}
+
 ## A spectral table as a matrix, rows named by sample_id, with its axis
 spectral_matrix <- function(x) {
   roles <- x$data$role_map
   cols  <- roles$variable[roles$role == "predictor"]
-  m     <- as.matrix(x$data$analysis[, cols])
-  rownames(m) <- x$data$analysis$sample_id
-  list(x = m, wn = as.numeric(sub("^wn_", "", cols)))
+  values <- as.matrix(x$data$analysis[, cols])
+  rownames(values) <- x$data$analysis$sample_id
+  list(x = values, wn = as.numeric(sub("^wn_", "", cols)))
 }
 
 ## The resample as standardize() documents it: onto the multiples of 2 cm-1
 ## inside the trim bounds, by spline, from the raw points inside the bounds
 ## and the one beyond each, highest wavenumber first
 hand_resample <- function(X, wn, bounds = c(600, 4000), step = 2) {
-  ord  <- order(wn)
-  w    <- wn[ord]
-  keep <- ord[max(which(w <= bounds[1])):min(which(w >= bounds[2]))]
+  ord       <- order(wn)
+  wn_sorted <- wn[ord]
+  keep      <- ord[max(which(wn_sorted <= bounds[1])):min(which(wn_sorted >= bounds[2]))]
   grid <- seq(bounds[2], bounds[1], by = -step)
   out  <- prospectr::resample(X[, keep], wav = wn[keep], new.wav = rev(grid), interpol = "spline")
   out  <- out[, rev(seq_len(ncol(out))), drop = FALSE]
@@ -90,15 +113,15 @@ hand_snv_deriv1 <- function(X) {
 ## PLS by NIPALS on predictors scaled to unit variance, as pls::plsr() fits
 ## it, and its predictions at each count in `ncomp`, one column each
 plsr_hand_fit <- function(x, y, ncomp) {
-  d   <- data.frame(y = y)
-  d$x <- x
-  pls::plsr(y ~ x, data = d, ncomp = max(ncomp), scale = TRUE, method = "oscorespls")
+  fit_data   <- data.frame(y = y)
+  fit_data$x <- x
+  pls::plsr(y ~ x, data = fit_data, ncomp = max(ncomp), scale = TRUE, method = "oscorespls")
 }
 
 plsr_hand_predict <- function(fit, x_new, ncomp) {
-  nd   <- data.frame(row = seq_len(nrow(x_new)))
-  nd$x <- x_new
-  matrix(stats::predict(fit, newdata = nd, ncomp = ncomp), nrow = nrow(x_new))
+  new_data   <- data.frame(row = seq_len(nrow(x_new)))
+  new_data$x <- x_new
+  matrix(stats::predict(fit, newdata = new_data, ncomp = ncomp), nrow = nrow(x_new))
 }
 
 ## PCA estimated on `x_fit` alone, centred and scaled, kept to the share of
@@ -119,18 +142,18 @@ back_of <- function(transformation, bound) {
 
 ## The six metrics from their definitions
 hand_metrics <- function(truth, estimate) {
-  e    <- estimate - truth
-  rmse <- sqrt(mean(e^2))
+  err  <- estimate - truth
+  rmse <- sqrt(mean(err^2))
   c(rmse  = rmse,
     rrmse = 100 * rmse / mean(truth),
     rsq   = stats::cor(truth, estimate)^2,
     ccc   = yardstick::ccc_vec(truth, estimate),
     rpd   = stats::sd(truth) / rmse,
-    mae   = mean(abs(e)))
+    mae   = mean(abs(err)))
 }
 
 ## The split's two parts and evaluate()'s folds, redrawn as evaluate() draws
-## them (the lean: the run's unit seed for each stage, the strata settings)
+## them (the lean: the run's unit seed for each stage)
 eval_partitions <- function(ref) {
   split <- ref$evaluated$evaluation$split
   seed  <- ref$evaluated$evaluation$seed
@@ -140,9 +163,8 @@ eval_partitions <- function(ref) {
     train   = train,
     test    = split$data[-split$in_id, ],
     redrawn = with_unit_seed(seed, "evaluate/split", rsample::initial_split(
-      split$data, prop = SPLIT_PROP, strata = "SOC", breaks = STRATA_BREAKS, pool = STRATA_POOL)),
-    folds   = with_unit_seed(seed, "evaluate/folds", rsample::vfold_cv(
-      train, v = 5L, strata = "SOC", breaks = STRATA_BREAKS, pool = STRATA_POOL))
+      split$data, prop = REF_SPLIT_PROP, strata = "SOC")),
+    folds   = with_unit_seed(seed, "evaluate/folds", rsample::vfold_cv(train, v = 5L, strata = "SOC"))
   )
 }
 
@@ -157,9 +179,9 @@ build_reference_hand <- function() {
   model_x   <- hand_snv_deriv1(resampled$x)
   parts     <- eval_partitions(ref)
   configs   <- ref$configured$config$configs
-  threshold <- ref$evaluated$evaluation$recipe$pca_threshold
-  bound     <- ref$configured$config$outcome_range
-  max_comp  <- ref$configured$config$tuning$ranges$num_comp[2]
+  threshold <- REF_PCA_THRESHOLD
+  bound     <- REF_OUTCOME_RANGE
+  max_comp  <- REF_MAX_COMP
 
   cv <- lapply(stats::setNames(configs$config_id, configs$config_id), function(id) {
 
@@ -172,19 +194,19 @@ build_reference_hand <- function() {
     ## already the least-squares fit, so one component is every count
     counts <- if (pca) 1L else seq_len(max_comp)
 
-    per_fold <- lapply(parts$folds$splits, function(s) {
-      a <- rsample::analysis(s)
-      h <- rsample::assessment(s)
-      x_fit <- model_x[a$sample_id, , drop = FALSE]
-      x_new <- model_x[h$sample_id, , drop = FALSE]
+    per_fold <- lapply(parts$folds$splits, function(fold) {
+      fit_part  <- rsample::analysis(fold)
+      held_part <- rsample::assessment(fold)
+      x_fit <- model_x[fit_part$sample_id, , drop = FALSE]
+      x_new <- model_x[held_part$sample_id, , drop = FALSE]
       if (pca) {
         scores <- pca_hand(x_fit, threshold)
         x_fit  <- scores(x_fit)
         x_new  <- scores(x_new)
       }
-      pred <- back(plsr_hand_predict(plsr_hand_fit(x_fit, forward(a$SOC), counts), x_new, counts))
-      rmse <- sqrt(colMeans((pred - h$SOC)^2))
-      list(rmse = rmse, rpd = stats::sd(h$SOC) / rmse)
+      pred <- back(plsr_hand_predict(plsr_hand_fit(x_fit, forward(fit_part$SOC), counts), x_new, counts))
+      rmse <- sqrt(colMeans((pred - held_part$SOC)^2))
+      list(rmse = rmse, rpd = stats::sd(held_part$SOC) / rmse)
     })
 
     rmse   <- do.call(cbind, lapply(per_fold, `[[`, "rmse"))
@@ -223,18 +245,17 @@ reference_fit <- function() memo_fixture("reference_fit", build_reference_fit)
 
 ## fit()'s calibration rows, fit rows and folds, redrawn as fit() draws them
 ## from evaluate()'s training rows (the lean: the run's unit seeds for the
-## two stages, the strata settings)
+## two stages)
 fit_partitions <- function(ref, fitted) {
   parts <- eval_partitions(ref)
   seed  <- fitted$models$seed
   calib <- with_unit_seed(seed, "fit/calibration", rsample::initial_split(
-    parts$train, prop = CALIB_PROP, strata = "SOC", breaks = STRATA_BREAKS, pool = STRATA_POOL))
+    parts$train, prop = REF_CALIB_PROP, strata = "SOC"))
   fit_rows <- rsample::training(calib)
   c(parts, list(
     fit_rows  = fit_rows,
     cal_rows  = rsample::testing(calib),
-    fit_folds = with_unit_seed(seed, "fit/folds", rsample::vfold_cv(
-      fit_rows, v = 5L, strata = "SOC", breaks = STRATA_BREAKS, pool = STRATA_POOL))
+    fit_folds = with_unit_seed(seed, "fit/folds", rsample::vfold_cv(fit_rows, v = 5L, strata = "SOC"))
   ))
 }
 
@@ -248,14 +269,10 @@ hand_member <- function(ref, hand, id, ids) {
   cfg   <- ref$configured$config$configs[ref$configured$config$configs$config_id == id, ]
   k     <- hand$cv[[id]]$chosen
   x_fit <- hand$matrix[ids, , drop = FALSE]
-  space <- if (cfg$feature_selection == "pca") {
-    pca_hand(x_fit, ref$evaluated$evaluation$recipe$pca_threshold)
-  } else {
-    identity
-  }
-  y     <- ref$pool$data$analysis$SOC[match(ids, ref$pool$data$analysis$sample_id)]
-  model <- plsr_hand_fit(space(x_fit), forward_of(cfg$transformation)(y), k)
-  back  <- back_of(cfg$transformation, ref$configured$config$outcome_range)
+  space <- if (cfg$feature_selection == "pca") pca_hand(x_fit, REF_PCA_THRESHOLD) else identity
+  soc   <- ref$pool$data$analysis$SOC[match(ids, ref$pool$data$analysis$sample_id)]
+  model <- plsr_hand_fit(space(x_fit), forward_of(cfg$transformation)(soc), k)
+  back  <- back_of(cfg$transformation, REF_OUTCOME_RANGE)
 
   features <- function(x) space(if (is.character(x)) hand$matrix[x, , drop = FALSE] else x)
 
@@ -269,21 +286,21 @@ hand_member <- function(ref, hand, id, ids) {
 ## them (the lean: the forest itself)
 forest_quantiles <- function(uq, features) {
   names_used <- uq$quantile_model$forest$independent.variable.names
-  stopifnot(ncol(features) == length(names_used))
+  expect_identical(ncol(features), length(names_used))
   df <- as.data.frame(features)
   names(df) <- names_used
-  q <- stats::predict(uq$quantile_model, data = df, type = "quantiles", quantiles = c(0.05, 0.95))$predictions
-  list(low = q[, 1], high = q[, 2])
+  quantiles <- stats::predict(uq$quantile_model, data = df, type = "quantiles", quantiles = c(0.05, 0.95))$predictions
+  list(low = quantiles[, 1], high = quantiles[, 2])
 }
 
 ## The conformal quantile by hand: with n scores sorted, k = ceiling(0.9 *
 ## (n + 1)), and the k-th smallest plus 1 - k / n of the step to the next
 hand_c_alpha <- function(scores) {
-  s <- sort(scores)
-  n <- length(s)
-  k <- ceiling(0.9 * (n + 1))
-  stopifnot(k < n)
-  s[k] + (1 - k / n) * (s[k + 1] - s[k])
+  sorted <- sort(scores)
+  n      <- length(sorted)
+  k      <- ceiling(0.9 * (n + 1))
+  expect_lt(k, n)
+  sorted[k] + (1 - k / n) * (sorted[k + 1] - sorted[k])
 }
 
 ## A member's interval bounds by hand: the point plus each quantile, less
@@ -344,14 +361,16 @@ describe("evaluate() rebuilt by hand", {
     train <- parts$train$sample_id
     test  <- parts$test$sample_id
 
+    expect_documented_settings(ref)
+
     ## The split: disjoint, covering every row with an outcome, and
     ## stratified, each outcome quartile's training share within 0.02 of 0.8
     expect_length(intersect(train, test), 0)
     expect_false(anyDuplicated(parts$split$data$sample_id) > 0)
     expect_setequal(c(train, test), ref$pool$data$analysis$sample_id[!is.na(ref$pool$data$analysis$SOC)])
 
-    y     <- parts$split$data$SOC
-    bins  <- cut(y, stats::quantile(y, 0:4 / 4), include.lowest = TRUE)
+    soc   <- parts$split$data$SOC
+    bins  <- cut(soc, stats::quantile(soc, 0:4 / 4), include.lowest = TRUE)
     share <- as.numeric(table(bins[parts$split$in_id]) / table(bins))
     expect_true(all(abs(share - 0.8) < 0.02))
 
@@ -360,8 +379,8 @@ describe("evaluate() rebuilt by hand", {
 
     ## The folds partition the training rows, by id on both sides of each,
     ## and hold no test row
-    held <- lapply(parts$folds$splits, function(s) rsample::assessment(s)$sample_id)
-    kept <- lapply(parts$folds$splits, function(s) rsample::analysis(s)$sample_id)
+    held <- lapply(parts$folds$splits, function(fold) rsample::assessment(fold)$sample_id)
+    kept <- lapply(parts$folds$splits, function(fold) rsample::analysis(fold)$sample_id)
     expect_length(held, 5)
     expect_false(anyDuplicated(unlist(held)) > 0)
     expect_setequal(unlist(held), train)
@@ -383,6 +402,8 @@ describe("evaluate() rebuilt by hand", {
     results <- ref$evaluated$evaluation$results
     configs <- ref$configured$config$configs
 
+    expect_documented_settings(ref)
+
     expect_identical(nrow(results), 4L)
     expect_identical(unique(results$status), "success")
 
@@ -391,10 +412,20 @@ describe("evaluate() rebuilt by hand", {
       res <- results[results$config_id == id, ]
       cv  <- hand$cv[[id]]
 
-      expect_identical(as.integer(res$best_params[[1]]$num_comp), as.integer(cv$chosen), label = id)
       expect_lt(abs(res$cv_rmse - cv$cv_rmse), 1e-8, label = id)
       expect_lt(abs(res$cv_rpd - cv$cv_rpd), 1e-8, label = id)
 
+    }
+
+    ## The count chosen, on the spectra. On PCA scores every count is the
+    ## same model (build_reference_hand()), so which of the tied counts a run
+    ## reports is not the rebuild's to check; its CV RMSE and RPD are, above
+    spectra_ids <- configs$config_id[configs$feature_selection == "none"]
+    expect_length(spectra_ids, 2)
+
+    for (id in spectra_ids) {
+      chosen <- results$best_params[[which(results$config_id == id)]]$num_comp
+      expect_identical(as.integer(chosen), as.integer(hand$cv[[id]]$chosen), label = id)
     }
 
     ## On PCA the components are estimated inside each fold: the CV RMSE
@@ -407,18 +438,18 @@ describe("evaluate() rebuilt by hand", {
       res     <- results[results$config_id == id, ]
       cfg     <- configs[configs$config_id == id, ]
       forward <- forward_of(cfg$transformation)
-      back    <- back_of(cfg$transformation, ref$configured$config$outcome_range)
-      across  <- pca_hand(hand$matrix[parts$train$sample_id, , drop = FALSE],
-                          ref$evaluated$evaluation$recipe$pca_threshold)
+      back    <- back_of(cfg$transformation, REF_OUTCOME_RANGE)
+      across  <- pca_hand(hand$matrix[parts$train$sample_id, , drop = FALSE], REF_PCA_THRESHOLD)
 
-      leaked <- mean(vapply(parts$folds$splits, function(s) {
-        a    <- rsample::analysis(s)
-        h    <- rsample::assessment(s)
-        fit  <- plsr_hand_fit(across(hand$matrix[a$sample_id, , drop = FALSE]), forward(a$SOC), 1L)
-        pred <- back(plsr_hand_predict(fit, across(hand$matrix[h$sample_id, , drop = FALSE]), 1L))
-        sqrt(mean((pred - h$SOC)^2))
+      leaked <- mean(vapply(parts$folds$splits, function(fold) {
+        fit_part  <- rsample::analysis(fold)
+        held_part <- rsample::assessment(fold)
+        fit  <- plsr_hand_fit(across(hand$matrix[fit_part$sample_id, , drop = FALSE]), forward(fit_part$SOC), 1L)
+        pred <- back(plsr_hand_predict(fit, across(hand$matrix[held_part$sample_id, , drop = FALSE]), 1L))
+        sqrt(mean((pred - held_part$SOC)^2))
       }, numeric(1)))
 
+      ## Measured: 2.49 and 2.65 on the two PCA configurations, against 0.01
       expect_gt(abs(leaked - res$cv_rmse), 0.01, label = id)
 
     }
@@ -435,18 +466,20 @@ describe("evaluate() rebuilt by hand", {
     results <- ref$evaluated$evaluation$results
     configs <- ref$configured$config$configs
 
+    expect_documented_settings(ref)
+
     for (id in results$config_id) {
 
       res     <- results[results$config_id == id, ]
       cfg     <- configs[configs$config_id == id, ]
       forward <- forward_of(cfg$transformation)
-      back    <- back_of(cfg$transformation, ref$configured$config$outcome_range)
+      back    <- back_of(cfg$transformation, REF_OUTCOME_RANGE)
       k       <- hand$cv[[id]]$chosen
 
       x_fit <- hand$matrix[parts$train$sample_id, , drop = FALSE]
       x_new <- hand$matrix[parts$test$sample_id, , drop = FALSE]
       if (cfg$feature_selection == "pca") {
-        scores <- pca_hand(x_fit, ref$evaluated$evaluation$recipe$pca_threshold)
+        scores <- pca_hand(x_fit, REF_PCA_THRESHOLD)
         x_fit  <- scores(x_fit)
         x_new  <- scores(x_new)
       }
@@ -506,6 +539,8 @@ describe("fit() rebuilt by hand", {
     cal_id <- parts$cal_rows$sample_id
     test   <- parts$test$sample_id
 
+    expect_documented_settings(ref)
+
     expect_length(intersect(fit_id, cal_id), 0)
     expect_setequal(c(fit_id, cal_id), parts$train$sample_id)
     expect_length(intersect(test, c(fit_id, cal_id)), 0)
@@ -524,7 +559,7 @@ describe("fit() rebuilt by hand", {
     expect_length(intersect(oof$sample_id, c(cal_id, test)), 0)
 
     ## The folds partition the fit rows
-    held <- lapply(parts$fit_folds$splits, function(s) rsample::assessment(s)$sample_id)
+    held <- lapply(parts$fit_folds$splits, function(fold) rsample::assessment(fold)$sample_id)
     expect_false(anyDuplicated(unlist(held)) > 0)
     expect_setequal(unlist(held), fit_id)
 
@@ -541,29 +576,33 @@ describe("fit() rebuilt by hand", {
     res    <- fitted$models$results
     oof    <- fitted$models$cv_predictions
 
+    expect_documented_settings(ref)
+
     ## No re-tune ran, so each member is fitted at evaluate()'s count
     expect_identical(res$retune_moved, c(FALSE, FALSE))
     expect_true(all(is.na(res$start_grid_size)))
 
     for (id in res$config_id) {
 
-      folds <- lapply(parts$fit_folds$splits, function(s) {
-        a <- rsample::analysis(s)
-        h <- rsample::assessment(s)
-        m <- hand_member(ref, hand, id, a$sample_id)
-        pred <- m$predict(h$sample_id)
-        list(ids = h$sample_id, pred = pred, rmse = sqrt(mean((pred - h$SOC)^2)),
-             rpd = stats::sd(h$SOC) / sqrt(mean((pred - h$SOC)^2)))
+      folds <- lapply(parts$fit_folds$splits, function(fold) {
+        fit_part  <- rsample::analysis(fold)
+        held_part <- rsample::assessment(fold)
+        member    <- hand_member(ref, hand, id, fit_part$sample_id)
+        pred      <- member$predict(held_part$sample_id)
+        rmse      <- sqrt(mean((pred - held_part$SOC)^2))
+        list(ids = held_part$sample_id, pred = pred, rmse = rmse, rpd = stats::sd(held_part$SOC) / rmse)
       })
 
-      ids  <- unlist(lapply(folds, `[[`, "ids"))
-      pred <- unlist(lapply(folds, `[[`, "pred"))
-      own  <- oof[oof$config_id == id, ]
+      ids       <- unlist(lapply(folds, `[[`, "ids"))
+      pred      <- unlist(lapply(folds, `[[`, "pred"))
+      own       <- oof[oof$config_id == id, ]
+      fold_rmse <- mean(vapply(folds, `[[`, numeric(1), "rmse"))
+      fold_rpd  <- mean(vapply(folds, `[[`, numeric(1), "rpd"))
 
       expect_identical(nrow(own), length(ids))
       expect_lt(max(abs(own$.pred[match(ids, own$sample_id)] - pred)), 1e-8, label = id)
-      expect_lt(abs(res$cv_rmse_mean[res$config_id == id] - mean(vapply(folds, `[[`, numeric(1), "rmse"))), 1e-8, label = id)
-      expect_lt(abs(res$cv_rpd_mean[res$config_id == id] - mean(vapply(folds, `[[`, numeric(1), "rpd"))), 1e-8, label = id)
+      expect_lt(abs(res$cv_rmse_mean[res$config_id == id] - fold_rmse), 1e-8, label = id)
+      expect_lt(abs(res$cv_rpd_mean[res$config_id == id] - fold_rpd), 1e-8, label = id)
 
     }
 
@@ -579,10 +618,12 @@ describe("fit() rebuilt by hand", {
     parts  <- fit_partitions(ref, fitted)
     res    <- fitted$models$results
 
+    expect_documented_settings(ref)
+
     for (id in res$config_id) {
 
-      m    <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
-      want <- hand_metrics(parts$test$SOC, m$predict(parts$test$sample_id))
+      member <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+      want   <- hand_metrics(parts$test$SOC, member$predict(parts$test$sample_id))
       got  <- unlist(res[res$config_id == id, names(want)])
 
       expect_lt(max(abs(got - want)), 1e-8, label = id)
@@ -599,7 +640,9 @@ describe("fit() rebuilt by hand", {
     hand   <- reference_hand()
     fitted <- reference_fit()$fitted
     parts  <- fit_partitions(ref, fitted)
-    bound  <- ref$configured$config$outcome_range
+    bound  <- REF_OUTCOME_RANGE
+
+    expect_documented_settings(ref)
 
     ## Both members have their intervals, one on the spectra and one on PCA
     ## scores
@@ -609,20 +652,20 @@ describe("fit() rebuilt by hand", {
 
     for (id in fitted$models$results$config_id) {
 
-      uq <- fitted$models$uq[[id]]
-      m  <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+      uq     <- fitted$models$uq[[id]]
+      member <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
 
       ## The signed scores of the calibration residuals
-      cal    <- parts$cal_rows
-      resid  <- cal$SOC - m$predict(cal$sample_id)
-      q      <- forest_quantiles(uq, m$features(cal$sample_id))
-      scores <- pmax(q$low - resid, resid - q$high)
+      cal       <- parts$cal_rows
+      resid     <- cal$SOC - member$predict(cal$sample_id)
+      quantiles <- forest_quantiles(uq, member$features(cal$sample_id))
+      scores    <- pmax(quantiles$low - resid, resid - quantiles$high)
       expect_lt(max(abs(uq$scores - scores)), 1e-8, label = id)
 
       ## The bounds on the test rows from the conformal quantile, and how
       ## many test outcomes they cover
       test   <- parts$test
-      bounds <- hand_bounds(m$predict(test$sample_id), forest_quantiles(uq, m$features(test$sample_id)),
+      bounds <- hand_bounds(member$predict(test$sample_id), forest_quantiles(uq, member$features(test$sample_id)),
                             hand_c_alpha(scores), bound)
       expect_identical(uq$n_test, nrow(test))
       expect_equal(uq$test_coverage, mean(test$SOC >= bounds$lower & test$SOC <= bounds$upper))
@@ -662,10 +705,12 @@ describe("predict() rebuilt by hand", {
     parts   <- fit_partitions(ref, fitted)
     x_new   <- new_model_matrix(ref)
 
+    expect_documented_settings(ref)
+
     for (id in fitted$models$results$config_id) {
 
-      m    <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
-      pred <- m$predict(x_new)
+      member <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+      pred   <- member$predict(x_new)
       got  <- out$predicted[[id]]
 
       ## Every prediction is under the response bound, so the bound's
@@ -690,12 +735,14 @@ describe("predict() rebuilt by hand", {
     parts  <- fit_partitions(ref, fitted)
     x_new  <- new_model_matrix(ref)
 
+    expect_documented_settings(ref)
+
     for (id in fitted$models$results$config_id) {
 
       uq     <- fitted$models$uq[[id]]
-      m      <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
-      bounds <- hand_bounds(m$predict(x_new), forest_quantiles(uq, m$features(x_new)),
-                            hand_c_alpha(uq$scores), ref$configured$config$outcome_range)
+      member <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+      bounds <- hand_bounds(member$predict(x_new), forest_quantiles(uq, member$features(x_new)),
+                            hand_c_alpha(uq$scores), REF_OUTCOME_RANGE)
       got    <- out$predicted[[id]]
 
       expect_false(anyNA(got$.pred_lower))
