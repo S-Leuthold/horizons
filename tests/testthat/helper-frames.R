@@ -9,11 +9,14 @@
 ## returns and ships. The walk starts from any object and follows lists,
 ## attributes, language, function environments and their parents, stopping
 ## at shared environments (a namespace, the global, base or empty
-## environment, or any named one).
+## environment, or any named one). Lists and calls are read without their
+## class's methods, and each environment is visited once, by its address.
 ##
-## A frame is reported when it holds an unforced promise, holds more than
-## FRAME_MAX_BYTES directly (utils::object.size() of its bindings), or binds
-## a data frame or matrix of FRAME_MAX_ROWS rows or more.
+## A frame is reported when it holds an unforced promise (a named argument,
+## or one in `...`), holds more than FRAME_MAX_BYTES directly
+## (utils::object.size() of its bindings), or binds a data frame or matrix
+## of FRAME_MAX_ROWS rows or more. A walk that reaches `max_nodes` stops, and
+## the stop is itself reported, since what lies beyond it is unseen.
 
 FRAME_MAX_BYTES <- 5e5
 FRAME_MAX_ROWS  <- 100
@@ -24,9 +27,24 @@ is_shared_env <- function(e) {
     identical(e, emptyenv()) || identical(e, baseenv())
 }
 
+## A formal the call left out binds the empty symbol, which get() refuses;
+## it holds nothing
+is_missing_binding <- function(env, nm) {
+  identical(eval(call("substitute", as.name(nm), env)), quote(expr = ))
+}
+
+## Whether the `...` of a function's frame holds an unforced promise: a
+## forced one, or a value passed as it is, keeps no environment
+dots_hold_promise <- function(env) {
+  dots <- eval(quote(rlang::enquos(...)), env)
+  any(vapply(dots, function(q) !identical(rlang::quo_get_env(q), emptyenv()), logical(1)))
+}
+
 ## Every frame `x` keeps alive, each with what it binds: its path from `x`,
 ## its bindings, those that are unforced promises, the bytes its bindings
-## hold directly, and the tables of FRAME_MAX_ROWS rows or more it binds
+## hold directly, and the tables of FRAME_MAX_ROWS rows or more it binds.
+## A walk cut short at `max_nodes` ends with an entry marked `cut`. The
+## attribute `nodes` counts what the walk visited.
 walk_frames <- function(x, max_nodes = 2e5) {
 
   seen  <- new.env(hash = TRUE)
@@ -41,14 +59,16 @@ walk_frames <- function(x, max_nodes = 2e5) {
     if (is.environment(x)) {
 
       if (is_shared_env(x)) return(invisible())
-      key <- format(x)
+      key <- rlang::obj_address(x)
       if (!is.null(seen[[key]])) return(invisible())
       seen[[key]] <- TRUE
 
       nms    <- ls(x, all.names = TRUE, sorted = TRUE)
       lazy   <- if (length(nms)) rlang::env_binding_are_lazy(x, nms) else logical()
       active <- if (length(nms)) rlang::env_binding_are_active(x, nms) else logical()
-      plain  <- nms[!lazy & !active]
+      dots   <- nms == "..."
+      plain  <- nms[!lazy & !active & !dots]
+      plain  <- plain[!vapply(plain, is_missing_binding, logical(1), env = x)]
       vals   <- lapply(plain, function(nm) get(nm, envir = x, inherits = FALSE))
       rows   <- vapply(vals, function(v) if (is.data.frame(v) || is.matrix(v)) NROW(v) else 0, numeric(1))
       names(rows) <- plain
@@ -56,7 +76,7 @@ walk_frames <- function(x, max_nodes = 2e5) {
       found[[length(found) + 1L]] <<- list(
         path     = path,
         bindings = nms,
-        lazy     = nms[lazy],
+        lazy     = c(nms[lazy], if (any(dots) && dots_hold_promise(x)) "..."),
         bytes    = sum(vapply(vals, function(v) as.numeric(utils::object.size(v)), numeric(1))),
         tables   = rows[rows >= FRAME_MAX_ROWS]
       )
@@ -79,11 +99,13 @@ walk_frames <- function(x, max_nodes = 2e5) {
     }
 
     if (is.list(x) || is.pairlist(x) || (is.language(x) && !is.symbol(x))) {
-      xs <- if (is.language(x)) as.list(x) else x
+      ## An argument left empty in a call, or a formal with no default, is
+      ## the empty symbol, which holds nothing
+      xs <- if (is.language(x)) as.list(unclass(x)) else unclass(x)
       nm <- names(xs)
       for (i in seq_along(xs)) {
-        el <- tryCatch(xs[[i]], error = function(e) NULL)
-        if (!is.null(el)) visit(el, paste0(path, "[[", if (!is.null(nm) && nzchar(nm[i])) nm[i] else i, "]]"))
+        if (identical(xs[[i]], quote(expr = ))) next
+        visit(xs[[i]], paste0(path, "[[", if (!is.null(nm) && nzchar(nm[i])) nm[i] else i, "]]"))
       }
     }
 
@@ -92,27 +114,48 @@ walk_frames <- function(x, max_nodes = 2e5) {
   }
 
   visit(x, "x")
-  found
+
+  if (n > max_nodes) {
+    found[[length(found) + 1L]] <- list(path = "x", bindings = character(0), lazy = character(0),
+                                        bytes = 0, tables = numeric(0), cut = max_nodes)
+  }
+
+  structure(found, nodes = n)
 
 }
 
-## The frames of a walk that are reported
+## The frames of a walk that are reported, and a walk cut short
 frame_reported <- function(frame) {
-  length(frame$lazy) > 0 || frame$bytes > FRAME_MAX_BYTES || length(frame$tables) > 0
+  !is.null(frame$cut) || length(frame$lazy) > 0 || frame$bytes > FRAME_MAX_BYTES || length(frame$tables) > 0
 }
 
-reported_frames <- function(x) Filter(frame_reported, walk_frames(x))
+reported_frames <- function(x, ...) Filter(frame_reported, walk_frames(x, ...))
 
 ## One line naming a reported frame: where it is, what it binds, and why
 describe_frame <- function(frame) {
+  if (!is.null(frame$cut)) {
+    return(sprintf("the walk stopped after %d nodes, so what lies beyond them is unseen", as.integer(frame$cut)))
+  }
+  tables <- sprintf("%s (%d rows)", names(frame$tables), as.integer(frame$tables))
   sprintf("at %s | binds %s | unforced: %s | holds %.2f MB | tables: %s",
           substr(frame$path, 1, 120), paste(utils::head(frame$bindings, 10), collapse = ", "),
           if (length(frame$lazy)) paste(frame$lazy, collapse = ", ") else "none",
           frame$bytes / 1e6,
-          if (length(frame$tables)) paste(sprintf("%s (%d rows)", names(frame$tables), as.integer(frame$tables)), collapse = ", ") else "none")
+          if (length(tables)) paste(tables, collapse = ", ") else "none")
 }
 
-## The kinds of object that can carry a frame
-FRAME_CARRIERS <- c("formula", "quosure", "quosures", "recipe", "workflow", "model_spec", "metric_set")
+## The kinds of object that can carry a frame, and a return worth walking:
+## one of them, or a list holding one, as an element or in a list column
+## (two levels down; deeper is not looked for)
+FRAME_CARRIERS <- c("formula", "quosure", "quosures", "recipe", "workflow", "model_spec", "model_fit",
+                    "metric_set")
 
 is_frame_carrier <- function(x) is.function(x) || inherits(x, FRAME_CARRIERS)
+
+holds_frame_carrier <- function(x) {
+  if (is_frame_carrier(x)) return(TRUE)
+  if (!is.list(x)) return(FALSE)
+  any(vapply(unclass(x), function(el) {
+    is_frame_carrier(el) || (is.list(el) && !is.object(el) && any(vapply(el, is_frame_carrier, logical(1))))
+  }, logical(1)))
+}
