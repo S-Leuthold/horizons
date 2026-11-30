@@ -313,6 +313,43 @@ test_that("spectra() preserves meta columns", {
 })
 
 
+test_that("spectra() keeps a metadata column that carries a class, and a list column, as given, through standardize()", {
+
+  ## A column beside the spectra is metadata whatever it holds: a measurement
+  ## carrying a class (with an attribute of its own) and a list column are
+  ## carried untouched, with the meta role
+  sim <- withr::with_seed(1, make_peak_spectra(30, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$depth <- structure(seq(5, 150, by = 5), unit = "cm", class = "measurement")
+  src$notes <- lapply(seq_len(30), function(i) letters[seq_len(i %% 3 + 1)])
+
+  read         <- spectra(src, id_col = "sample_id")
+  standardized <- standardize(read, resample = 10)
+
+  for (x in list(read, standardized)) {
+
+    roles <- x$data$role_map
+    expect_identical(roles$role[match(c("depth", "notes"), roles$variable)], c("meta", "meta"))
+    expect_identical(x$data$analysis$depth, src$depth)
+    expect_identical(x$data$analysis$notes, src$notes)
+
+  }
+
+})
+
+test_that("spectra() reads a list id column as text, value for value", {
+
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$sample_id <- as.list(src$sample_id)
+
+  read <- spectra(src, id_col = "sample_id")
+
+  expect_identical(read$data$analysis$sample_id, sim$spectra$sample_id)
+
+})
+
+
 ## ---------------------------------------------------------------------------
 ## spectra() — The record of the call
 ## ---------------------------------------------------------------------------
@@ -1191,6 +1228,20 @@ test_that("spectra() errors when wavelength columns contain non-numeric data", {
     spectra(test_data),
     "Wavelength columns must contain numeric data", class = "horizons_error_input"
   )
+
+})
+
+test_that("spectra() refuses a list wavelength column, naming it", {
+
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$wn_2000 <- as.list(src$wn_2000)
+
+  expect_error(spectra(src, id_col = "sample_id"),
+               "Wavelength columns must contain numeric data.", fixed = TRUE,
+               class = "horizons_error_input")
+  expect_error(spectra(src, id_col = "sample_id"), "wn_2000", fixed = TRUE,
+               class = "horizons_error_input")
 
 })
 

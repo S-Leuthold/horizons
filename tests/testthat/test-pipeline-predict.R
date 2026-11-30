@@ -170,6 +170,44 @@ describe("predict.horizons_fit() - point predictions", {
 })
 
 
+describe("predict.horizons_fit() - metadata columns of any kind", {
+
+  ## A column beside the spectra is not a predictor, whatever it holds: one
+  ## carrying a class (a measurement in units, say) and a list column are
+  ## carried past the model, and the predictions are the ones without them
+  new_df <- make_new_spectra()
+  plain  <- predict(fitted_fixture, new_df, interval = FALSE)
+
+  with_meta <- new_df
+  with_meta$depth <- structure(seq(5, by = 10, length.out = nrow(new_df)), unit = "cm",
+                               class = "measurement")
+  with_meta$notes <- lapply(seq_len(nrow(new_df)), function(i) letters[seq_len(i %% 3 + 1)])
+
+  it("predicts the same values for new data with a classed and a list metadata column", {
+
+    expect_true(is.numeric(with_meta$depth) && inherits(with_meta$depth, "measurement"))
+    expect_type(with_meta$notes, "list")
+
+    got <- predict(fitted_fixture, with_meta, interval = FALSE)
+
+    expect_identical(got$sample_id, plain$sample_id)
+    expect_identical(got$.pred, plain$.pred)
+
+  })
+
+  it("predicts the same values when the metadata columns come through spectra()", {
+
+    read <- spectra(with_meta, id_col = "sample_id")
+    meta <- read$data$role_map$variable[read$data$role_map$role == "meta"]
+
+    expect_setequal(meta, c("depth", "notes"))
+    expect_identical(predict(fitted_fixture, read, interval = FALSE)$.pred, plain$.pred)
+
+  })
+
+})
+
+
 ## ---------------------------------------------------------------------------
 ## Config selection
 ## ---------------------------------------------------------------------------

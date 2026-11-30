@@ -795,6 +795,47 @@ test_that("add_response() errors when variable is non-numeric", {
 
 })
 
+test_that("add_response() refuses a list variable, naming its type", {
+
+  hd  <- make_test_hd()
+  lab <- tibble::tibble(sample_id = c("S001", "S002", "S003"))
+  lab$SOC <- list(1.2, 3.4, 5.6)
+
+  expect_error(add_response(hd, lab, variable = "SOC", verbose = FALSE),
+               "Response variables must be numeric.", fixed = TRUE, class = "horizons_error_input")
+  expect_error(add_response(hd, lab, variable = "SOC", verbose = FALSE),
+               "Not numeric: SOC (list).", fixed = TRUE, class = "horizons_error_input")
+
+})
+
+test_that("add_response() leaves a list column beside the variable unjoined", {
+
+  hd  <- make_test_hd()
+  lab <- tibble::tibble(sample_id = c("S001", "S002", "S003"), SOC = c(1.2, 3.4, 5.6))
+  lab$replicates <- list(1:2, 3:4, 5:6)
+
+  result <- add_response(hd, lab, variable = "SOC", verbose = FALSE)
+
+  expect_identical(result$data$analysis$SOC, c(1.2, 3.4, 5.6))
+  expect_identical(setdiff(names(result$data$analysis), names(hd$data$analysis)), "SOC")
+
+})
+
+test_that("add_response() refuses a list key, naming both keys' types", {
+
+  hd  <- make_test_hd()
+  lab <- tibble::tibble(SOC = c(1.2, 3.4, 5.6))
+  lab$sample_id <- list("S001", "S002", "S003")
+
+  err <- expect_error(add_response(hd, lab, variable = "SOC", verbose = FALSE),
+                      "The join keys hold different types, so no key can match exactly.",
+                      fixed = TRUE, class = "horizons_error_input")
+  expect_match(gsub("\\s+", " ", conditionMessage(err)),
+               "sample_id is a character vector in the horizons data and sample_id is a list in the source",
+               fixed = TRUE)
+
+})
+
 test_that("add_response() refuses a variable named .flag at its door, as spectra() refuses the column", {
 
   ## Arrange — .flag is the column horizons keeps for the rows its steps flag

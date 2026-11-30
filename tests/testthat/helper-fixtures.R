@@ -3,6 +3,46 @@
 
 
 ## ---------------------------------------------------------------------------
+## Simulated raw spectra on a whole axis
+## ---------------------------------------------------------------------------
+
+#' `n` simulated raw mid-infrared spectra on the axis `wn` (highest
+#' wavenumber first, the standard 2 cm-1 grid by default), for tests that run
+#' the verbs from spectra() on: a baseline sloping up toward low wavenumbers,
+#' two Gaussian peaks near 1600 and 1030 cm-1 whose heights vary by row, and
+#' white noise of sd `noise` on every band. The outcome follows the first
+#' peak's height, 5 + 25 * height plus normal noise of sd `outcome_sd`, so it
+#' lies near 7.5 to 20 and a model on any preprocessing finds it. Draws from
+#' the session's random stream, so the caller seeds it. Returns `spectra`, a
+#' tibble of `wn_<wavenumber>` columns and `sample_id` (`<prefix>001` on),
+#' `response`, a tibble of `sample_id` and `SOC`, and `heights`, the peaks'
+#' heights by row.
+make_peak_spectra <- function(n, wn = seq(4000, 600, by = -2), noise = 0.005,
+                              outcome_sd = 1, prefix = "S") {
+
+  heights  <- cbind(stats::runif(n, 0.1, 0.6), stats::runif(n, 0.1, 0.4))
+  baseline <- 0.2 + 0.0001 * (4000 - wn)
+  peak_1   <- exp(-(wn - 1600)^2 / (2 * 80^2))
+  peak_2   <- exp(-(wn - 1030)^2 / (2 * 60^2))
+
+  X <- outer(rep(1, n), baseline) + outer(heights[, 1], peak_1) +
+    outer(heights[, 2], peak_2) +
+    matrix(stats::rnorm(n * length(wn), sd = noise), nrow = n)
+  colnames(X) <- paste0("wn_", wn)
+
+  ids     <- sprintf("%s%03d", prefix, seq_len(n))
+  spectra <- tibble::as_tibble(X)
+  spectra$sample_id <- ids
+
+  list(spectra  = spectra,
+       response = tibble::tibble(sample_id = ids,
+                                 SOC = 5 + 25 * heights[, 1] + stats::rnorm(n, sd = outcome_sd)),
+       heights  = heights)
+
+}
+
+
+## ---------------------------------------------------------------------------
 ## Synthetic spectra with an outcome every preprocessing keeps
 ## ---------------------------------------------------------------------------
 
