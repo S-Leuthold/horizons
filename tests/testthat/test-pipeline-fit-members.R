@@ -861,10 +861,13 @@ describe("fit() - each member is one unit", {
       connected_daemons      = function() if (fallen) 1L else 2L
     )
 
+    ## At the full width, in rank order, so the first member to run is the
+    ## best ranked
     err <- expect_error(
       suppressWarnings(fit(obj, n_best = 2L,
                            compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-                           control = control_horizons(allow_par = TRUE, workers_per_config = 2L))),
+                           control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
+                                                      optimize_order = FALSE))),
       class = "horizons_error_systemic"
     )
 
