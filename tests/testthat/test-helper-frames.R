@@ -122,6 +122,40 @@ describe("walk_frames()", {
 
   })
 
+  it("counts a frame's data, not its functions' code: large closures alone are not reported, a large table beside them is", {
+
+    ## A closure whose code alone holds more than FRAME_MAX_BYTES, made in the
+    ## global environment
+    heavy <- eval(call("function", as.pairlist(alist(x = )),
+                       as.call(c(as.name("{"), rep(list(quote(x <- x + 1)), 1000)))), globalenv())
+    expect_gt(as.numeric(utils::object.size(heavy)), FRAME_MAX_BYTES)
+
+    ## As a metric set's frame holds its metrics: in a list it binds, and in
+    ## the attributes of the function it returns
+    frame <- new.env(parent = globalenv())
+    frame$fns <- list(a = heavy, b = heavy)
+    frame$set <- structure(function(x) x, metrics = frame$fns)
+    environment(frame$set) <- frame
+
+    expect_length(walk_frames(frame$set), 1)
+    expect_length(reported_frames(frame$set), 0)
+
+    ## A table of 99 rows beside the closures, in the function's attributes,
+    ## holds more than FRAME_MAX_BYTES: the frame is reported for its size,
+    ## and the closures' code is not counted with it
+    rows <- as.data.frame(matrix(0, nrow = 99, ncol = 700))
+    frame$set <- structure(function(x) x, metrics = list(a = heavy, b = heavy, rows = rows))
+    environment(frame$set) <- frame
+
+    found <- reported_frames(frame$set)
+
+    expect_length(found, 1)
+    expect_length(found[[1]]$tables, 0)
+    expect_gt(found[[1]]$bytes, FRAME_MAX_BYTES)
+    expect_lt(found[[1]]$bytes, as.numeric(utils::object.size(rows)) + 1e4)
+
+  })
+
   it("reports a closure held inside a call", {
 
     closure <- made_apart({

@@ -13,10 +13,11 @@
 ## class's methods, and each environment is visited once, by its address.
 ##
 ## A frame is reported when it holds an unforced promise (a named argument,
-## or one in `...`), holds more than FRAME_MAX_BYTES directly
-## (utils::object.size() of its bindings), or binds a data frame or matrix
-## of FRAME_MAX_ROWS rows or more. A walk that reaches `max_nodes` stops, and
-## the stop is itself reported, since what lies beyond it is unseen.
+## or one in `...`), holds more than FRAME_MAX_BYTES of data directly
+## (utils::object.size() of its bindings, less their functions' code:
+## data_bytes()), or binds a data frame or matrix of FRAME_MAX_ROWS rows or
+## more. A walk that reaches `max_nodes` stops, and the stop is itself
+## reported, since what lies beyond it is unseen.
 
 FRAME_MAX_BYTES <- 5e5
 FRAME_MAX_ROWS  <- 100
@@ -40,9 +41,34 @@ dots_hold_promise <- function(env) {
   any(vapply(dots, function(q) !identical(rlang::quo_get_env(q), emptyenv()), logical(1)))
 }
 
+## The bytes a value holds as data. A function's code (its formals and body,
+## with their byte code and source references) is shared, not captured, and
+## its size depends on how the package was installed (byte-compiled, source
+## kept), so a function, whether the value itself or one in a list or in
+## another function's attributes, counts only the attributes it carries but
+## its source reference; its environment is a frame the walk visits on its
+## own. A function held anywhere else (in a call, or in a non-function's
+## attribute) still counts in full, which can only report more.
+data_bytes <- function(v) as.numeric(utils::object.size(without_code(v)))
+
+without_code <- function(v) {
+  if (is.function(v)) {
+    carried <- attributes(v)
+    carried <- carried[setdiff(names(carried), "srcref")]
+    return(if (length(carried)) without_code(carried) else NULL)
+  }
+  if (!is.list(v)) return(v)
+  v <- unclass(v)
+  for (i in seq_along(v)) {
+    if (is.function(v[[i]]) || is.list(v[[i]])) v[i] <- list(without_code(v[[i]]))
+  }
+  v
+}
+
 ## Every frame `x` keeps alive, each with what it binds: its path from `x`,
-## its bindings, those that are unforced promises, the bytes its bindings
-## hold directly, and the tables of FRAME_MAX_ROWS rows or more it binds.
+## its bindings, those that are unforced promises, the bytes of data its
+## bindings hold directly, and the tables of FRAME_MAX_ROWS rows or more it
+## binds.
 ## A walk cut short at `max_nodes` ends with an entry marked `cut`. The
 ## attribute `nodes` counts what the walk visited.
 walk_frames <- function(x, max_nodes = 2e5) {
@@ -77,7 +103,7 @@ walk_frames <- function(x, max_nodes = 2e5) {
         path     = path,
         bindings = nms,
         lazy     = c(nms[lazy], if (any(dots) && dots_hold_promise(x)) "..."),
-        bytes    = sum(vapply(vals, function(v) as.numeric(utils::object.size(v)), numeric(1))),
+        bytes    = sum(vapply(vals, data_bytes, numeric(1))),
         tables   = rows[rows >= FRAME_MAX_ROWS]
       )
 
