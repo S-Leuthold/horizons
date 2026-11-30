@@ -2323,7 +2323,7 @@ test_that("validate_horizons_eval checks workers without layout (#129)", {
   ## count passed on an object without the axis.
   obj <- make_valid_eval()
   obj$evaluation$layout  <- NULL
-  obj$evaluation$workers          <- -2
+  obj$evaluation$workers <- -2
 
   expect_error(suppressMessages(validate_horizons_eval(obj)),
                "workers",
