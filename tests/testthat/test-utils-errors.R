@@ -347,9 +347,9 @@ describe("check_wn_range()", {
 })
 
 
-## =========================================================================
+## ---------------------------------------------------------------------------
 ## Each message written at one site
-## =========================================================================
+## ---------------------------------------------------------------------------
 ## A message names where it was raised: a user searching the code, or a
 ## test matching a finding's text, finds one place. The walk reads the body
 ## of every function in the namespace for calls to the condition helpers
@@ -358,11 +358,19 @@ describe("check_wn_range()", {
 ## walk already reads, so it is left out.
 
 ## The argument each condition helper takes its message in, by position
-## among the unnamed arguments and by name
+## among the unnamed arguments and by name (base R's take theirs in `...`,
+## so by position only)
 MESSAGE_ARGS <- list(
   abort_horizons          = list(1L, "message"),
   cli_abort               = list(1L, "message"),
+  cli_warn                = list(1L, "message"),
+  cli_inform              = list(1L, "message"),
   abort                   = list(1L, "message"),
+  warn                    = list(1L, "message"),
+  inform                  = list(1L, "message"),
+  stop                    = list(1L, NA_character_),
+  warning                 = list(1L, NA_character_),
+  message                 = list(1L, NA_character_),
   log_warning             = list(3L, "message"),
   log_note                = list(2L, "message"),
   warn_in_unit            = list(2L, "message"),
