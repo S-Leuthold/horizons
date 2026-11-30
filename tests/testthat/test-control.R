@@ -36,7 +36,8 @@ describe("control_horizons()", {
 
     bad <- list(
       allow_par            = "yes",
-      parallelize_over     = "folds",
+      workers_per_config   = 0,
+      optimize_order       = "yes",
       verbose              = NA,
       output_dir           = "",
       debug                = 1,
@@ -47,7 +48,6 @@ describe("control_horizons()", {
       min_ad_rows          = "10",
       min_degradation_rows = -5,
       isolate              = "no",
-      inner_daemons        = 2,
       threads              = 0,
       no_improve           = 0,
       min_resemblance_rows = NA_real_
@@ -126,12 +126,47 @@ describe("control_horizons()", {
 
   })
 
-  it("refuses parallelize_over = 'both', naming the two axes, and anything but one axis", {
+  it("takes workers_per_config as a whole number of at least 1 and optimize_order as TRUE or FALSE, for evaluate() and fit(), defaulting to 1 and TRUE", {
 
-    expect_error(control_horizons(parallelize_over = "both"), "Use \"configs\" or \"resamples\".",
-                 fixed = TRUE, class = "horizons_error_input")
-    expect_error(control_horizons(parallelize_over = c("configs", "resamples")), "parallelize_over",
-                 class = "horizons_error_input")
+    expect_identical(control_horizons(workers_per_config = 5L)$workers_per_config, 5L)
+    expect_false(control_horizons(optimize_order = FALSE)$optimize_order)
+
+    ## Each refusal is an input error naming the field and what it got
+    for (bad in list(0, -1, 2.5, NA, NA_integer_, "2", TRUE, c(2, 4))) {
+      err <- expect_error(control_horizons(workers_per_config = bad), class = "horizons_error_input",
+                          label = deparse1(bad))
+      expect_match(conditionMessage(err), "`workers_per_config` must be a whole number", fixed = TRUE,
+                   label = deparse1(bad))
+    }
+
+    for (bad in list(NA, 1, "TRUE", c(TRUE, FALSE))) {
+      expect_error(control_horizons(optimize_order = bad), "`optimize_order` must be", fixed = TRUE,
+                   class = "horizons_error_input", label = deparse1(bad))
+    }
+
+    for (field in c("workers_per_config", "optimize_order")) {
+      expect_identical(CONTROL_FIELDS[[field]]$verbs, c("evaluate", "fit"), label = field)
+    }
+
+    expect_identical(resolve_control(NULL, "evaluate")$workers_per_config, 1L)
+    expect_identical(resolve_control(NULL, "fit")$workers_per_config, 1L)
+    expect_true(resolve_control(NULL, "evaluate")$optimize_order)
+    expect_true(resolve_control(NULL, "fit")$optimize_order)
+
+    expect_error(resolve_control(control_horizons(workers_per_config = 2L), "ensemble"),
+                 "workers_per_config: evaluate(), fit()", fixed = TRUE, class = "horizons_error_input")
+    expect_error(resolve_control(control_horizons(optimize_order = FALSE), "select_training"),
+                 "optimize_order: evaluate(), fit()", fixed = TRUE, class = "horizons_error_input")
+
+  })
+
+  it("refuses parallelize_over and inner_daemons, which workers_per_config and optimize_order replace, as fields it does not have", {
+
+    for (field in c("parallelize_over", "inner_daemons")) {
+      err <- expect_error(do.call(control_horizons, stats::setNames(list("configs"), field)),
+                          class = "horizons_error_input", label = field)
+      expect_match(conditionMessage(err), paste0("It has no field ", field, "."), fixed = TRUE, label = field)
+    }
 
   })
 
@@ -167,7 +202,7 @@ describe("control_horizons()", {
 
     expect_snapshot(control_horizons(min_calib_rows = 8L), error = TRUE)
     expect_snapshot(control_horizons(TRUE, alow_par = TRUE), error = TRUE)
-    expect_snapshot(control_horizons(parallelize_over = "both"), error = TRUE)
+    expect_snapshot(control_horizons(workers_per_config = 2.5), error = TRUE)
     expect_snapshot(evaluate(make_eval_object(), control = control_horizons(chunk_size = 10L)),
                     error = TRUE)
     expect_snapshot(evaluate(make_eval_object(), control = list(allow_par = TRUE)), error = TRUE)
@@ -182,7 +217,7 @@ describe("control_horizons()", {
 
     expect_output(print(control_horizons()), "every field at its default")
     expect_output(print(control_horizons(allow_par = TRUE)), "allow_par: TRUE")
-    expect_snapshot(print(control_horizons(allow_par = TRUE, parallelize_over = "resamples", chunk_size = 10L)))
+    expect_snapshot(print(control_horizons(allow_par = TRUE, workers_per_config = 4L, chunk_size = 10L)))
 
     ctrl <- control_horizons(allow_par = TRUE)
     expect_invisible(out <- withr::with_output_sink(nullfile(), print(ctrl)))
@@ -292,33 +327,10 @@ describe("resolve_control()", {
 
   })
 
-  it("reads inner_daemons from horizons.inner_daemons when it is not set, for evaluate() and fit()", {
+  it("gives fit() the width, as evaluate() has it, with no output_dir (#60)", {
 
-    withr::local_options(horizons.inner_daemons = NULL)
-    expect_true(resolve_control(NULL, "evaluate")$inner_daemons)
-    expect_true(resolve_control(NULL, "fit")$inner_daemons)
+    expect_identical(resolve_control(control_horizons(workers_per_config = 3L), "fit")$workers_per_config, 3L)
 
-    withr::local_options(horizons.inner_daemons = FALSE)
-    expect_false(resolve_control(NULL, "evaluate")$inner_daemons)
-    expect_false(resolve_control(NULL, "fit")$inner_daemons)
-    expect_true(resolve_control(control_horizons(inner_daemons = TRUE), "fit")$inner_daemons)
-
-    for (verb in c("ensemble", "select_training")) {
-      expect_null(resolve_control(NULL, verb)$inner_daemons, label = verb)
-    }
-    expect_error(resolve_control(control_horizons(inner_daemons = FALSE), "ensemble"),
-                 "inner_daemons: evaluate(), fit()", fixed = TRUE, class = "horizons_error_input")
-
-  })
-
-  it("gives fit() the parallel axis, as evaluate() has it, with no output_dir (#60)", {
-
-    expect_identical(resolve_control(NULL, "fit")$parallelize_over, "auto")
-    expect_identical(resolve_control(control_horizons(parallelize_over = "configs"), "fit")$parallelize_over,
-                     "configs")
-
-    expect_error(resolve_control(control_horizons(parallelize_over = "configs"), "ensemble"),
-                 "parallelize_over: evaluate(), fit()", fixed = TRUE, class = "horizons_error_input")
     expect_error(resolve_control(control_horizons(output_dir = "out"), "fit"),
                  "output_dir: evaluate()", fixed = TRUE, class = "horizons_error_input")
 

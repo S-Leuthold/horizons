@@ -226,10 +226,10 @@ frame_walk_child <- function(helpers) {
                         feature_selection = c("none", "correlation"), cv_folds = 3L, grid_size = 3L,
                         bayesian_iter = if (axis == "resamples") 1L else 0L)
       evaluated <- evaluate(grid, seed = 307L,
-                            control = control_horizons(allow_par = TRUE, parallelize_over = axis,
+                            control = control_horizons(allow_par = TRUE, workers_per_config = if (axis == "configs") 1L else 2L,
                                                        output_dir = file.path(tempdir(), paste0("walk-", axis))))
       fitted    <- fit(evaluated, n_best = 2L, compute_uq = TRUE,
-                       control = control_horizons(allow_par = TRUE, parallelize_over = axis))
+                       control = control_horizons(allow_par = TRUE, workers_per_config = if (axis == "configs") 1L else 2L))
       ensemble(fitted, control = control_horizons(allow_par = TRUE))
     }
   })

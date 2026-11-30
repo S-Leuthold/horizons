@@ -415,7 +415,7 @@ describe("the parallel backend", {
     skip_if_dev_package()
 
     for_each_setting("configs", function(dir) control_horizons(
-      verbose = FALSE, allow_par = TRUE, parallelize_over = "configs", output_dir = dir
+      verbose = FALSE, allow_par = TRUE, output_dir = dir
     ))
 
   })
@@ -427,7 +427,7 @@ describe("the parallel backend", {
     skip_if_dev_package()
 
     for_each_setting("resamples", function(dir) control_horizons(
-      verbose = FALSE, allow_par = TRUE, parallelize_over = "resamples"
+      verbose = FALSE, allow_par = TRUE, workers_per_config = 3L
     ))
 
   })

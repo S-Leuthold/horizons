@@ -2,46 +2,41 @@
 % Please edit documentation in R/utils-parallel.R
 \name{resolve_parallel_axis}
 \alias{resolve_parallel_axis}
-\title{Resolve the parallel axis for a run}
+\title{Resolve how a run is laid out across the daemons}
 \usage{
-resolve_parallel_axis(parallelize_over, allow_par, n_configs, cv_folds)
+resolve_parallel_axis(workers_per_config, allow_par, n_daemons)
 }
 \arguments{
-\item{parallelize_over}{One of \code{"auto"}, \code{"configs"}, \code{"resamples"}, as
+\item{workers_per_config}{A whole number of at least 1, as
 \code{control_horizons()} checked it.}
 
 \item{allow_par}{Logical. \code{FALSE} short-circuits to sequential.}
 
-\item{n_configs}{Integer. Number of configs to evaluate, or members to
-fit.}
-
-\item{cv_folds}{Integer. CV folds per config.}
+\item{n_daemons}{Integer. The daemons connected when the run starts, at
+least 2 when \code{allow_par} is \code{TRUE} (\code{\link[=check_parallel_backend]{check_parallel_backend()}}).}
 }
 \value{
 A list: \code{axis} (\code{"sequential"}, \code{"configs"} or \code{"resamples"}),
 \code{dispatch_configs} (logical; dispatch the configurations to the
-daemons), \code{tune_allow_par}
-(logical; what the single-config functions pass to tune's control), and
-\code{tune_parallel_over} (\code{"resamples"} or \code{NULL}; the value \emph{requested} of
-tune, which may rewrite it, see the note on \code{tune:::.update_parallel_over}
-in the spec).
+daemons), \code{tune_allow_par} (logical; what the single-config functions
+pass to tune's control), \code{tune_parallel_over} (\code{"resamples"} or \code{NULL};
+the value \emph{requested} of tune, which may rewrite it, see the note on
+\code{tune:::.update_parallel_over} in the spec) and \code{width} (the workers
+each configuration's folds run on, \code{NULL} when sequential).
 }
 \description{
-Pure function from the caller's request and the object's shape to the
+Pure function from the width asked for and the daemons connected to the
 concrete dispatch decision. It never reads the daemons, so it is
 unit-testable with no backend and no installed build.
 
-\code{"auto"} picks by the measured cost model (2026-09-15): one config run
-sequentially costs about T; on the configs axis wall time is roughly
-ceiling(n_configs / workers) * T, on the resamples axis roughly
-n_configs * T / k with k the effective inner speedup, which is capped at
-\code{cv_folds}. Configs wins whenever \code{n_configs >= k}, and always once
-\code{n_configs} exceeds the worker count, so the worker count cancels and the
-rule is \code{n_configs >= cv_folds}. It is the rule for \code{evaluate()}'s
-configurations and for \code{fit()}'s members alike.
-
-On the configs axis the worker runs tune sequentially, unless the run's
-plan gives its configuration inner daemons (\code{split_plan()}), which it
-starts on its own daemon. \code{control_horizons()} refuses \code{"both"}.
+The width is \code{workers_per_config} clamped to the daemons, \code{n}. Below \code{n}
+each configuration (or \code{fit()} member) is one task on a daemon, the
+configs axis, and its folds run on that many workers: tune runs them in
+the task when the width is 1, and on that many inner daemons its task
+starts on its own daemon otherwise (\code{\link[=run_on_inner_daemons]{run_on_inner_daemons()}}). At \code{n}
+configurations run one at a time in the session, the resamples axis, and
+tune sends each one's folds to the daemons directly, so no extra process
+starts and nothing is packed onto one machine. The internal names
+\code{"configs"} and \code{"resamples"} are the two code paths'.
 }
 \keyword{internal}

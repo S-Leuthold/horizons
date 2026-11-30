@@ -497,7 +497,8 @@ describe("evaluate() - its control", {
     expect_s3_class(ctrl, "horizons_control")
     expect_identical(names(ctrl), names(resolve_control(NULL, "evaluate")))
     expect_false(ctrl$allow_par)
-    expect_identical(ctrl$parallelize_over, "auto")
+    expect_identical(ctrl$workers_per_config, 1L)
+    expect_true(ctrl$optimize_order)
     expect_identical(ctrl$breaker, BREAKER_FAILURES)
 
   })
@@ -4301,7 +4302,7 @@ describe("evaluate() - an isolated fit's process that dies", {
     obj$config$tuning$bayesian_iter <- 2L
 
     res <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, prune = FALSE,
-      control = control_horizons(allow_par = TRUE, parallelize_over = "resamples")
+      control = control_horizons(allow_par = TRUE, workers_per_config = 2L)
     )), 600)$evaluation$results
 
     expect_identical(res$status, c("success", "failed"))
@@ -4329,11 +4330,12 @@ describe("evaluate() - a worker's death", {
       }
     )
 
+    ## In grid order, so the second configuration is the one the fall spoils
     run <- function(output_dir = NULL) {
       fallen <<- FALSE
       suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 3), seed = 42L,
-                                control = control_horizons(allow_par = TRUE, parallelize_over = "resamples",
-                                                           output_dir = output_dir)))
+                                control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
+                                                           optimize_order = FALSE, output_dir = output_dir)))
     }
 
     err <- expect_error(run(), class = "horizons_error_systemic")
@@ -4375,7 +4377,7 @@ describe("evaluate() - a worker's death", {
 
     err <- expect_error(
       suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 3), seed = 42L,
-                                control = control_horizons(allow_par = TRUE, parallelize_over = "resamples"))),
+                                control = control_horizons(allow_par = TRUE, workers_per_config = 2L))),
       class = "horizons_error_systemic"
     )
 
@@ -4402,7 +4404,7 @@ describe("evaluate() - a worker's death", {
 
       testthat::with_mocked_bindings(
         suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 3), seed = 42L,
-                                  control = control_horizons(allow_par = TRUE, parallelize_over = "resamples"))),
+                                  control = control_horizons(allow_par = TRUE, workers_per_config = 2L))),
         check_parallel_backend = function(...) TRUE,
         check_parallel_workers = function(...) invisible(NULL),
         connected_daemons      = function() if (emptied) left else 2L,
@@ -4468,7 +4470,7 @@ describe("evaluate() - a worker's death", {
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 1), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "resamples"))), 120),
+                                              control = control_horizons(allow_par = TRUE, workers_per_config = 2L))), 120),
       class = "horizons_error_systemic"
     )
 
@@ -4522,7 +4524,7 @@ describe("evaluate() - a worker's death", {
     dir <- withr::local_tempdir()
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(obj, seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "resamples",
+                                              control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
                                                                          output_dir = dir))), 120),
       class = "horizons_error_systemic"
     )
@@ -4562,7 +4564,7 @@ describe("evaluate() - a worker's death", {
                  fixed = TRUE)
     expect_match(rose, "Fewer daemons need less memory", fixed = TRUE)
     ## No inner daemons run under tune, so turning them off is no remedy
-    expect_no_match(rose, "inner_daemons", fixed = TRUE)
+    expect_no_match(rose, "workers_per_config", fixed = TRUE)
 
     ## A daemon that exits under its own limit is not a death, so with no
     ## rise nothing is said of a cause

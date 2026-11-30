@@ -547,11 +547,10 @@ evaluate <- function(x,
 
   ## How the run goes: the fields evaluate() reads, defaults filled in, and
   ## the record of it on the evaluation
-  control          <- resolve_control(control, "evaluate")
-  allow_par        <- control$allow_par
-  parallelize_over <- control$parallelize_over
-  output_dir       <- control$output_dir
-  verbose          <- control$verbose
+  control    <- resolve_control(control, "evaluate")
+  allow_par  <- control$allow_par
+  output_dir <- control$output_dir
+  verbose    <- control$verbose
 
   ## threads is for a run in this session (#114)
   check_threads_sequential(control)
@@ -682,11 +681,12 @@ evaluate <- function(x,
   recipe_cfg <- evaluation_recipe(x)
 
   ## -----------------------------------------------------------------------
-  ## Step 3b: Resolve the parallel axis against the user's daemons
+  ## Step 3b: Lay the run out across the user's daemons
   ## -----------------------------------------------------------------------
-  ## The user owns the daemons; evaluate() only chooses the axis. The
-  ## resolver is pure; the backend check reads the daemons and downgrades to
-  ## sequential, with a warning, when there is nothing to run on.
+  ## The user owns the daemons and sets the width each configuration's folds
+  ## run on (control_horizons(workers_per_config = )). The backend check
+  ## reads the daemons and downgrades to sequential, with a warning, when
+  ## there are fewer than two to run on; the resolver is pure.
 
   ## Debug runs in this session: a backtrace from a worker shows the
   ## worker's plumbing, and no debugger attaches there. The user asked for
@@ -694,22 +694,15 @@ evaluate <- function(x,
   debug    <- control$debug
   dispatch <- allow_par && !debug
 
-  axis <- resolve_parallel_axis(parallelize_over, dispatch,
-                                n_configs = nrow(configs),
-                                cv_folds  = cv_folds)
+  if (dispatch) dispatch <- check_parallel_backend("evaluate", collector)
 
-  if (dispatch && !check_parallel_backend("evaluate", collector)) {
+  ## The daemons the run began with, read once, before the check below,
+  ## which spends a task on each and so can end a pool set with `maxtasks`
+  n_daemons <- if (dispatch) connected_daemons() else 0L
+  axis      <- resolve_parallel_axis(control$workers_per_config, dispatch, n_daemons)
 
-    axis <- resolve_parallel_axis(parallelize_over, allow_par = FALSE,
-                                  n_configs = nrow(configs),
-                                  cv_folds  = cv_folds)
-
-  }
-
-  ## The daemons the run began with, read before the check below, which
-  ## spends a task on each and so can end a pool set with `maxtasks`
-  plan_label    <- if (axis$axis == "sequential") "sequential" else "mirai"
-  plan_workers  <- if (axis$axis == "sequential") 1L else connected_daemons()
+  plan_label   <- if (axis$axis == "sequential") "sequential" else "mirai"
+  plan_workers <- if (axis$axis == "sequential") 1L else n_daemons
 
   ## On either axis the daemons run horizons code (the fold preparations'
   ## selection steps, and on the resamples axis tune's tasks fit the models'
@@ -1082,7 +1075,6 @@ evaluate <- function(x,
       metric                       = metric,
       cv_folds                     = cv_folds,
       allow_par                    = allow_par,
-      parallelize_over_requested   = parallelize_over,
       axis                         = axis$axis,
       tune_parallel_over_requested = axis$tune_parallel_over,
       plan                         = plan_label,
@@ -1299,15 +1291,27 @@ evaluate <- function(x,
     ## (control_horizons(breaker = ))
     breaker <- new_breaker(control$breaker, pending_configs)
 
-    for (i in seq_len(nrow(configs))) {
+    ## When tune runs the folds on the daemons, the configurations run in
+    ## the order every width starts them in (dispatch_order(),
+    ## control_horizons(optimize_order = )); in this session alone, in grid
+    ## order. Each keeps its place in the grid in the tree, and the rows go
+    ## back in configuration order below.
+    loop_order <- if (axis$axis == "resamples") {
+      dispatch_order(config_costs(configs, n_train), control$optimize_order)
+    } else {
+      seq_len(nrow(configs))
+    }
 
+    for (step in seq_along(loop_order)) {
+
+      i   <- loop_order[[step]]
       cfg <- configs[i, ]
 
       ## Pretty config description — always show full pipeline
       model_name  <- model_label(cfg$model)
       config_desc <- paste(model_name, cfg$transformation, cfg$preprocessing,
                            cfg$feature_selection, sep = " + ")
-      is_last     <- i == nrow(configs)
+      is_last     <- step == nrow(configs)
       branch      <- if (is_last) "\u2514\u2500" else "\u251C\u2500"
       cont        <- if (is_last) "   " else "\u2502  "
 
@@ -1325,7 +1329,7 @@ evaluate <- function(x,
 
         }
 
-        results_list[[i]] <- checkpoint_results[[ cfg$config_id ]]
+        results_list[[step]] <- checkpoint_results[[ cfg$config_id ]]
         next
 
       }
@@ -1379,8 +1383,8 @@ evaluate <- function(x,
       ## Stamp before anything else sees the row, so the in-memory results and
       ## the checkpointed copy carry the same provenance.
       result_row        <- stamp_data_fingerprint(result_row, data_fp)
-      result_row        <- stamp_eval_settings(result_row, settings)
-      results_list[[i]] <- result_row
+      result_row           <- stamp_eval_settings(result_row, settings)
+      results_list[[step]] <- result_row
 
       ## Render result
       if (verbose) {
@@ -1443,7 +1447,7 @@ evaluate <- function(x,
 
       ## The breaker, then the checkpoint (#42: the per-config file is the
       ## only store), as the configs axis finishes each row
-      not_run <- setdiff(configs$config_id[-seq_len(i)], completed_ids)
+      not_run <- setdiff(configs$config_id[loop_order[-seq_len(step)]], completed_ids)
 
       finish_row(result_row, cfg, breaker, length(not_run), checkpoint_dir, results_list)
 
@@ -1451,6 +1455,8 @@ evaluate <- function(x,
       gc(verbose = FALSE)
 
     }
+
+    results_list <- in_config_order(results_list, configs$config_id)
 
   } else {
 
@@ -1463,24 +1469,19 @@ evaluate <- function(x,
     ## tests of what a task carries in test-evaluate-parallel.R guard both.
 
     ## The pending configurations' costs, which the window starts them
-    ## longest first by, and the daemons each one's folds run on, from the
-    ## daemons connected now (inner_daemon_plan())
+    ## longest first by when asked, and the daemons each one's folds run on:
+    ## the run's width, every configuration alike
     pending_costs <- config_costs(pending_configs, n_train)
-    plan          <- inner_daemon_plan(pending_costs, cv_folds, control)
-    planned       <- plan$planned
-    inner_plan    <- plan$inner
-    blas_pinned   <- plan$pinned
+    inner_plan    <- rep(axis$width, n_pending)
+    blas_pinned   <- blas_pinnable()
 
-    ## Which configurations run their folds on inner daemons, said in the
-    ## tree from the plan, or that the setting kept them whole; and whether
-    ## BLAS can be pinned on the daemons, without which a split can differ
-    ## from the unsplit run in rounding. The log says it once the window has
-    ## run, from what started.
+    ## Whether BLAS can be pinned on the daemons, without which a
+    ## configuration on inner daemons can differ from the same run without
+    ## them in rounding. The log says it once the window has run, from what
+    ## started.
     if (verbose) {
 
-      inner_lines <- inner_daemons_tree_line(planned, inner_plan, control$inner_daemons, blas_pinned)
-
-      for (line in inner_lines) cat(paste0("\u2502  ", line, "\n"))
+      for (line in inner_daemons_tree_line(inner_plan, blas_pinned)) cat(paste0("\u2502  ", line, "\n"))
 
       cat(paste0(
         "\u2502  Processing ", n_pending, " pending configs...\n"
@@ -1526,17 +1527,17 @@ evaluate <- function(x,
     stop_on_worker_death(
       dispatch_configs(configs = pending_configs, costs = pending_costs, payload_path = payload_path,
                        finished = finished, rows_so_far = rows_so_far, finish = finish,
-                       output_dir = output_dir, inner = inner_plan, call = eval_env),
+                       output_dir = output_dir, inner = inner_plan,
+                       longest_first = control$optimize_order, call = eval_env),
       rows_so_far(), output_dir
     )
 
     results_list <- in_config_order(finished$rows, configs$config_id)
 
-    ## Which configurations ran their folds on inner daemons, from what each
-    ## task says; one whose inner daemons did not connect ran its folds on
-    ## its own daemon, which costs time only
-    log_inner_daemons(collector, pending_configs$config_id, planned, inner_plan, control$inner_daemons,
-                      blas_pinned, finished$inner)
+    ## What the inner daemons did, from what each task says; one whose
+    ## inner daemons did not connect ran its folds on its own daemon, which
+    ## costs time only
+    log_inner_daemons(collector, pending_configs$config_id, inner_plan, blas_pinned, finished$inner)
 
     ## The configurations that ran again without their inner daemons, a line
     ## in the summary
@@ -4424,7 +4425,7 @@ prepare_worker <- function(models, selections) {
 #'   checkpoint directory, since the session writes each row's checkpoint as
 #'   it collects the row ([finish_row()]).
 #' @param inner Integer(1). The daemons the configuration's folds run on
-#'   ([split_plan()]). With 1, tune runs them sequentially in this task.
+#'   (the run's width). With 1, tune runs them sequentially in this task.
 #'   With more, the task starts that many inner daemons on its own daemon
 #'   once its folds are rebuilt, tune runs the folds on them, and they are
 #'   reset as the configuration returns, however it ends

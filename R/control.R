@@ -37,30 +37,6 @@ control_check_rows <- function(floor) {
 
 }
 
-control_check_parallelize_over <- function(x, arg, call) {
-
-  if (identical(x, "both")) {
-
-    abort_horizons(c(
-      "{.arg {arg}} = {.val both} is not supported.",
-      "i" = "Use {.val configs} or {.val resamples}."
-    ), kind = "input", call = call)
-
-  }
-
-  check_arg(rlang::check_string, x, arg = arg, call = call)
-
-  if (!x %in% PARALLELIZE_OVER_VALUES) {
-
-    abort_horizons(
-      "{.arg {arg}} must be one of {.val {PARALLELIZE_OVER_VALUES}}, not {.val {x}}.",
-      kind = "input", call = call
-    )
-
-  }
-
-}
-
 control_check_output_dir <- function(x, arg, call) {
 
   check_arg(rlang::check_string, x, allow_empty = FALSE, arg = arg, call = call)
@@ -115,9 +91,19 @@ CONTROL_FIELDS <- list(
     verbs   = c("evaluate", "fit", "ensemble")
   ),
 
-  parallelize_over = list(
-    default = function() "auto",
-    check   = control_check_parallelize_over,
+  ### How a parallel run is laid out across the daemons set: the workers
+  ### each configuration's folds run on, and the order configurations start
+  ### in. The results do not depend on either, so evaluate() does not record
+  ### them with a checkpoint's settings
+  workers_per_config = list(
+    default = function() 1L,
+    check   = control_check_count,
+    verbs   = c("evaluate", "fit")
+  ),
+
+  optimize_order = list(
+    default = function() TRUE,
+    check   = control_check_bool,
     verbs   = c("evaluate", "fit")
   ),
 
@@ -193,17 +179,6 @@ CONTROL_FIELDS <- list(
     verbs   = c("evaluate", "fit", "select_training")
   ),
 
-  ### How the configs axis arranges its work within the daemons set, and
-  ### fit()'s members axis its members'; the results do not depend on it, so
-  ### evaluate() does not record it with a checkpoint's settings. Read from
-  ### an option, as isolate is
-  inner_daemons = list(
-    default = function() getOption("horizons.inner_daemons", TRUE),
-    option  = "horizons.inner_daemons",
-    check   = control_check_bool,
-    verbs   = c("evaluate", "fit")
-  ),
-
   ### The threads the engines with a thread argument fit on when the run is
   ### sequential; on the daemons each fits on one, since the daemons set are
   ### the cores the run is given. The results do not depend on it, so
@@ -259,15 +234,23 @@ CONTROL_FIELDS <- list(
 #'   with `mirai::daemons(4)` before the call; the verb never sets, resizes or
 #'   resets them, and a `future::plan()` is not used. Default `FALSE`.
 #'   [evaluate()], [fit()], [ensemble()].
-#' @param parallelize_over `character(1)`. The axis of the work the daemons
-#'   are applied to: `"auto"` (the default), `"configs"` or `"resamples"`.
-#'   [evaluate()]: its configurations, one task each, or tune's folds inside
-#'   each; `"auto"` takes `"configs"` when there are at least as many
-#'   configurations as folds and an `output_dir` to checkpoint them into,
-#'   and `"configs"` asked for explicitly needs one. [fit()]: its members,
-#'   one task each, or tune's folds inside each, by the same rule with the
-#'   members in place of the configurations; `fit()` checkpoints nothing, so
-#'   it needs no `output_dir`.
+#' @param workers_per_config A whole number of at least 1. The daemons each
+#'   configuration's cross-validation folds run on, in [evaluate()], and each
+#'   member's in [fit()]: each runs its folds on a group of that many, and as
+#'   many groups as fit in the daemons connected run at once. Default 1, one
+#'   configuration a daemon. A width above the daemons connected is clamped
+#'   to them, and the run says so. At the full width configurations run one
+#'   at a time and tune sends each one's folds to the daemons; between 1 and
+#'   the daemons, each configuration's task starts that many daemons of its
+#'   own on its daemon's machine for its folds (see [evaluate()]'s
+#'   "Parallelism"). The results are the same at any width. [evaluate()],
+#'   [fit()].
+#' @param optimize_order `logical(1)`. Start the configurations, or
+#'   [fit()]'s members, longest first, by an estimate of each one's time from
+#'   its model and feature selection, so the short ones fill the daemons at
+#'   the end; `FALSE` starts them in the grid's order (the members in rank
+#'   order). The results are the same either way. Default `TRUE`.
+#'   [evaluate()], [fit()].
 #' @param verbose `logical(1)`. Print the verb's progress tree. Default
 #'   `getOption("horizons.verbose", TRUE)`, which is also the default of
 #'   every other verb's `verbose`, so a script can quiet every verb at once.
@@ -316,23 +299,6 @@ CONTROL_FIELDS <- list(
 #'   never holds the library. `FALSE` runs both in the process that calls
 #'   them, and the run says so. Default `getOption("horizons.isolate", TRUE)`.
 #'   [evaluate()], [fit()], [select_training()].
-#' @param inner_daemons `logical(1)`. On [evaluate()]'s configs axis, let a
-#'   configuration whose share of the run's work is large run its folds on
-#'   inner daemons that `evaluate()` starts on that configuration's daemon,
-#'   taking as many of the daemons set, so the run does not wait on its
-#'   longest configurations; on [fit()]'s members axis, a member the same
-#'   way. The results are the same either way where
-#'   BLAS runs on one thread, which the verb sets on its daemons through
-#'   `RhpcBLASctl` when it is installed; without it they can differ in
-#'   floating-point rounding, which the run says (see [evaluate()]'s
-#'   "Inner daemons"). A split never uses more cores than the daemons set,
-#'   but uses more memory: each inner daemon is a process holding about one
-#'   fold's data, and the configuration's daemon holds the folds' data while
-#'   they run. An inner daemon that stops (killed for memory, say) does not
-#'   stop the run: its configuration or member runs again on its own daemon
-#'   without them, once, and the log notes it. `FALSE` runs every
-#'   configuration or member on one daemon. Default
-#'   `getOption("horizons.inner_daemons", TRUE)`. [evaluate()], [fit()].
 #' @param threads A whole number. The threads `rf`, `xgboost` and `lightgbm`
 #'   fit and predict on when the verb runs in this session; the results are
 #'   the same on any number. A run with `allow_par = TRUE` fits each on one
@@ -364,7 +330,8 @@ CONTROL_FIELDS <- list(
 #' @export
 control_horizons <- function(...,
                              allow_par            = NULL,
-                             parallelize_over     = NULL,
+                             workers_per_config   = NULL,
+                             optimize_order       = NULL,
                              verbose              = NULL,
                              output_dir           = NULL,
                              debug                = NULL,
@@ -375,7 +342,6 @@ control_horizons <- function(...,
                              min_ad_rows          = NULL,
                              min_degradation_rows = NULL,
                              isolate              = NULL,
-                             inner_daemons        = NULL,
                              threads              = NULL,
                              no_improve           = NULL,
                              min_resemblance_rows = NULL) {

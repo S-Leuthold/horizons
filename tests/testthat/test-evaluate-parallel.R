@@ -306,13 +306,14 @@ describe("evaluate() parallel worker footprint", {
       evaluate_single_config = function(...) stop("a configuration ran")
     )
 
-    for (over in c("configs", "resamples")) {
+    ## One configuration a daemon, and tune's folds on the two daemons
+    for (w in c(1L, 2L)) {
 
       tmpdir <- withr::local_tempdir()
 
       out <- utils::capture.output(err <- expect_error(
         evaluate(make_eval_object(n_configs = 4),
-                 control = control_horizons(allow_par = TRUE, parallelize_over = over,
+                 control = control_horizons(allow_par = TRUE, workers_per_config = w,
                                             output_dir = tmpdir, verbose = TRUE)),
         "cannot run under `devtools::load_all()`", fixed = TRUE,
         class = "horizons_error_dependency"
@@ -340,7 +341,7 @@ describe("evaluate() parallel worker footprint", {
 
     expect_error(
       evaluate(make_eval_object(n_configs = 1),
-               control = control_horizons(allow_par = TRUE, parallelize_over = "resamples")),
+               control = control_horizons(allow_par = TRUE, workers_per_config = 2L)),
       paste0("A mirai daemon loads horizons 0.0.1, but this session runs ",
              utils::packageVersion("horizons"), "."),
       fixed = TRUE, class = "horizons_error_dependency"
@@ -365,7 +366,7 @@ describe("evaluate() parallel worker footprint", {
       dir <- withr::local_tempdir(.local_envir = parent.frame())
       utils::capture.output(tryCatch(
         suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
-                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                  control = control_horizons(allow_par = TRUE,
                                                              output_dir = dir, verbose = verbose))),
         dispatched = function(e) NULL
       ))
@@ -452,7 +453,7 @@ describe("evaluate() parallel worker footprint", {
 
     err <- expect_error(
       with_deadline(evaluate(make_eval_object(n_configs = 1), seed = 42L,
-                             control = control_horizons(allow_par = TRUE, parallelize_over = "resamples")), 30),
+                             control = control_horizons(allow_par = TRUE, workers_per_config = 2L)), 30),
       class = "horizons_error_no_daemons"
     )
 
@@ -578,7 +579,7 @@ describe("evaluate() - the parallel axis's setup", {
       out <- utils::capture.output(testthat::with_mocked_bindings(
         tryCatch(
           suppressWarnings(suppressMessages(
-            evaluate(make_eval_object(n = 60, n_configs = 1), seed = 42L, control = control_horizons(allow_par = allow_par, parallelize_over = "resamples", output_dir = dir, verbose = TRUE))
+            evaluate(make_eval_object(n = 60, n_configs = 1), seed = 42L, control = control_horizons(allow_par = allow_par, workers_per_config = 2L, output_dir = dir, verbose = TRUE))
           )),
           header_rendered = function(e) NULL
         ),
@@ -640,7 +641,7 @@ describe("evaluate() - the parallel axis's setup", {
       dir <- withr::local_tempdir()
       out <- utils::capture.output(tryCatch(
         suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
-                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                  control = control_horizons(allow_par = TRUE,
                                                              output_dir = dir, verbose = TRUE))),
         dispatched = function(e) NULL
       ))
@@ -682,27 +683,26 @@ describe("evaluate() - the parallel axis's setup", {
 
 })
 
-## A configs-axis run whose plan splits its first configuration onto two of
-## its two daemons. Each task runs here as it is sent (mirai() mocked),
-## through the window and the worker, which keep the daemons each was sent
-## and what its row says of its inner daemons; the inner daemons are mocked
-## to connect or not (`connects`), and BLAS to be pinnable or not
-## (`pinned`), and one of them to stop while the split configuration runs
-## (`dies`), so its task runs it again without them. The configurations' own
-## work is a row of an earlier run.
-run_split <- function(inner_daemons = TRUE, connects = TRUE, pinned = TRUE, dies = FALSE, .env = parent.frame()) {
+## A configs-axis run of three configurations at a width of two on four
+## daemons, so each runs its folds on two inner daemons. Each task runs here
+## as it is sent (mirai() mocked), through the window and the worker, which
+## keep the daemons each was sent and what its row says of its inner
+## daemons; the inner daemons are mocked to connect or not (`connects`), and
+## BLAS to be pinnable or not (`pinned`), and one of them to stop while each
+## configuration runs (`dies`), so its task runs it again without them. The
+## configurations' own work is a row of an earlier run.
+run_split <- function(connects = TRUE, pinned = TRUE, dies = FALSE, .env = parent.frame()) {
 
   template <- allow_par_run()$result$evaluation$results[1, ]
   sent     <- integer(0)
 
   local_mocked_bindings(
     running_under_load_all  = function() FALSE,
-    daemon_reports          = matching_daemons,
+    daemon_reports          = function(...) daemons_on(pids = 1:4),
     check_parallel_backend  = function(...) TRUE,
-    connected_daemons       = function() 2L,
+    connected_daemons       = function() 4L,
     daemons_dispatch        = function() TRUE,
     blas_pinnable           = function() pinned,
-    split_plan              = function(costs, n, folds) c(2L, rep(1L, length(costs) - 1L)),
     start_inner_daemons     = function(...) connects,
     evaluate_single_config  = function(config_row, ...) {
       row <- template
@@ -726,75 +726,61 @@ run_split <- function(inner_daemons = TRUE, connects = TRUE, pinned = TRUE, dies
 
   out <- utils::capture.output(got <- collect_warnings(
     evaluate(make_eval_object(n = 60, n_configs = 3), seed = 42L,
-             control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                        output_dir = withr::local_tempdir(), verbose = TRUE,
-                                        inner_daemons = inner_daemons))
+             control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
+                                        output_dir = withr::local_tempdir(), verbose = TRUE))
   ))
 
-  list(inner = sent, log = got$value$log, out = out,
+  list(inner = sent, log = got$value$log, out = out, value = got$value,
        input = Filter(function(w) inherits(w, "horizons_warning_input"), got$warnings))
 
 }
 
 describe("evaluate() - inner daemons and memory", {
 
-  it("splits as planned whatever memory the machine has, and says nothing of memory", {
+  it("starts the width's inner daemons for every configuration whatever memory the machine has, and says nothing of memory", {
 
-    ## Nothing reads the machine's memory: the plan is the cost plan's
+    ## Nothing reads the machine's memory: every task is sent the width
     got <- run_split()
 
-    expect_identical(got$inner, c(2L, 1L, 1L))
+    expect_identical(got$inner, c(2L, 2L, 2L))
     expect_length(got$input, 0L)
     expect_false(any(grepl("memory", got$log$message, fixed = TRUE)))
-    expect_identical(grep("Parallel:", got$out, value = TRUE, fixed = TRUE),
-                     "\u2502  Parallel: over configs on mirai (2 daemons)")
 
   })
 
 })
 
-describe("evaluate() - saying which configurations run on inner daemons", {
+describe("evaluate() - saying what the inner daemons did", {
 
-  it("says once, in the tree and as a note on the log naming them, which configurations run on inner daemons and on how many", {
+  it("says nothing on the log of configurations whose inner daemons connected and ran their folds, which the plan said", {
 
-    got  <- run_split()
-    note <- got$log[grepl("on inner daemons it started", got$log$message, fixed = TRUE), ]
+    got <- run_split()
 
-    expect_identical(grep("Inner daemons:", got$out, value = TRUE, fixed = TRUE),
-                     "\u2502  Inner daemons: 1 long configuration runs its folds on 2 (control_horizons(inner_daemons = FALSE) turns it off)")
-    expect_identical(note$type, "note")
-    expect_identical(note$ids[[1]], "cfg_001")
-    expect_match(gsub("\\s+", " ", note$message),
-                 "`evaluate()` ran the folds of 1 long configuration on inner daemons it started on its daemon, within the daemons set: cfg_001 on 2.",
-                 fixed = TRUE)
-    expect_match(note$message, "`control_horizons(inner_daemons = FALSE)` runs each configuration on one daemon.", fixed = TRUE)
-
-    ## Its inner daemons connected, and BLAS is pinned: nothing else to say
-    expect_false(any(grepl("did not connect|could not pin BLAS", got$log$message)))
-    expect_false(any(grepl("BLAS threads:", got$out, fixed = TRUE)))
+    ## Their inner daemons connected, and BLAS is pinned: nothing to say
+    expect_false(any(grepl("on inner daemons it started|did not connect|could not pin BLAS", got$log$message)))
+    expect_false(any(grepl("Inner daemons:|BLAS threads:", got$out)))
 
   })
 
-  it("says a configuration the plan split ran on its own daemon when its inner daemons did not connect, and not that it ran on them", {
+  it("says a configuration ran on its own daemon when its inner daemons did not connect", {
 
     got <- run_split(connects = FALSE)
     msg <- gsub("\\s+", " ", got$log$message)
 
-    ## The task was sent its two daemons, and its row said they did not
+    ## Each task was sent its two daemons, and each row said they did not
     ## connect
-    expect_identical(got$inner, c(2L, 1L, 1L))
+    expect_identical(got$inner, c(2L, 2L, 2L))
 
     fallback <- got$log[grepl("did not connect within", msg, fixed = TRUE), ]
     expect_identical(fallback$type, "note")
-    expect_identical(fallback$ids[[1]], "cfg_001")
+    expect_identical(fallback$ids[[1]], c("cfg_001", "cfg_002", "cfg_003"))
     expect_match(gsub("\\s+", " ", fallback$message),
-                 "for 1 configuration did not connect within 60 seconds, so it ran its folds on its own daemon:",
+                 "for 3 configurations did not connect within 60 seconds, so they ran their folds on their own daemons:",
                  fixed = TRUE)
-    expect_false(any(grepl("on inner daemons it started", msg, fixed = TRUE)))
 
   })
 
-  it("says once, in the tree and on the log, that BLAS is not pinned and how to pin it, when it cannot be and a configuration runs on inner daemons", {
+  it("says once, in the tree and on the log, that BLAS is not pinned and how to pin it, when it cannot be and configurations run on inner daemons", {
 
     got  <- run_split(pinned = FALSE)
     note <- got$log[grepl("could not pin BLAS", got$log$message, fixed = TRUE), ]
@@ -803,41 +789,26 @@ describe("evaluate() - saying which configurations run on inner daemons", {
                      paste0("│  BLAS threads: not pinned, so a configuration on inner daemons can differ from an unsplit run in ",
                             "rounding (install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())"))
     expect_identical(note$type, "note")
-    expect_identical(note$ids[[1]], "cfg_001")
+    expect_identical(note$ids[[1]], c("cfg_001", "cfg_002", "cfg_003"))
     expect_match(gsub("\\s+", " ", note$message), "can differ in floating-point rounding from the same run without them",
                  fixed = TRUE)
 
   })
 
-  it("says, in the summary and as a note naming it, that a configuration ran again on its own daemon after its inner daemons stopped, and finishes the run", {
+  it("says, in the summary and as a note naming them, that configurations ran again on their own daemons after their inner daemons stopped, and finishes the run", {
 
     got  <- run_split(dies = TRUE)
     msg  <- gsub("\\s+", " ", got$log$message)
-    note <- got$log[grepl("stopped while it ran", msg, fixed = TRUE), ]
+    note <- got$log[grepl("stopped while they ran", msg, fixed = TRUE), ]
 
-    expect_identical(got$inner, c(2L, 1L, 1L))
+    expect_identical(got$inner, c(2L, 2L, 2L))
     expect_identical(note$type, "note")
-    expect_identical(note$ids[[1]], "cfg_001")
+    expect_identical(note$ids[[1]], c("cfg_001", "cfg_002", "cfg_003"))
     expect_match(gsub("\\s+", " ", note$message),
-                 "The inner daemons `evaluate()` started for 1 configuration stopped while it ran, so it ran again on its own daemon, without them:",
+                 "The inner daemons `evaluate()` started for 3 configurations stopped while they ran, so they ran again on their own daemons, without them:",
                  fixed = TRUE)
-    expect_false(any(grepl("on inner daemons it started", msg, fixed = TRUE)))
-    expect_true("\u2502  Inner daemons: 1 configuration ran again on its own daemon after its inner daemons stopped (see the log)" %in% got$out)
-
-  })
-
-  it("says, with inner daemons off, that a configuration that would have had them ran on one daemon", {
-
-    got  <- run_split(inner_daemons = FALSE)
-    note <- got$log[grepl("inner_daemons = FALSE)` asked", got$log$message, fixed = TRUE), ]
-
-    expect_identical(got$inner, c(1L, 1L, 1L))
-    expect_identical(grep("Inner daemons:", got$out, value = TRUE, fixed = TRUE),
-                     "\u2502  Inner daemons: off, as asked; 1 long configuration runs on one daemon")
-    expect_identical(note$type, "note")
-    expect_identical(note$ids[[1]], "cfg_001")
-    expect_match(gsub("\\s+", " ", note$message), "it would have run the folds of 1 long configuration on inner daemons.",
-                 fixed = TRUE)
+    expect_true("\u2502  Inner daemons: 3 configurations ran again on their own daemons after their inner daemons stopped (see the log)" %in% got$out)
+    expect_identical(nrow(got$value$evaluation$results), 3L)
 
   })
 
@@ -877,7 +848,7 @@ describe("evaluate() - the run's files without an output_dir", {
     before <- left()
 
     result <- suppressWarnings(evaluate(obj, seed = 42L,
-                                        control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                        control = control_horizons(allow_par = TRUE,
                                                                    verbose = FALSE)))
 
     ## One directory, the call's own, under the session's tempdir()
@@ -913,7 +884,7 @@ describe("evaluate() - the run's files without an output_dir", {
 
     left   <- function() Sys.glob(file.path(tempdir(), "horizons-run-*"))
     before <- left()
-    ctrl   <- control_horizons(allow_par = TRUE, parallelize_over = "configs", verbose = FALSE)
+    ctrl   <- control_horizons(allow_par = TRUE, verbose = FALSE)
 
     seq_result <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(verbose = FALSE)))
     expect_fits_nontrivial(seq_result)
@@ -956,8 +927,8 @@ describe("evaluate() - the run's files without an output_dir", {
 ## Configs axis (installed build only)
 ## =========================================================================
 
-## One four-config run on two daemons, parallelize_over = "auto" (4 configs
-## >= 3 folds, so the configs axis), read by the test below, which gets a
+## One four-config run on two daemons, at the default width of one (so the
+## configs axis), read by the test below, which gets a
 ## private copy of its output_dir (helper-memo.R). The builder sets the
 ## daemons itself and resets them, recording them (daemons_record(), as in
 ## allow_par_run() above) as the run found and left them. It muffles the
@@ -1005,7 +976,6 @@ describe("evaluate() - configs axis", {
     expect_true(all(vapply(result$evaluation$results$settings, identical,
                            logical(1), manifest$settings)))
     expect_equal(manifest$axis, "configs")
-    expect_equal(manifest$parallelize_over_requested, "auto")
     expect_equal(manifest$plan, "mirai")
     expect_identical(manifest$workers, 2L)
     expect_null(manifest$outer)
@@ -1129,7 +1099,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     err <- expect_error(
       suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
-                                control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                control = control_horizons(allow_par = TRUE,
                                                            output_dir = dir, verbose = FALSE)))
     )
     expect_s3_class(err, "horizons_error_internal")
@@ -1168,7 +1138,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     tryCatch(
       suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
-                                control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                control = control_horizons(allow_par = TRUE,
                                                            output_dir = dir, verbose = FALSE))),
       dispatched = function(e) NULL
     )
@@ -1228,7 +1198,7 @@ describe("evaluate() - the configs axis on mirai", {
       set.seed(307)
       tryCatch(
         suppressWarnings(evaluate(obj, seed = 42L,
-                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                  control = control_horizons(allow_par = TRUE,
                                                              output_dir = dir, verbose = FALSE))),
         dispatched = function(e) NULL
       )
@@ -1260,7 +1230,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     run <- function(dir) {
       suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
-                                control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                control = control_horizons(allow_par = TRUE,
                                                            output_dir = dir, verbose = FALSE)))
     }
 
@@ -1356,7 +1326,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     run <- function() {
       suppressWarnings(evaluate(obj, seed = 42L,
-                                control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                control = control_horizons(allow_par = TRUE,
                                                            output_dir = dir, verbose = FALSE)))
     }
 
@@ -1412,7 +1382,7 @@ describe("evaluate() - the configs axis on mirai", {
     })
 
     ev <- with_deadline(suppressWarnings(evaluate(plsr_object(4), seed = 42L,
-                                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                  control = control_horizons(allow_par = TRUE,
                                                                              output_dir = withr::local_tempdir(),
                                                                              verbose = FALSE))), 120)
 
@@ -1453,7 +1423,7 @@ describe("evaluate() - the configs axis on mirai", {
     obj$config$configs$model[4] <- "elastic_net"
 
     ev <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L,
-                                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                  control = control_horizons(allow_par = TRUE,
                                                                              output_dir = withr::local_tempdir(),
                                                                              verbose = FALSE))), 120)
 
@@ -1494,7 +1464,7 @@ describe("evaluate() - the configs axis on mirai", {
     obj$config$configs$feature_selection[3] <- "pca"
 
     ev <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L,
-                                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                  control = control_horizons(allow_par = TRUE,
                                                                              output_dir = "out", verbose = FALSE))), 120)
 
     expect_identical(ev$evaluation$results$status, rep("success", 3L))
@@ -1530,7 +1500,7 @@ describe("evaluate() - the configs axis on mirai", {
     }, started = started)[], 30)
 
     with_deadline(suppressWarnings(evaluate(obj, seed = 42L,
-                                            control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                            control = control_horizons(allow_par = TRUE,
                                                                        output_dir = withr::local_tempdir(),
                                                                        verbose = FALSE))), 120)
 
@@ -1555,7 +1525,7 @@ describe("evaluate() - the configs axis on mirai", {
     dir <- withr::local_tempdir()
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(3), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 60),
       class = "horizons_error_no_daemons"
     )
@@ -1601,7 +1571,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(3), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 120),
       class = "horizons_error_systemic"
     )
@@ -1657,7 +1627,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(3), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 120),
       class = "horizons_error_systemic"
     )
@@ -1696,7 +1666,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     got <- tryCatch(
       with_deadline(suppressWarnings(evaluate(plsr_object(4), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 60),
       interrupt = function(i) "interrupted"
     )
@@ -1735,7 +1705,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(4), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 60),
       class = "test_window_stop"
     )
@@ -1764,7 +1734,7 @@ describe("evaluate() - the configs axis on mirai", {
     local_test_daemons(2, dispatcher = FALSE)
 
     got <- collect_warnings(with_deadline(
-      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE,
                                                            output_dir = withr::local_tempdir(), verbose = FALSE)),
       120
     ), class = "horizons_warning_input")
@@ -1801,7 +1771,7 @@ describe("evaluate() - the configs axis on mirai", {
     local_test_daemons(2, dispatcher = FALSE)
 
     got <- collect_warnings(with_deadline(
-      evaluate(plsr_object(2), seed = 42L, control = control_horizons(allow_par = TRUE, parallelize_over = "resamples",
+      evaluate(plsr_object(2), seed = 42L, control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
                                                                       verbose = FALSE)),
       120
     ), class = "horizons_warning_input")
@@ -1859,7 +1829,7 @@ describe("evaluate() - the configs axis on mirai", {
     })[], 30)
 
     ev <- with_deadline(suppressWarnings(evaluate(plsr_object(2), seed = 42L,
-                                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                  control = control_horizons(allow_par = TRUE,
                                                                              output_dir = withr::local_tempdir(),
                                                                              verbose = FALSE))), 120)
 
@@ -1891,7 +1861,7 @@ describe("evaluate() - the configs axis on mirai", {
     })[], 30)
 
     ev <- with_deadline(suppressWarnings(evaluate(plsr_object(3), seed = 42L,
-                                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                  control = control_horizons(allow_par = TRUE,
                                                                              output_dir = withr::local_tempdir(),
                                                                              verbose = FALSE))), 120)
 
@@ -1927,7 +1897,7 @@ describe("evaluate() - the configs axis on mirai", {
     dir <- withr::local_tempdir()
     run <- function() {
       collect_warnings(with_deadline(evaluate(plsr_object(3), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE)), 120),
                        pattern = "A test substitution on a daemon.")
     }
@@ -2005,7 +1975,7 @@ describe("evaluate() - a checkpoint the configs axis cannot write", {
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(4), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 120),
       class = "horizons_error_systemic"
     )
@@ -2068,7 +2038,7 @@ local_breaker_daemons <- function(fail, wait = character(0), marks) {
 ## the cost table starts the rf configurations first
 breaker_run <- function(n_configs, dir, ...) {
   with_deadline(suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = n_configs), seed = 42L,
-                                          control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                          control = control_horizons(allow_par = TRUE,
                                                                      output_dir = dir, verbose = FALSE, ...))), 300)
 }
 
@@ -2182,7 +2152,7 @@ describe("evaluate() - the circuit breaker on the configs axis", {
       ifelse(configs$feature_selection == "cars", 2, 1)
     }, .package = "horizons")
     with_deadline(suppressWarnings(evaluate(make_breaker_grid_object(), prune = FALSE, seed = 42L,
-                                            control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                            control = control_horizons(allow_par = TRUE,
                                                                        output_dir = dir, verbose = FALSE))), 300)
   }
 
@@ -2252,22 +2222,62 @@ describe("evaluate() - the circuit breaker on the configs axis", {
 })
 
 ## =========================================================================
-## Inner daemons: a long configuration's folds on daemons of its own
+## The width and the order, and inner daemons
 ## =========================================================================
-## The plan is mocked in this session, where evaluate() makes it, so a small
-## grid splits as a long one would. A split configuration takes as many of
-## the window's slots as its inner daemons, so on two test daemons it runs
-## alone, its daemon waiting in tune while its two inner daemons fit the
-## folds.
+## At a width of two on three test daemons each configuration's task starts
+## two inner daemons and takes two of the window's three slots, so the
+## configurations run one at a time, each one's daemon waiting in tune while
+## its two inner daemons fit the folds.
 
-## The plan with the configurations at `which` (in grid order) split onto
-## `inner` daemons, until the calling frame exits
-local_split <- function(which, inner = 2L, .env = parent.frame()) {
-  testthat::local_mocked_bindings(split_plan = function(costs, n, folds) {
-    plan <- rep(1L, length(costs))
-    plan[which] <- as.integer(inner)
-    plan
-  }, .package = "horizons", .env = .env)
+## A run of plsr, rf, plsr and rf on `n` mocked daemons at width `w`: each
+## task runs here as it is sent (mirai() mocked), and each configuration's
+## work, on a daemon or in this session, is a row of an earlier run, so what
+## is read is the layout alone: the configurations in the order they
+## started, the daemons each task was sent, tune's allow_par, the tree and
+## the result. rf costs more than plsr in the table.
+run_width <- function(w, n, optimize_order = TRUE, fail = FALSE, breaker = 3L, .env = parent.frame()) {
+
+  template <- allow_par_run()$result$evaluation$results[1, ]
+  got      <- new.env(parent = emptyenv())
+
+  got$started   <- character(0)
+  got$inner     <- integer(0)
+  got$allow_par <- logical(0)
+
+  local_mocked_bindings(
+    running_under_load_all  = function() FALSE,
+    daemon_reports          = function(...) daemons_on(pids = seq_len(n)),
+    check_parallel_backend  = function(...) TRUE,
+    connected_daemons       = function() as.integer(n),
+    daemons_dispatch        = function() TRUE,
+    start_inner_daemons     = function(...) TRUE,
+    evaluate_single_config  = function(config_row, ..., allow_par) {
+      got$started   <- c(got$started, config_row$config_id)
+      got$allow_par <- c(got$allow_par, allow_par)
+      if (fail) return(create_failed_result(config_row$config_id, "The engine failed."))
+      row <- template
+      row$config_id <- config_row$config_id
+      row
+    },
+    .env = .env
+  )
+  local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
+    got$inner <- c(got$inner, .args$inner)
+    list(data = eval(.expr, .args))
+  }, .package = "mirai", .env = .env)
+
+  obj <- make_eval_object(n = 60, n_configs = 4)
+  obj$config$configs$model <- c("plsr", "rf", "plsr", "rf")
+
+  got$out <- utils::capture.output(got$result <- tryCatch(
+    suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(
+      allow_par = TRUE, workers_per_config = w, optimize_order = optimize_order, breaker = breaker,
+      verbose = TRUE))),
+    error = function(e) e
+  ))
+
+  got
+
 }
 
 ## Whether any of the user's daemons has a profile of its own set, read with
@@ -2311,48 +2321,88 @@ blas_payload <- function() {
 
 describe("evaluate() - inner daemons", {
 
-  it("sends every task one daemon when inner_daemons = FALSE, though the plan would split", {
+  it("sends every configuration's task the run's width below the daemons, and starts them longest first, or in grid order with optimize_order = FALSE", {
 
-    ## Mocked as the task-shape test above; the first task's daemons are
-    ## read as it is sent
-    sent <- NULL
-    local_split(1:4)
-    local_mocked_bindings(
-      running_under_load_all  = function() FALSE,
-      daemon_reports          = matching_daemons,
-      check_parallel_backend  = function(...) TRUE,
-      connected_daemons       = function() 2L,
-      daemons_dispatch        = function() TRUE
-    )
-    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
-      sent <<- .args$inner
-      rlang::abort("stop", class = "dispatched")
-    }, .package = "mirai")
+    expect_gt(CONFIG_COST_SECONDS[["rf/none"]], CONFIG_COST_SECONDS[["plsr/none"]])
 
-    run <- function(inner_daemons) {
-      tryCatch(
-        suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
-                                  control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                                             output_dir = withr::local_tempdir(), verbose = FALSE,
-                                                             inner_daemons = inner_daemons))),
-        dispatched = function(e) NULL
-      )
-      sent
+    for (w in 1:3) {
+
+      longest <- run_width(w, 4L)
+      grid    <- run_width(w, 4L, optimize_order = FALSE)
+
+      expect_identical(longest$inner, rep(w, 4L), label = w)
+      expect_identical(longest$started, c("cfg_002", "cfg_004", "cfg_001", "cfg_003"), label = w)
+      expect_identical(grid$inner, rep(w, 4L), label = w)
+      expect_identical(grid$started, sprintf("cfg_%03d", 1:4), label = w)
+
+      ## tune runs each configuration's folds in its task, on its inner
+      ## daemons when the width is more than one; the rows come back in
+      ## configuration order
+      expect_identical(longest$allow_par, rep(w > 1L, 4L), label = w)
+      expect_identical(longest$result$evaluation$results$config_id, sprintf("cfg_%03d", 1:4), label = w)
+      expect_identical(grid$result$evaluation$results$config_id, sprintf("cfg_%03d", 1:4), label = w)
+
     }
-
-    expect_identical(run(TRUE), 2L)
-    expect_identical(run(FALSE), 1L)
 
   })
 
-  it("resumes checkpoints written with inner daemons on in a run with them off, since the results do not depend on them", {
+  it("runs the configurations in this session at the full width, a width above the daemons clamped to it, tune sending their folds to the daemons, in the order every width starts them in", {
+
+    for (w in c(4L, 12L)) {
+
+      longest <- run_width(w, 4L)
+      grid    <- run_width(w, 4L, optimize_order = FALSE)
+
+      ## No configuration's task is sent
+      expect_length(longest$inner, 0L)
+      expect_identical(longest$allow_par, rep(TRUE, 4L), label = w)
+
+      expect_identical(longest$started, c("cfg_002", "cfg_004", "cfg_001", "cfg_003"), label = w)
+      expect_identical(grid$started, sprintf("cfg_%03d", 1:4), label = w)
+
+      ## The rows back in configuration order, the same rows either way
+      cols <- setdiff(names(longest$result$evaluation$results), "runtime_secs")
+      expect_identical(longest$result$evaluation$results$config_id, sprintf("cfg_%03d", 1:4), label = w)
+      expect_identical(longest$result$evaluation$results[cols], grid$result$evaluation$results[cols], label = w)
+
+    }
+
+    ## Each configuration keeps its place in the grid in the tree, the
+    ## branch closing on the last to run
+    longest <- run_width(4L, 4L)
+    lines   <- grep("\\[[0-9]/4\\]", longest$out, value = TRUE)
+    expect_identical(substr(lines, 1L, 11L),
+                     c("\u2502  \u251c\u2500 [2/4]", "\u2502  \u251c\u2500 [4/4]",
+                       "\u2502  \u251c\u2500 [1/4]", "\u2502  \u2514\u2500 [3/4]"))
+
+  })
+
+  it("counts what is left for the circuit breaker in the order the configurations run at the full width, so the last to run is released, not tripped on", {
+
+    ## Every configuration fails alike across plsr and rf, the breaker at
+    ## four: the fourth failure comes with nothing left to run, so the run
+    ## ends in the all-failed abort, not in the breaker's stop
+    got <- run_width(4L, 4L, fail = TRUE, breaker = 4L)
+
+    expect_identical(got$started, c("cfg_002", "cfg_004", "cfg_001", "cfg_003"))
+    expect_s3_class(got$result, "horizons_error_all_configs_failed")
+
+    ## Three of them, with one left to run, trip it
+    tripped <- run_width(4L, 4L, fail = TRUE, breaker = 3L)
+    expect_s3_class(tripped$result, "horizons_error_systemic")
+    expect_identical(tripped$started, c("cfg_002", "cfg_004", "cfg_001"))
+
+  })
+
+  it("resumes checkpoints written at one width and order in a run at another, since the results do not depend on them", {
 
     dir <- withr::local_tempdir()
     obj <- make_eval_object(n_configs = 2)
 
     first  <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(output_dir = dir, verbose = FALSE)))
     second <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(output_dir = dir, verbose = FALSE,
-                                                                                    inner_daemons = FALSE)))
+                                                                                    workers_per_config = 2L,
+                                                                                    optimize_order = FALSE)))
 
     expect_identical(second$evaluation$results$runtime_secs, first$evaluation$results$runtime_secs)
 
@@ -2521,28 +2571,37 @@ describe("evaluate() - inner daemons", {
     skip_on_cran()
     skip_if_dev_package()
 
-    ## Every configuration split onto both daemons, so each runs alone on
-    ## two inner daemons
-    local_test_daemons(2)
-    local_split(1:3)
+    ## At a width of two on three daemons, so each configuration runs alone
+    ## on two inner daemons; against one configuration a daemon
+    local_test_daemons(3)
 
-    run <- function(inner_daemons, dir) {
+    ## Each daemon notes the inner daemons its configuration's task has
+    ## connected as the configuration starts, each line in one write
+    started <- withr::local_tempfile(pattern = "started")
+    with_deadline(mirai::everywhere({
+      ns   <- asNamespace("horizons")
+      real <- get("evaluate_single_config", envir = ns)
+      utils::assignInNamespace("evaluate_single_config", function(config_row, ...) {
+        cat(paste0(config_row$config_id, " ", sum(mirai::info()[["connections"]]), "\n"), file = started, append = TRUE)
+        real(config_row, ...)
+      }, ns = "horizons")
+    }, started = started)[], 30)
+
+    run <- function(w, dir) {
       with_deadline(suppressWarnings(evaluate(inner_object(), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                                                         output_dir = dir, verbose = FALSE,
-                                                                         inner_daemons = inner_daemons))), 300)
+                                              control = control_horizons(allow_par = TRUE, workers_per_config = w,
+                                                                         output_dir = dir, verbose = FALSE))), 300)
     }
 
-    split   <- run(TRUE, withr::local_tempdir())
-    unsplit <- run(FALSE, withr::local_tempdir())
+    split   <- run(2L, withr::local_tempdir())
+    on_two  <- readLines(started)
+    unsplit <- run(1L, withr::local_tempdir())
 
     ## The fits compared learned something, so a difference in them would show
     expect_fits_nontrivial(unsplit)
 
-    ## The split engaged: every configuration's inner daemons connected and
-    ## ran its folds
-    note <- split$log[grepl("on inner daemons it started", split$log$message, fixed = TRUE), ]
-    expect_identical(note$ids[[1]], c("cfg_001", "cfg_002", "cfg_003"))
+    ## The width engaged: every configuration ran on its two inner daemons
+    expect_setequal(on_two, paste(c("cfg_001", "cfg_002", "cfg_003"), 2L))
     expect_false(any(grepl("did not connect", split$log$message, fixed = TRUE)))
 
     cols <- setdiff(names(split$evaluation$results), "runtime_secs")
@@ -2550,7 +2609,7 @@ describe("evaluate() - inner daemons", {
     expect_identical(split$evaluation$best_config, unsplit$evaluation$best_config)
 
     expect_false(any(profiles_left()))
-    expect_identical(connected_daemons(), 2L)
+    expect_identical(connected_daemons(), 3L)
 
   })
 
@@ -2560,11 +2619,10 @@ describe("evaluate() - inner daemons", {
     skip_on_cran()
     skip_if_dev_package()
 
-    local_test_daemons(2)
-    local_split(1L)
+    local_test_daemons(3)
 
-    ## On the daemons, the split configuration fails as a bug would, once
-    ## its inner daemons are up, saying how many its daemon had connected
+    ## On the daemons, a configuration fails as a bug would, once its inner
+    ## daemons are up, saying how many its daemon had connected
     with_deadline(mirai::everywhere({
       utils::assignInNamespace("evaluate_single_config", function(config_row, ...) {
         stop(sprintf("a bug in the configuration's code, on %d inner daemons",
@@ -2574,7 +2632,7 @@ describe("evaluate() - inner daemons", {
 
     expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(2), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
                                                                          output_dir = withr::local_tempdir(),
                                                                          verbose = FALSE))), 120),
       "a bug in the configuration's code, on 2 inner daemons", fixed = TRUE
@@ -2582,7 +2640,7 @@ describe("evaluate() - inner daemons", {
 
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 30)
     expect_false(any(profiles_left()))
-    expect_identical(connected_daemons(), 2L)
+    expect_identical(connected_daemons(), 3L)
 
   })
 
@@ -2597,33 +2655,28 @@ describe("evaluate() - inner daemons", {
     store   <- file.path(dir, "checkpoints")
     signals <- withr::local_tempdir()
 
-    ## The second configuration is split onto two inner daemons and, once
-    ## they are up, writes how many its daemon has connected and waits in R
-    ## code a cancellation interrupts; the first runs once it is waiting, so
-    ## the interrupt, as the window's first wait after the first's checkpoint
-    ## begins, finds the split one in flight
-    local_split(2L)
+    ## At a width of two on three daemons the configurations run one at a
+    ## time, each on two inner daemons. The second, once they are up, writes
+    ## how many its daemon has connected and waits in R code a cancellation
+    ## interrupts; the interrupt, as the window's first wait after the
+    ## first's checkpoint begins, waits for that and finds it in flight
     with_deadline(mirai::everywhere({
       ns   <- asNamespace("horizons")
       real <- get("evaluate_single_config", envir = ns)
       utils::assignInNamespace("evaluate_single_config", function(config_row, ...) {
-        until <- Sys.time() + 30
         if (config_row$config_id == "cfg_002") {
           writeLines(as.character(sum(mirai::info()[["connections"]])), file.path(signals, "cfg_002-waiting"))
           Sys.sleep(10)
-        }
-        if (config_row$config_id == "cfg_001") {
-          while (!file.exists(file.path(signals, "cfg_002-waiting")) && Sys.time() < until) Sys.sleep(0.05)
         }
         real(config_row, ...)
       }, ns = "horizons")
     }, signals = signals)[], 30)
 
-    local_stop_after_first(store, rlang::interrupt)
+    local_stop_after_first(store, rlang::interrupt, started = file.path(signals, "cfg_002-waiting"))
 
     got <- tryCatch(
       with_deadline(suppressWarnings(evaluate(plsr_object(3), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
                                                                          output_dir = dir, verbose = FALSE))), 60),
       interrupt = function(i) "interrupted"
     )
@@ -2705,19 +2758,20 @@ describe("evaluate() - a package missing on a worker", {
     local_test_daemons(2)
     local_mocked_bindings(draw_eval_split = function(...) stop("the split was drawn"))
 
-    for (over in c("resamples", "configs")) {
+    ## tune's folds on the two daemons, and one configuration a daemon
+    for (w in c(2L, 1L)) {
 
       err <- expect_error(
         with_deadline(suppressWarnings(evaluate(kernlab_object(), seed = 42L,
-                                                control = control_horizons(allow_par = TRUE, parallelize_over = over,
+                                                control = control_horizons(allow_par = TRUE, workers_per_config = w,
                                                                            output_dir = withr::local_tempdir()))), 60),
         class = "horizons_error_missing_package"
       )
 
       msg <- gsub("\\s+", " ", conditionMessage(err))
       expect_match(msg, "2 of the 2 mirai daemons checked cannot load 1 package `evaluate()` needs.", fixed = TRUE,
-                   info = over)
-      expect_match(msg, "kernlab, needed for svm_rbf", fixed = TRUE, info = over)
+                   info = w)
+      expect_match(msg, "kernlab, needed for svm_rbf", fixed = TRUE, info = w)
 
     }
 
@@ -2746,7 +2800,7 @@ describe("evaluate() - a package missing on a worker", {
     ## tune's own refusal in the worker, its class kept
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(kernlab_object(), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = withr::local_tempdir()))), 120),
       class = "horizons_error_systemic"
     )
@@ -2839,7 +2893,7 @@ describe("evaluate() - cross-mode checkpoint resume", {
 
     ev <- suppressWarnings(
       evaluate(run$value$obj, seed = 42L,
-               control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+               control = control_horizons(allow_par = TRUE,
                                           output_dir = run$dir, verbose = FALSE))
     )
 
@@ -3118,7 +3172,7 @@ describe("evaluate() - results are identical across axes", {
   row_cols <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
                 "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae")
 
-  it("resamples axis, chosen by auto on two daemons, matches the sequential run exactly (installed build)", {
+  it("resamples axis, at the full width on two daemons, matches the sequential run exactly (installed build)", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -3131,10 +3185,10 @@ describe("evaluate() - results are identical across axes", {
     ## The fit compared learned something, so a difference in it would show
     expect_fits_nontrivial(seq_result)
 
-    ## One config against three folds: auto resolves to the resamples axis,
-    ## which needs no output_dir
+    ## A width of the two daemons: tune's folds on them, with no
+    ## output_dir
     par_result <- with_deadline(suppressWarnings(
-      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE))
+      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, workers_per_config = 2L))
     ), 120)
 
     expect_equal(par_result$evaluation$parallelize_over, "resamples")
@@ -3161,10 +3215,9 @@ describe("evaluate() - results are identical across axes", {
     expect_fits_nontrivial(seq_result)
 
     par_result <- with_deadline(suppressWarnings(
-      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, parallelize_over = "configs", output_dir = tmpdir))
+      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, output_dir = tmpdir))
     ), 120)
 
-    ## One config against three folds: "auto" would pick resamples
     expect_equal(par_result$evaluation$parallelize_over, "configs")
     expect_equal(par_result$evaluation$results[row_cols],
                  seq_result$evaluation$results[row_cols])
@@ -3216,10 +3269,9 @@ describe("evaluate() - recipe settings on the configs axis", {
     tmpdir <- withr::local_tempdir()
 
     par_result <- with_deadline(suppressWarnings(
-      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, parallelize_over = "configs", output_dir = tmpdir))
+      evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, output_dir = tmpdir))
     ), 120)
 
-    ## One config against three folds: "auto" would pick resamples
     expect_equal(par_result$evaluation$parallelize_over, "configs")
     expect_equal(par_result$evaluation$results[row_cols],
                  seq_result$evaluation$results[row_cols])
@@ -3539,7 +3591,7 @@ describe("evaluate() - the fold preparations on the daemons", {
 
     tryCatch(
       suppressWarnings(evaluate(pca_object(), seed = 42L,
-                                control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                control = control_horizons(allow_par = TRUE,
                                                            output_dir = dir, verbose = FALSE))),
       dispatched = function(e) NULL
     )
@@ -3608,7 +3660,7 @@ describe("evaluate() - the fold preparations on the daemons", {
 
     dir <- withr::local_tempdir()
     ev  <- with_deadline(suppressWarnings(evaluate(pca_object(), seed = 42L,
-                                                   control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                   control = control_horizons(allow_par = TRUE,
                                                                               output_dir = dir, verbose = FALSE))), 180)
 
     there <- as.character(unlist(lapply(list.files(signals, full.names = TRUE), readLines)))
@@ -3654,7 +3706,7 @@ describe("evaluate() - the fold preparations on the daemons", {
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(pca_object(), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 120),
       class = "horizons_error_systemic"
     )
@@ -3710,7 +3762,7 @@ describe("evaluate() - the fold preparations on the daemons", {
 
     got <- tryCatch(
       with_deadline(suppressWarnings(evaluate(pca_object(), seed = 42L,
-                                              control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                              control = control_horizons(allow_par = TRUE,
                                                                          output_dir = dir, verbose = FALSE))), 60),
       interrupt = function(i) "interrupted"
     )
@@ -3741,7 +3793,7 @@ describe("evaluate() - the fold preparations on the daemons", {
     local_test_daemons(2, dispatcher = FALSE)
 
     out <- utils::capture.output(got <- collect_warnings(with_deadline(
-      evaluate(pca_object(), seed = 42L, control = control_horizons(allow_par = TRUE, parallelize_over = "resamples",
+      evaluate(pca_object(), seed = 42L, control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
                                                                      verbose = TRUE)),
       120
     ), class = "horizons_warning_input"))

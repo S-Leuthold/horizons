@@ -1253,7 +1253,8 @@ describe("fit() - on two daemons", {
                    connected = connected_daemons())
 
     par_fit <- with_deadline(suppressWarnings(
-      fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L, control = control_horizons(allow_par = TRUE))
+      fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
+          control = control_horizons(allow_par = TRUE, workers_per_config = 2L))
     ), 300)
 
     expect_identical(list(n = mirai::nextget("n"), dispatcher = mirai::nextget("dispatcher"),
@@ -1848,7 +1849,7 @@ describe("fit() - the progress tree", {
 
     lines <- utils::capture.output(suppressWarnings(
       fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-          control = control_horizons(allow_par = TRUE, parallelize_over = "configs", verbose = TRUE))
+          control = control_horizons(allow_par = TRUE, verbose = TRUE))
     ))
     at <- function(text) grep(text, lines, fixed = TRUE)
 
@@ -1908,7 +1909,7 @@ describe("fit() - its door on daemons", {
     run <- function(...) {
       out <- utils::capture.output(got <- collect_warnings(
         fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-            control = control_horizons(allow_par = TRUE, verbose = TRUE, ...))
+            control = control_horizons(allow_par = TRUE, workers_per_config = 2L, verbose = TRUE, ...))
       ))
       c(got, list(output = out))
     }
@@ -2217,7 +2218,7 @@ describe("fit() - its fold preparations on the daemons", {
 
     out <- utils::capture.output(got <- collect_warnings(with_deadline(
       fit(ev, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-          control = control_horizons(allow_par = TRUE, verbose = TRUE)),
+          control = control_horizons(allow_par = TRUE, workers_per_config = 2L, verbose = TRUE)),
       120
     ), class = "horizons_warning_input"))
 
