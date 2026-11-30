@@ -58,10 +58,11 @@ All four verbs.}
 
 \item{output_dir}{\code{character(1)}. A directory where \code{\link[=evaluate]{evaluate()}} writes
 each configuration's result as it finishes, and from which it resumes;
-it keeps its fold preparations there too until the run completes. On
-the configs axis the daemons read the configurations' data and their
-fold preparations from it, so they must reach it (see \code{\link[=evaluate]{evaluate()}}).
-Default none.}
+it keeps its fold preparations there too until the run completes. When
+configurations go to the daemons, the daemons read the configurations'
+data and their fold preparations from it, so they must reach it;
+without one those files go in a directory under the session's
+\code{tempdir()}, which local daemons reach (see \code{\link[=evaluate]{evaluate()}}). Default none.}
 
 \item{debug}{\code{logical(1)}. Stop at the first failure with its full
 backtrace, instead of recording the failed unit and going on. Warnings

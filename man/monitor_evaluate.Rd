@@ -42,7 +42,7 @@ A manifest written by another version of horizons is refused;
 \code{evaluate()} rewrites it when a run starts in the directory.
 
 The ETA counts each config by the time it is expected to take (the
-estimate the configs axis starts the longest first by: the seconds its
+estimate a parallel run starts the longest first by: the seconds its
 model and feature selection took on a measured grid, scaled to the run's
 rows), not as one, since configs differ in length by orders of
 magnitude. The rate and the ETA count only the configs this run has

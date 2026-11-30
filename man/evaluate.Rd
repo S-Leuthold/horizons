@@ -58,17 +58,18 @@ tree. The seed is recorded as \code{evaluation$seed}, and \code{\link[=fit]{fit(
 \item{control}{A \code{\link[=control_horizons]{control_horizons()}} object: how the run goes, and,
 through \code{isolate} and \code{no_improve}, part of what it computes (see
 \code{\link[=control_horizons]{control_horizons()}}). \code{evaluate()} reads \code{allow_par},
-\code{parallelize_over}, \code{output_dir}, \code{verbose}, \code{debug}, \code{breaker},
-\code{keep_traces}, \code{isolate}, \code{inner_daemons}, \code{threads} and \code{no_improve},
-and refuses any other field that is set. The control it ran with,
+\code{workers_per_config}, \code{optimize_order}, \code{output_dir}, \code{verbose},
+\code{debug}, \code{breaker}, \code{keep_traces}, \code{isolate}, \code{threads} and
+\code{no_improve}, and refuses any other field that is set. The control it ran with,
 defaults filled in, is recorded as \code{evaluation$control}.}
 }
 \value{
 A \code{horizons_eval} object (inherits from \code{horizons_data}) with
 \code{evaluation$results}, \code{evaluation$best_config}, \code{evaluation$split}, and
-associated metadata populated, including \code{evaluation$parallelize_over}
-(the axis actually used), \code{evaluation$workers} (the daemons connected
-when the run began; 1 when sequential) and \code{evaluation$recipe} (the
+associated metadata populated, including \code{evaluation$layout} (how the
+run was laid out across the daemons, \code{NULL} when sequential; see
+"Parallelism"), \code{evaluation$workers} (the daemons connected when the
+run began; 1 when sequential) and \code{evaluation$recipe} (the
 \code{sg_window}, its width in cm-1 on the evaluated axis as \code{sg_window_cm},
 and the \code{pca_threshold} every config's recipe ran with) and
 \code{evaluation$response_trim} (the training-partition response trim, or
@@ -130,9 +131,9 @@ written to \verb{<output_dir>/checkpoints/<config_id>.rds} as it finishes, and
 a rerun into the same directory resumes from those files. It raises
 again the warnings the resumed configs raised when they ran, and
 records them and their notes on the \code{log}, as a run from the start
-would; another package's warnings stay on each row's \code{warnings}. Required when
-configs are dispatched to workers, whose daemons also read the configs'
-data from it (see "Parallelism"). A resumed row must have been scored on
+would; another package's warnings stay on each row's \code{warnings}. A
+parallel run needs none, but without one it checkpoints nothing (see
+"Parallelism" for the files its daemons read). A resumed row must have been scored on
 this run's training data (the outcome, the sample ids, which columns hold
 the \code{id}, \code{outcome} and \code{predictor} roles, and the outcome and predictor
 values) and tuned with this run's settings
@@ -152,9 +153,10 @@ tuned with, to pass as \verb{seed =}.
 So re-standardized spectra, a rescaled outcome, or another outcome on the
 same samples is refused rather than resumed, while adding a sibling
 response with \code{add_response()} or a \code{meta} column resumes. Keep one
-\code{output_dir} per outcome, and one run in it at a time: on the configs
-axis a run keeps the configs' data in \verb{<output_dir>/tmp/} while it runs
-and removes them as it exits, and a run removes any an earlier one left
+\code{output_dir} per outcome, and one run in it at a time: when its
+configurations go to the daemons a run keeps the configs' data in
+\verb{<output_dir>/tmp/} while it runs and removes them as it exits, and a
+run removes any an earlier one left
 there (one killed outright leaves its own, and on Windows so can one
 stopped while a daemon was still reading them). A run also keeps there
 each fold's preparation for each feature selection its configurations
@@ -171,9 +173,8 @@ write to
 \code{output_dir} that fails (the directory, the manifest, a checkpoint, the
 configs' data or a fold's preparation) stops the run with
 \code{horizons_error_systemic}, naming the directory, the rows finished so
-far as its \code{results}, on either axis: this session writes every
-checkpoint, on the configs axis as each configuration's row comes back
-from its daemon. The
+far as its \code{results}, at any width: this session writes every
+checkpoint, as each configuration's row comes back from its daemon. The
 ranking \code{metric} is not checked, since
 every row carries all six cross-validated metrics. A row scored under an
 earlier scoring schema, or recording less of the training data and
@@ -198,13 +199,64 @@ daemons; there \code{rf}, \code{xgboost} and \code{lightgbm} fit on
 are the same on any number. On the daemons each fits on one thread, so the
 cores a parallel run uses are the daemons set, and \code{threads} above one
 with \code{allow_par} is refused. It never sets, resizes or resets the
-daemons; on the configs axis it can
-start daemons of its own for a long configuration's folds, on that
-configuration's daemon and within the count set (see "Inner daemons"
-below).
+daemons. With \code{control_horizons(debug = TRUE)} it runs in this session
+whatever \code{allow_par} says.
 
-The user owns the daemons; \code{evaluate()} owns only which axis they are
-applied to, through \code{control_horizons(parallelize_over = )}.
+How a parallel run is laid out is two settings, fixed for the run and
+printed in the progress tree as it starts:
+\itemize{
+\item \code{control_horizons(workers_per_config = )}, default 1: each
+configuration's cross-validation folds run on a group of that many
+daemons, and as many groups as fit run at once. A width above the
+daemons connected is clamped to them, which the tree says.
+\item \code{control_horizons(optimize_order = )}, default \code{TRUE}: configurations
+start longest first, by an estimate of each one's time (the seconds its
+model and feature selection took on a measured grid, scaled to the run's
+rows), so the short ones fill the daemons at the end; \code{FALSE} starts
+them in grid order. The rows come back in configuration order whatever
+order they ran in.
+}
+
+The unit of parallel work is a fold: tune runs a configuration's folds as
+tasks, each carrying every candidate of its grid stage or the one
+candidate of a Bayesian iteration, so a group of \code{w} workers runs each of
+tune's calls on \code{k} folds in \code{ceiling(k / w)} rounds, and workers past \code{k}
+have no fold to run. At the default 5 folds only widths of 1 and 5 leave
+no worker idle in the last round. How each width runs, with \code{n} the
+daemons connected as the run starts:
+\itemize{
+\item 1: each configuration is one task on one daemon, tune running its folds
+in that task; \code{n} at a time.
+\item Between 1 and \code{n}: each configuration's task starts \code{w} daemons of its
+own (inner daemons) on its daemon's machine, for its folds, and takes
+\code{w} of the \code{n} daemons while it runs, its own daemon waiting in tune;
+\code{n \%/\% w} at a time, the remainder idle. A group lives on one machine:
+\code{evaluate()} does not place work, so on daemons spread over several
+machines each daemon's machine needs \code{w} free cores. The inner daemons
+start with the daemon's library paths and one BLAS and OpenMP thread,
+are set up for the configuration as its daemon is (the engines' thread
+options and the configuration's packages), and are reset when the
+configuration's task ends, however it ends; a daemon that dies takes
+them with it. Inner daemons that do not connect within a minute are
+reset, and the configuration runs its folds on its own daemon, with a
+note on the \code{log}. Each inner daemon is a process holding about one
+fold's data, and the configuration's daemon holds the folds' data while
+they run, so a width above 1 uses more memory, not more cores.
+\item \code{n} (or more, clamped): configurations run one at a time in this
+session, in the order above, and tune sends each one's folds to the \code{n}
+daemons directly, so no extra process starts.
+}
+
+The progress tree's first line on the run says how many configurations
+run at once on how many workers, the order, the workers the layout leaves
+without work by construction (the remainder, empty groups when there are
+fewer configurations than groups, and workers past the fold count), the
+rounds of a tune call when the width does not divide the folds, and, when
+there are fewer configurations than groups, the width that would use the
+empty ones. \code{evaluation$layout} records it: \code{workers_per_config} (asked),
+\code{width} (run), \code{groups}, \code{unused}, \code{order} and \code{reruns} (configurations
+run again without their inner daemons, below); \code{NULL} for a run in this
+session.
 
 Before any configuration runs, each fold's recipe is prepared once for
 every configuration that shares its preprocessing and feature selection
@@ -215,93 +267,53 @@ line in the progress tree says how many preparations it built and how
 many it reused. A configuration with no feature selection trains nothing
 on a fold and has none. On a parallel run the preparations are tasks on
 the daemons, one each, longest first, this session writing each as it
-returns: on the configs axis each reads the configs' data from the file
-below and each configuration's daemon reads its own preparations from
-\verb{<output_dir>/tmp/}, and on the resamples axis each preparation's task
-carries its rows. Without an \code{output_dir} they are held in this session
-for the call.
-\itemize{
-\item \code{"configs"}: one task per config on the daemons, with tune running
-sequentially inside each, but for a long config's inner daemons (see
-below). The configs start longest first, by an
-estimate of each one's time (the seconds its model and feature
-selection took on a measured grid, scaled to the run's rows), so the
-short ones fill the daemons at the end; the rows come back
-in configuration order whatever order they finish in. At most one
-config per connected daemon is in flight, and a config with inner
-daemons holds as many. The configs' data are written
-once, to a file in \verb{<output_dir>/tmp/}, which each config's daemon
-reads, so this session holds no copy of a running config's data; the
-file is removed when \code{evaluate()} returns or stops. The daemons must
-reach \code{output_dir} at the path this session gives them (on another
-machine, a file system shared at that path), and a daemon that cannot
-read the file stops the run with \code{horizons_error_systemic}, the rows
-finished so far as its \code{results}. The mode for a large config grid on a
-many-core machine.
-\item \code{"resamples"}: configs run sequentially, once the fold preparations have
-run on the daemons; inside each, tune runs the CV folds' fits on the
-daemons. Useful width is capped at \code{cv_folds}. The mode for a few cores
-and a short grid.
-\item \code{"auto"} (default): \code{"configs"} when the number of configs is at least
-\code{cv_folds} and there is an \code{output_dir} to checkpoint into, otherwise
-\code{"resamples"}. Derived from the measured cost model: configs wins
-whenever \code{n_configs} exceeds the effective inner speedup, which is
-bounded by \code{cv_folds}, and always once it exceeds the worker count, so
-the worker count cancels. \code{"configs"} asked for explicitly without an
-\code{output_dir} is refused before anything runs (#233).
-}
+returns.
 
-Inner daemons. On the configs axis a run waits on its longest config, so a
-config whose expected share of the run's work is more than 0.75 / n (n
-the daemons connected) runs its folds on inner daemons: \code{evaluate()}
-starts them inside that config's task, on its daemon, as many as the
-smallest divisor of \code{cv_folds}, at most n, that brings its share under
-that, else the largest, and keeps that many daemons from other configs
-while it runs, so no more than n cores are busy. Its daemon waits in tune
-while they fit the folds. With the default 5 folds nothing splits on
-fewer than 5 daemons. The inner daemons start with the daemon's library
-paths and one BLAS and OpenMP thread, are set up for the config as its
-daemon is (the engines' thread options and the config's packages), and
-are reset when the config's task ends, however it ends; a daemon that
-dies takes them with it. Inner daemons that do not connect within a
-minute are reset, and the config runs its folds on its own daemon, with a
-note on the \code{log}. The configs that run on inner daemons, and on how
-many, are a line in the progress tree and a note on the \code{log}.
-\code{control_horizons(inner_daemons = FALSE)}, or \code{options(horizons.inner_daemons = FALSE)}, runs every config on one daemon, which the \code{log} notes when a
-config would have had inner daemons. A split never uses more cores than
-the daemons set, but it uses more memory: each inner daemon is a process
-of its own holding about one fold's data, and the config's daemon holds
-the folds' data while they run. An inner daemon that stops while its
-config runs (killed for memory, say) does not stop the run: the config is
-run again on its own daemon, without inner daemons, once, which gives the
-row an unsplit run gives, and the \code{log} notes it, with what the system
-counted of the cause (below), and the progress tree's summary says how
-many ran again.
+When configurations go to the daemons (a width below \code{n}), the session
+writes what every task shares (the configurations' data) to one file,
+once, and each configuration's daemon reads it and its own fold
+preparations from the same directory, so this session holds no copy of a
+running configuration's data. With an \code{output_dir} the directory is
+\verb{<output_dir>/tmp/}; without one it is a directory of this call's own
+under the session's \code{tempdir()}, removed whole however \code{evaluate()}
+exits, so a large run without an \code{output_dir} needs the room there for
+its fold preparations. The daemons read the files at the paths this
+session gives them, so they must share its file system: true of local
+daemons, and daemons on another machine need an \code{output_dir} on a file
+system shared at that path. A daemon that cannot read a file stops the
+run with \code{horizons_error_systemic}, the rows finished so far as its
+\code{results}. The data file is removed when \code{evaluate()} returns or stops.
+At the full width each fold preparation's task carries its rows, and no
+file is written but those \code{output_dir} keeps. Without an \code{output_dir}
+and with no configuration sent to the daemons the preparations are held
+in this session for the call.
 
 Every process that fits runs BLAS and OpenMP on one thread, as is usual
 for a pool inside a pool: the inner daemons from their start, and each
-daemon while a config's task or a fold preparation's runs on it, set at
-run time through \code{RhpcBLASctl} and put back as the task ends. A config's
-results are then the same split or not. Without \code{RhpcBLASctl} a config's
-daemon keeps the threads it was started with, so when those are more
-than one a split config's results can differ from the unsplit run's in
-floating-point rounding; the run then says so once, in the progress tree
-and on the \code{log}, with how to pin them: install \code{RhpcBLASctl}, or call
+daemon while a configuration's task or a fold preparation's runs on it,
+set at run time through \code{RhpcBLASctl} and put back as the task ends. A
+configuration's results are then the same at any width. Without
+\code{RhpcBLASctl} a configuration's daemon keeps the threads it was started
+with, so when those are more than one a configuration on inner daemons
+can differ from the same run without them in floating-point rounding; the
+run then says so once, in the progress tree and on the \code{log}, with how to
+pin them: install \code{RhpcBLASctl}, or call
 \code{Sys.setenv(OPENBLAS_NUM_THREADS = 1)} before \code{mirai::daemons()}.
 
-Results do not depend on the backend, the number of daemons, which daemon
-runs a configuration or the order the work finishes in: every draw is
-seeded from the run's \code{seed} and its own name, where it is made, and each
-\code{cubist} fit runs in a process of its own (see "Isolated fits" below),
-unless \code{control_horizons(isolate = FALSE)}; without \code{RhpcBLASctl}, a
-config run on inner daemons can differ in rounding (above). The daemons'
-own seed (\code{mirai::daemons(seed = )}) has no effect on them.
+Results do not depend on the backend, the number of daemons, the width,
+the order, which daemon runs a configuration or the order the work
+finishes in: every draw is seeded from the run's \code{seed} and its own name,
+where it is made, and each \code{cubist} fit runs in a process of its own (see
+"Isolated fits" below), unless \code{control_horizons(isolate = FALSE)};
+without \code{RhpcBLASctl}, a configuration on inner daemons can differ in
+rounding (above). The daemons' own seed (\code{mirai::daemons(seed = )}) has
+no effect on them.
 
-\if{html}{\out{<div class="sourceCode">}}\preformatted{# Laptop: four cores, parallelise the folds inside each config.
+\if{html}{\out{<div class="sourceCode">}}\preformatted{# Laptop: four cores, a short grid; each configuration's folds on all four.
 mirai::daemons(4)
-hd |> evaluate(control = control_horizons(allow_par = TRUE, parallelize_over = "resamples"))
+hd |> evaluate(control = control_horizons(allow_par = TRUE, workers_per_config = 4))
 
-# Thirty cores, one config per daemon, checkpointed.
+# Thirty cores, one configuration per daemon, checkpointed.
 mirai::daemons(30)
 hd |> evaluate(control = control_horizons(allow_par = TRUE, output_dir = "output/run"))
 
@@ -315,100 +327,104 @@ on exit. Daemons are processes of their own: they start with the
 environment variables the session had when \code{mirai::daemons()} was called
 (\code{OMP_NUM_THREADS}, \code{OPENBLAS_NUM_THREADS}), not its in-process settings,
 so a thread count set in the session with \code{options()} or \code{RhpcBLASctl}
-does not reach them; each configuration's task on the configs axis, and
-each fold preparation's on either axis, sets data.table's and ranger's
-threads to one itself, and BLAS's and OpenMP's through \code{RhpcBLASctl} when
-it is installed, and puts all four back as it ends (see "Inner daemons"
-above). On either axis the daemons load the
-\emph{installed} package, so a parallel run refuses, before anything is drawn,
-under \code{devtools::load_all()}. Every daemon connected is then asked, one
-task each, which horizons it loads and whether it can load the packages
-the configurations need; a daemon on another version of horizons is
-refused (\code{horizons_error_dependency}), and so is one that lacks a package
+does not reach them; each configuration's task, and each fold
+preparation's, sets data.table's and ranger's threads to one itself, and
+BLAS's and OpenMP's through \code{RhpcBLASctl} when it is installed, and puts
+all four back as it ends. At any width the daemons load the \emph{installed}
+package, so a parallel run refuses, before anything is drawn, under
+\code{devtools::load_all()}. Every daemon connected is then asked, one task
+each, which horizons it loads and whether it can load the packages the
+configurations need; a daemon on another version of horizons is refused
+(\code{horizons_error_dependency}), and so is one that lacks a package
 (\code{horizons_error_missing_package}, naming each and how many daemons lack
-it). A daemon set with \code{maxtasks} spends one task on the check, and, on
-the resamples axis, two more for each Bayesian search of a model whose
-fits are isolated, one before the search and one after. With
-\code{control_horizons(debug = TRUE)}, \code{evaluate()} runs in this session
-whatever \code{allow_par} says.
+it). A daemon set with \code{maxtasks} spends one task on the check, and, when
+tune's folds run on the daemons, two more for each Bayesian search of a
+model whose fits are isolated, one before the search and one after.
 
 A daemon that dies stops the run with \code{horizons_error_systemic}, the rows
-finished so far as its \code{results} (and in \code{output_dir}): on the configs
-axis when its configuration's task comes back as mirai's \code{errorValue} 19,
-and on the resamples axis when fewer daemons are connected after a
-configuration than before it, since tune reads a death as a failure of
-its own. That count cannot tell a death from a daemon exiting under
-\code{maxtasks}, \code{idletime} or \code{walltime}, so on the resamples axis such an exit
-stops the run too; on the configs axis it narrows the dispatch. When work
-remains and no daemon is connected, or on the resamples axis fewer than
-two as a configuration starts (tune would run it sequentially), the run
-stops with \code{horizons_error_no_daemons} (also \code{horizons_error_systemic}),
-the rows so far as its \code{results}: mirai does not start again a daemon
-that exits under those settings, so set daemons without them for a long
-run, or launch more with \code{mirai::launch_local()}. Two waits are tune's, not
+finished so far as its \code{results} (and in \code{output_dir}): when its
+configuration's task comes back as mirai's \code{errorValue} 19, and at the
+full width when fewer daemons are connected after a configuration than
+before it, since tune reads a death as a failure of its own. That count
+cannot tell a death from a daemon exiting under \code{maxtasks}, \code{idletime} or
+\code{walltime}, so at the full width such an exit stops the run too; below
+it, it narrows the dispatch. When work remains and no daemon is
+connected, or at the full width fewer than two as a configuration starts
+(tune would run it sequentially), the run stops with
+\code{horizons_error_no_daemons} (also \code{horizons_error_systemic}), the rows so
+far as its \code{results}: mirai does not start again a daemon that exits
+under those settings, so set daemons without them for a long run, or
+launch more with \code{mirai::launch_local()}. Two waits are tune's, not
 \code{evaluate()}'s: a pool whose daemons all exit during one of tune's calls
-on the resamples axis waits inside tune, and a daemon whose library loses
-a package after the check fails the configurations it runs there with
+at the full width waits inside tune, and a daemon whose library loses a
+package after the check fails the configurations it runs there with
 tune's "Argument 1 must be a data frame or a named atomic vector", which
-does not name the package (on the configs axis it stops the run as
-systemic).
+does not name the package (below the full width it stops the run as
+systemic). An inner daemon that stops while its configuration runs
+(killed for memory, say) does not stop the run: the configuration runs
+again on its own daemon, without inner daemons, once, which gives the row
+the group would have given; its \code{w} daemons stay held until it ends, the
+\code{log} notes it, with what the system counted of the cause (below), the
+progress tree's summary says how many ran again, and
+\code{evaluation$layout$reruns} counts them.
 
-When the configs axis stops, by an error, an interrupt or a stop of its
-own, it cancels the configurations still running on the daemons. Each
-configuration's checkpoint is written in this session as its row comes
-back, so one the stop cancels writes nothing, and one whose row had not
-come back yet is evaluated again by a resumed run; a checkpoint is
+When configurations on the daemons stop, by an error, an interrupt or a
+stop of \code{evaluate()}'s own, it cancels the configurations still running.
+Each configuration's checkpoint is written in this session as its row
+comes back, so one the stop cancels writes nothing, and one whose row had
+not come back yet is evaluated again by a resumed run; a checkpoint is
 written whole or not at all, so one an interrupt reaches mid-write is
-either complete or absent. A run stopped while its fold
-preparations run cancels those still running the same way, on either
-axis; a cancelled one writes nothing, since this session writes each. A
-configuration on inner daemons ends them as its task is cancelled. A
-configuration in an isolated fit (each \code{cubist} fit; see "Isolated fits")
-stops at once, its fit's process ended with it. One inside another
-compiled fit (an xgboost fit, say) stops only when that fit returns, its
-daemon busy until then, and writes nothing. On the resamples
-axis the folds' tasks are tune's, which \code{evaluate()} does not cancel: they
-run to their end on the daemons, and write nothing. The cancellation and
-the longest-first start both need mirai's dispatcher, which mirai keeps
-unless \code{dispatcher = FALSE} is set. On daemons set that way the configs
-axis runs as asked, but each configuration goes to the next daemon in
-turn as it is sent, free or not, and those running when the run stops go
-on to their end, their rows not kept (no checkpoint is written for them,
-so a resumed run evaluates them again), while those queued behind them
-end as they start, since the configs' data are gone. \code{evaluate()} warns
-of it once, with class
+either complete or absent. A run stopped while its fold preparations run
+cancels those still running the same way, at any width; a cancelled one
+writes nothing, since this session writes each. A configuration on inner
+daemons ends them as its task is cancelled. A configuration in an
+isolated fit (each \code{cubist} fit; see "Isolated fits") stops at once, its
+fit's process ended with it. One inside another compiled fit (an xgboost
+fit, say) stops only when that fit returns, its daemon busy until then,
+and writes nothing. At the full width the folds' tasks are tune's, which
+\code{evaluate()} does not cancel: they run to their end on the daemons, and
+write nothing. The cancellation and the longest-first start both need
+mirai's dispatcher, which mirai keeps unless \code{dispatcher = FALSE} is set.
+On daemons set that way the run goes as asked, but each configuration
+goes to the next daemon in turn as it is sent, free or not, and those
+running when the run stops go on to their end, their rows not kept (no
+checkpoint is written for them, so a resumed run evaluates them again),
+while those queued behind them end as they start, since the configs'
+data are gone. \code{evaluate()} warns of it once, with class
 \code{horizons_warning_input}; the warning is also a row of the object's
 \code{log}, and under \code{verbose} the progress tree's parallel line says "no
 dispatcher" before any configuration runs, so a run that is stopped
-shows it too. On the resamples axis a run with fold preparations, which
-run as tasks of the same kind, is warned of the same way.
+shows it too. At the full width a run with fold preparations, which run
+as tasks of the same kind, is warned of the same way.
 
-mirai relays no warning, message or output from a task. On the configs
-axis what a configuration's unit records reaches the \code{log} as on the
+mirai relays no warning, message or output from a task. What a
+configuration's unit records on a daemon reaches the \code{log} as on the
 sequential path, and a warning raised in its task before the unit runs
 (while the configuration's packages load, say) is kept on the
-configuration's \code{warnings}, with the unit's. Messages and printed output are
-not relayed, and a warning raised while a daemon loads horizons itself is
-dropped.
+configuration's \code{warnings}, with the unit's. Messages and printed output
+are not relayed, and a warning raised while a daemon loads horizons
+itself is dropped.
 
-\code{evaluate()} does not check memory: how many daemons to set is the
-user's. Each daemon holds a copy of the run's data and, while it fits a
-model whose fits are isolated, that fit's process beside it, and a config
-on inner daemons adds them (see "Inner daemons"). When a run needs more
-memory than the machine or its job allows, then depending on the system
-it slows down while memory swaps, or a daemon is killed (by the kernel's
-out-of-memory killer, or by the job's memory limit, and the kill can stop
-this session too, with no message), or an allocation fails with an R
-error. A daemon of the pool that dies stops the run as above; an inner
-daemon that dies costs its config a second run (see "Inner daemons"). On
-the configs axis the stop says memory ran out when the system counted an
-out-of-memory kill while the config ran (Linux, with cgroup v2), and
-otherwise names the usual causes, memory or an engine crashing, and
-claims neither. On the resamples axis, where a daemon exiting under
+\code{evaluate()} does not check memory: how many daemons to set, and how
+wide each configuration's group is, is the user's. Each daemon holds a
+copy of the run's data and, while it fits a model whose fits are
+isolated, that fit's process beside it, and a configuration on inner
+daemons adds them (above). When a run needs more memory than the machine
+or its job allows, then depending on the system it slows down while
+memory swaps, or a daemon is killed (by the kernel's out-of-memory
+killer, or by the job's memory limit, and the kill can stop this session
+too, with no message), or an allocation fails with an R error. A daemon
+of the pool that dies stops the run as above; an inner daemon that dies
+costs its configuration a second run (above). When a configuration's
+task dies the stop says memory ran out when the system counted an
+out-of-memory kill while the configuration ran (Linux, with cgroup v2),
+and otherwise names the usual causes, memory or an engine crashing, and
+claims neither. At the full width, where a daemon exiting under
 \code{maxtasks} looks the same, it says fewer daemons were connected after the
-config than before it, and says memory ran out only when the count rose.
-A stopped run keeps the configs that finished in \code{output_dir}, and calling
-\code{evaluate()} again with it, on fewer daemons, resumes from them.
+configuration than before it, and says memory ran out only when the count
+rose. A stopped run keeps the configurations that finished in
+\code{output_dir}, and calling \code{evaluate()} again with it, on fewer daemons,
+resumes from them.
 }
 
 \section{Isolated fits}{
@@ -420,8 +436,8 @@ carries the generator behind its neighbour step's distance cutoff, and
 memory, across fits. Its results then depend on the seed alone, and a
 long run's memory does not grow with its fits. The fitted model comes
 back to the process that asked for it and predicts there. This holds
-wherever the fit runs: in this session, on a configs-axis daemon, or in
-one of tune's fold tasks on the resamples axis, where each daemon fitting
+wherever the fit runs: in this session, on a configuration's daemon, or in
+one of tune's fold tasks at the full width or on inner daemons, where each daemon fitting
 a \code{cubist} fold has its fit's process beside it. Starting the process
 costs about 0.7 s a fit, measured on Linux. A fit's warnings and errors are raised
 in the process that asked, with their classes, so a configuration records
@@ -491,13 +507,13 @@ the rows so far as its \code{results}, and their failures are not
 checkpointed. A failure that belongs to one model, one transformation,
 one preprocessing method or one feature selection (one selection's fold
 preparation, say) never stops the run, whatever order the configurations
-run in: its configurations fail, and the rest run. On the configs axis
-the first configurations are the first to finish, and the stop cancels
-those still running. A daemon that lacks a package the
+run in: its configurations fail, and the rest run. The first
+configurations are the first to finish, in the order the run starts them
+(see "Parallelism"), and a stop cancels those still running. A daemon that lacks a package the
 configurations need, which this session has, is refused before the run
 (\code{horizons_error_missing_package}, see "Parallelism"); one found lacking
-it mid-run stops the run as systemic on the configs axis, and on the
-resamples axis fails the configurations it runs with tune's error. An
+it mid-run stops the run as systemic below the full width, and at it
+fails the configurations it runs with tune's error. An
 isolated fit whose process dies fails its configuration with
 \code{horizons_error_process_died} (see "Isolated fits").
 So does a daemon that dies, during a Bayesian iteration too (see

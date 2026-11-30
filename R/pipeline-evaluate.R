@@ -52,9 +52,9 @@
 #' @param control A [control_horizons()] object: how the run goes, and,
 #'   through `isolate` and `no_improve`, part of what it computes (see
 #'   [control_horizons()]). `evaluate()` reads `allow_par`,
-#'   `parallelize_over`, `output_dir`, `verbose`, `debug`, `breaker`,
-#'   `keep_traces`, `isolate`, `inner_daemons`, `threads` and `no_improve`,
-#'   and refuses any other field that is set. The control it ran with,
+#'   `workers_per_config`, `optimize_order`, `output_dir`, `verbose`,
+#'   `debug`, `breaker`, `keep_traces`, `isolate`, `threads` and
+#'   `no_improve`, and refuses any other field that is set. The control it ran with,
 #'   defaults filled in, is recorded as `evaluation$control`.
 #'
 #' @section The Bayesian search's stopping rule:
@@ -74,9 +74,9 @@
 #'   a rerun into the same directory resumes from those files. It raises
 #'   again the warnings the resumed configs raised when they ran, and
 #'   records them and their notes on the `log`, as a run from the start
-#'   would; another package's warnings stay on each row's `warnings`. Required when
-#'   configs are dispatched to workers, whose daemons also read the configs'
-#'   data from it (see "Parallelism"). A resumed row must have been scored on
+#'   would; another package's warnings stay on each row's `warnings`. A
+#'   parallel run needs none, but without one it checkpoints nothing (see
+#'   "Parallelism" for the files its daemons read). A resumed row must have been scored on
 #'   this run's training data (the outcome, the sample ids, which columns hold
 #'   the `id`, `outcome` and `predictor` roles, and the outcome and predictor
 #'   values) and tuned with this run's settings
@@ -96,9 +96,10 @@
 #'   So re-standardized spectra, a rescaled outcome, or another outcome on the
 #'   same samples is refused rather than resumed, while adding a sibling
 #'   response with `add_response()` or a `meta` column resumes. Keep one
-#'   `output_dir` per outcome, and one run in it at a time: on the configs
-#'   axis a run keeps the configs' data in `<output_dir>/tmp/` while it runs
-#'   and removes them as it exits, and a run removes any an earlier one left
+#'   `output_dir` per outcome, and one run in it at a time: when its
+#'   configurations go to the daemons a run keeps the configs' data in
+#'   `<output_dir>/tmp/` while it runs and removes them as it exits, and a
+#'   run removes any an earlier one left
 #'   there (one killed outright leaves its own, and on Windows so can one
 #'   stopped while a daemon was still reading them). A run also keeps there
 #'   each fold's preparation for each feature selection its configurations
@@ -115,9 +116,8 @@
 #'   `output_dir` that fails (the directory, the manifest, a checkpoint, the
 #'   configs' data or a fold's preparation) stops the run with
 #'   `horizons_error_systemic`, naming the directory, the rows finished so
-#'   far as its `results`, on either axis: this session writes every
-#'   checkpoint, on the configs axis as each configuration's row comes back
-#'   from its daemon. The
+#'   far as its `results`, at any width: this session writes every
+#'   checkpoint, as each configuration's row comes back from its daemon. The
 #'   ranking `metric` is not checked, since
 #'   every row carries all six cross-validated metrics. A row scored under an
 #'   earlier scoring schema, or recording less of the training data and
@@ -140,13 +140,62 @@
 #' are the same on any number. On the daemons each fits on one thread, so the
 #' cores a parallel run uses are the daemons set, and `threads` above one
 #' with `allow_par` is refused. It never sets, resizes or resets the
-#' daemons; on the configs axis it can
-#' start daemons of its own for a long configuration's folds, on that
-#' configuration's daemon and within the count set (see "Inner daemons"
-#' below).
+#' daemons. With `control_horizons(debug = TRUE)` it runs in this session
+#' whatever `allow_par` says.
 #'
-#' The user owns the daemons; `evaluate()` owns only which axis they are
-#' applied to, through `control_horizons(parallelize_over = )`.
+#' How a parallel run is laid out is two settings, fixed for the run and
+#' printed in the progress tree as it starts:
+#'
+#' * `control_horizons(workers_per_config = )`, default 1: each
+#'   configuration's cross-validation folds run on a group of that many
+#'   daemons, and as many groups as fit run at once. A width above the
+#'   daemons connected is clamped to them, which the tree says.
+#' * `control_horizons(optimize_order = )`, default `TRUE`: configurations
+#'   start longest first, by an estimate of each one's time (the seconds its
+#'   model and feature selection took on a measured grid, scaled to the run's
+#'   rows), so the short ones fill the daemons at the end; `FALSE` starts
+#'   them in grid order. The rows come back in configuration order whatever
+#'   order they ran in.
+#'
+#' The unit of parallel work is a fold: tune runs a configuration's folds as
+#' tasks, each carrying every candidate of its grid stage or the one
+#' candidate of a Bayesian iteration, so a group of `w` workers runs each of
+#' tune's calls on `k` folds in `ceiling(k / w)` rounds, and workers past `k`
+#' have no fold to run. At the default 5 folds only widths of 1 and 5 leave
+#' no worker idle in the last round. How each width runs, with `n` the
+#' daemons connected as the run starts:
+#'
+#' * 1: each configuration is one task on one daemon, tune running its folds
+#'   in that task; `n` at a time.
+#' * Between 1 and `n`: each configuration's task starts `w` daemons of its
+#'   own (inner daemons) on its daemon's machine, for its folds, and takes
+#'   `w` of the `n` daemons while it runs, its own daemon waiting in tune;
+#'   `n %/% w` at a time, the remainder idle. A group lives on one machine:
+#'   `evaluate()` does not place work, so on daemons spread over several
+#'   machines each daemon's machine needs `w` free cores. The inner daemons
+#'   start with the daemon's library paths and one BLAS and OpenMP thread,
+#'   are set up for the configuration as its daemon is (the engines' thread
+#'   options and the configuration's packages), and are reset when the
+#'   configuration's task ends, however it ends; a daemon that dies takes
+#'   them with it. Inner daemons that do not connect within a minute are
+#'   reset, and the configuration runs its folds on its own daemon, with a
+#'   note on the `log`. Each inner daemon is a process holding about one
+#'   fold's data, and the configuration's daemon holds the folds' data while
+#'   they run, so a width above 1 uses more memory, not more cores.
+#' * `n` (or more, clamped): configurations run one at a time in this
+#'   session, in the order above, and tune sends each one's folds to the `n`
+#'   daemons directly, so no extra process starts.
+#'
+#' The progress tree's first line on the run says how many configurations
+#' run at once on how many workers, the order, the workers the layout leaves
+#' without work by construction (the remainder, empty groups when there are
+#' fewer configurations than groups, and workers past the fold count), the
+#' rounds of a tune call when the width does not divide the folds, and, when
+#' there are fewer configurations than groups, the width that would use the
+#' empty ones. `evaluation$layout` records it: `workers_per_config` (asked),
+#' `width` (run), `groups`, `unused`, `order` and `reruns` (configurations
+#' run again without their inner daemons, below); `NULL` for a run in this
+#' session.
 #'
 #' Before any configuration runs, each fold's recipe is prepared once for
 #' every configuration that shares its preprocessing and feature selection
@@ -157,94 +206,54 @@
 #' many it reused. A configuration with no feature selection trains nothing
 #' on a fold and has none. On a parallel run the preparations are tasks on
 #' the daemons, one each, longest first, this session writing each as it
-#' returns: on the configs axis each reads the configs' data from the file
-#' below and each configuration's daemon reads its own preparations from
-#' `<output_dir>/tmp/`, and on the resamples axis each preparation's task
-#' carries its rows. Without an `output_dir` they are held in this session
-#' for the call.
+#' returns.
 #'
-#' * `"configs"`: one task per config on the daemons, with tune running
-#'   sequentially inside each, but for a long config's inner daemons (see
-#'   below). The configs start longest first, by an
-#'   estimate of each one's time (the seconds its model and feature
-#'   selection took on a measured grid, scaled to the run's rows), so the
-#'   short ones fill the daemons at the end; the rows come back
-#'   in configuration order whatever order they finish in. At most one
-#'   config per connected daemon is in flight, and a config with inner
-#'   daemons holds as many. The configs' data are written
-#'   once, to a file in `<output_dir>/tmp/`, which each config's daemon
-#'   reads, so this session holds no copy of a running config's data; the
-#'   file is removed when `evaluate()` returns or stops. The daemons must
-#'   reach `output_dir` at the path this session gives them (on another
-#'   machine, a file system shared at that path), and a daemon that cannot
-#'   read the file stops the run with `horizons_error_systemic`, the rows
-#'   finished so far as its `results`. The mode for a large config grid on a
-#'   many-core machine.
-#' * `"resamples"`: configs run sequentially, once the fold preparations have
-#'   run on the daemons; inside each, tune runs the CV folds' fits on the
-#'   daemons. Useful width is capped at `cv_folds`. The mode for a few cores
-#'   and a short grid.
-#' * `"auto"` (default): `"configs"` when the number of configs is at least
-#'   `cv_folds` and there is an `output_dir` to checkpoint into, otherwise
-#'   `"resamples"`. Derived from the measured cost model: configs wins
-#'   whenever `n_configs` exceeds the effective inner speedup, which is
-#'   bounded by `cv_folds`, and always once it exceeds the worker count, so
-#'   the worker count cancels. `"configs"` asked for explicitly without an
-#'   `output_dir` is refused before anything runs (#233).
-#'
-#' Inner daemons. On the configs axis a run waits on its longest config, so a
-#' config whose expected share of the run's work is more than 0.75 / n (n
-#' the daemons connected) runs its folds on inner daemons: `evaluate()`
-#' starts them inside that config's task, on its daemon, as many as the
-#' smallest divisor of `cv_folds`, at most n, that brings its share under
-#' that, else the largest, and keeps that many daemons from other configs
-#' while it runs, so no more than n cores are busy. Its daemon waits in tune
-#' while they fit the folds. With the default 5 folds nothing splits on
-#' fewer than 5 daemons. The inner daemons start with the daemon's library
-#' paths and one BLAS and OpenMP thread, are set up for the config as its
-#' daemon is (the engines' thread options and the config's packages), and
-#' are reset when the config's task ends, however it ends; a daemon that
-#' dies takes them with it. Inner daemons that do not connect within a
-#' minute are reset, and the config runs its folds on its own daemon, with a
-#' note on the `log`. The configs that run on inner daemons, and on how
-#' many, are a line in the progress tree and a note on the `log`.
-#' `control_horizons(inner_daemons = FALSE)`, or `options(horizons.inner_daemons
-#' = FALSE)`, runs every config on one daemon, which the `log` notes when a
-#' config would have had inner daemons. A split never uses more cores than
-#' the daemons set, but it uses more memory: each inner daemon is a process
-#' of its own holding about one fold's data, and the config's daemon holds
-#' the folds' data while they run. An inner daemon that stops while its
-#' config runs (killed for memory, say) does not stop the run: the config is
-#' run again on its own daemon, without inner daemons, once, which gives the
-#' row an unsplit run gives, and the `log` notes it, with what the system
-#' counted of the cause (below), and the progress tree's summary says how
-#' many ran again.
+#' When configurations go to the daemons (a width below `n`), the session
+#' writes what every task shares (the configurations' data) to one file,
+#' once, and each configuration's daemon reads it and its own fold
+#' preparations from the same directory, so this session holds no copy of a
+#' running configuration's data. With an `output_dir` the directory is
+#' `<output_dir>/tmp/`; without one it is a directory of this call's own
+#' under the session's `tempdir()`, removed whole however `evaluate()`
+#' exits, so a large run without an `output_dir` needs the room there for
+#' its fold preparations. The daemons read the files at the paths this
+#' session gives them, so they must share its file system: true of local
+#' daemons, and daemons on another machine need an `output_dir` on a file
+#' system shared at that path. A daemon that cannot read a file stops the
+#' run with `horizons_error_systemic`, the rows finished so far as its
+#' `results`. The data file is removed when `evaluate()` returns or stops.
+#' At the full width each fold preparation's task carries its rows, and no
+#' file is written but those `output_dir` keeps. Without an `output_dir`
+#' and with no configuration sent to the daemons the preparations are held
+#' in this session for the call.
 #'
 #' Every process that fits runs BLAS and OpenMP on one thread, as is usual
 #' for a pool inside a pool: the inner daemons from their start, and each
-#' daemon while a config's task or a fold preparation's runs on it, set at
-#' run time through `RhpcBLASctl` and put back as the task ends. A config's
-#' results are then the same split or not. Without `RhpcBLASctl` a config's
-#' daemon keeps the threads it was started with, so when those are more
-#' than one a split config's results can differ from the unsplit run's in
-#' floating-point rounding; the run then says so once, in the progress tree
-#' and on the `log`, with how to pin them: install `RhpcBLASctl`, or call
+#' daemon while a configuration's task or a fold preparation's runs on it,
+#' set at run time through `RhpcBLASctl` and put back as the task ends. A
+#' configuration's results are then the same at any width. Without
+#' `RhpcBLASctl` a configuration's daemon keeps the threads it was started
+#' with, so when those are more than one a configuration on inner daemons
+#' can differ from the same run without them in floating-point rounding; the
+#' run then says so once, in the progress tree and on the `log`, with how to
+#' pin them: install `RhpcBLASctl`, or call
 #' `Sys.setenv(OPENBLAS_NUM_THREADS = 1)` before `mirai::daemons()`.
 #'
-#' Results do not depend on the backend, the number of daemons, which daemon
-#' runs a configuration or the order the work finishes in: every draw is
-#' seeded from the run's `seed` and its own name, where it is made, and each
-#' `cubist` fit runs in a process of its own (see "Isolated fits" below),
-#' unless `control_horizons(isolate = FALSE)`; without `RhpcBLASctl`, a
-#' config run on inner daemons can differ in rounding (above). The daemons'
-#' own seed (`mirai::daemons(seed = )`) has no effect on them.
+#' Results do not depend on the backend, the number of daemons, the width,
+#' the order, which daemon runs a configuration or the order the work
+#' finishes in: every draw is seeded from the run's `seed` and its own name,
+#' where it is made, and each `cubist` fit runs in a process of its own (see
+#' "Isolated fits" below), unless `control_horizons(isolate = FALSE)`;
+#' without `RhpcBLASctl`, a configuration on inner daemons can differ in
+#' rounding (above). The daemons' own seed (`mirai::daemons(seed = )`) has
+#' no effect on them.
 #'
 #' ```
-#' # Laptop: four cores, parallelise the folds inside each config.
+#' # Laptop: four cores, a short grid; each configuration's folds on all four.
 #' mirai::daemons(4)
-#' hd |> evaluate(control = control_horizons(allow_par = TRUE, parallelize_over = "resamples"))
+#' hd |> evaluate(control = control_horizons(allow_par = TRUE, workers_per_config = 4))
 #'
-#' # Thirty cores, one config per daemon, checkpointed.
+#' # Thirty cores, one configuration per daemon, checkpointed.
 #' mirai::daemons(30)
 #' hd |> evaluate(control = control_horizons(allow_par = TRUE, output_dir = "output/run"))
 #'
@@ -258,100 +267,104 @@
 #' environment variables the session had when `mirai::daemons()` was called
 #' (`OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`), not its in-process settings,
 #' so a thread count set in the session with `options()` or `RhpcBLASctl`
-#' does not reach them; each configuration's task on the configs axis, and
-#' each fold preparation's on either axis, sets data.table's and ranger's
-#' threads to one itself, and BLAS's and OpenMP's through `RhpcBLASctl` when
-#' it is installed, and puts all four back as it ends (see "Inner daemons"
-#' above). On either axis the daemons load the
-#' *installed* package, so a parallel run refuses, before anything is drawn,
-#' under `devtools::load_all()`. Every daemon connected is then asked, one
-#' task each, which horizons it loads and whether it can load the packages
-#' the configurations need; a daemon on another version of horizons is
-#' refused (`horizons_error_dependency`), and so is one that lacks a package
+#' does not reach them; each configuration's task, and each fold
+#' preparation's, sets data.table's and ranger's threads to one itself, and
+#' BLAS's and OpenMP's through `RhpcBLASctl` when it is installed, and puts
+#' all four back as it ends. At any width the daemons load the *installed*
+#' package, so a parallel run refuses, before anything is drawn, under
+#' `devtools::load_all()`. Every daemon connected is then asked, one task
+#' each, which horizons it loads and whether it can load the packages the
+#' configurations need; a daemon on another version of horizons is refused
+#' (`horizons_error_dependency`), and so is one that lacks a package
 #' (`horizons_error_missing_package`, naming each and how many daemons lack
-#' it). A daemon set with `maxtasks` spends one task on the check, and, on
-#' the resamples axis, two more for each Bayesian search of a model whose
-#' fits are isolated, one before the search and one after. With
-#' `control_horizons(debug = TRUE)`, `evaluate()` runs in this session
-#' whatever `allow_par` says.
+#' it). A daemon set with `maxtasks` spends one task on the check, and, when
+#' tune's folds run on the daemons, two more for each Bayesian search of a
+#' model whose fits are isolated, one before the search and one after.
 #'
 #' A daemon that dies stops the run with `horizons_error_systemic`, the rows
-#' finished so far as its `results` (and in `output_dir`): on the configs
-#' axis when its configuration's task comes back as mirai's `errorValue` 19,
-#' and on the resamples axis when fewer daemons are connected after a
-#' configuration than before it, since tune reads a death as a failure of
-#' its own. That count cannot tell a death from a daemon exiting under
-#' `maxtasks`, `idletime` or `walltime`, so on the resamples axis such an exit
-#' stops the run too; on the configs axis it narrows the dispatch. When work
-#' remains and no daemon is connected, or on the resamples axis fewer than
-#' two as a configuration starts (tune would run it sequentially), the run
-#' stops with `horizons_error_no_daemons` (also `horizons_error_systemic`),
-#' the rows so far as its `results`: mirai does not start again a daemon
-#' that exits under those settings, so set daemons without them for a long
-#' run, or launch more with `mirai::launch_local()`. Two waits are tune's, not
+#' finished so far as its `results` (and in `output_dir`): when its
+#' configuration's task comes back as mirai's `errorValue` 19, and at the
+#' full width when fewer daemons are connected after a configuration than
+#' before it, since tune reads a death as a failure of its own. That count
+#' cannot tell a death from a daemon exiting under `maxtasks`, `idletime` or
+#' `walltime`, so at the full width such an exit stops the run too; below
+#' it, it narrows the dispatch. When work remains and no daemon is
+#' connected, or at the full width fewer than two as a configuration starts
+#' (tune would run it sequentially), the run stops with
+#' `horizons_error_no_daemons` (also `horizons_error_systemic`), the rows so
+#' far as its `results`: mirai does not start again a daemon that exits
+#' under those settings, so set daemons without them for a long run, or
+#' launch more with `mirai::launch_local()`. Two waits are tune's, not
 #' `evaluate()`'s: a pool whose daemons all exit during one of tune's calls
-#' on the resamples axis waits inside tune, and a daemon whose library loses
-#' a package after the check fails the configurations it runs there with
+#' at the full width waits inside tune, and a daemon whose library loses a
+#' package after the check fails the configurations it runs there with
 #' tune's "Argument 1 must be a data frame or a named atomic vector", which
-#' does not name the package (on the configs axis it stops the run as
-#' systemic).
+#' does not name the package (below the full width it stops the run as
+#' systemic). An inner daemon that stops while its configuration runs
+#' (killed for memory, say) does not stop the run: the configuration runs
+#' again on its own daemon, without inner daemons, once, which gives the row
+#' the group would have given; its `w` daemons stay held until it ends, the
+#' `log` notes it, with what the system counted of the cause (below), the
+#' progress tree's summary says how many ran again, and
+#' `evaluation$layout$reruns` counts them.
 #'
-#' When the configs axis stops, by an error, an interrupt or a stop of its
-#' own, it cancels the configurations still running on the daemons. Each
-#' configuration's checkpoint is written in this session as its row comes
-#' back, so one the stop cancels writes nothing, and one whose row had not
-#' come back yet is evaluated again by a resumed run; a checkpoint is
+#' When configurations on the daemons stop, by an error, an interrupt or a
+#' stop of `evaluate()`'s own, it cancels the configurations still running.
+#' Each configuration's checkpoint is written in this session as its row
+#' comes back, so one the stop cancels writes nothing, and one whose row had
+#' not come back yet is evaluated again by a resumed run; a checkpoint is
 #' written whole or not at all, so one an interrupt reaches mid-write is
-#' either complete or absent. A run stopped while its fold
-#' preparations run cancels those still running the same way, on either
-#' axis; a cancelled one writes nothing, since this session writes each. A
-#' configuration on inner daemons ends them as its task is cancelled. A
-#' configuration in an isolated fit (each `cubist` fit; see "Isolated fits")
-#' stops at once, its fit's process ended with it. One inside another
-#' compiled fit (an xgboost fit, say) stops only when that fit returns, its
-#' daemon busy until then, and writes nothing. On the resamples
-#' axis the folds' tasks are tune's, which `evaluate()` does not cancel: they
-#' run to their end on the daemons, and write nothing. The cancellation and
-#' the longest-first start both need mirai's dispatcher, which mirai keeps
-#' unless `dispatcher = FALSE` is set. On daemons set that way the configs
-#' axis runs as asked, but each configuration goes to the next daemon in
-#' turn as it is sent, free or not, and those running when the run stops go
-#' on to their end, their rows not kept (no checkpoint is written for them,
-#' so a resumed run evaluates them again), while those queued behind them
-#' end as they start, since the configs' data are gone. `evaluate()` warns
-#' of it once, with class
+#' either complete or absent. A run stopped while its fold preparations run
+#' cancels those still running the same way, at any width; a cancelled one
+#' writes nothing, since this session writes each. A configuration on inner
+#' daemons ends them as its task is cancelled. A configuration in an
+#' isolated fit (each `cubist` fit; see "Isolated fits") stops at once, its
+#' fit's process ended with it. One inside another compiled fit (an xgboost
+#' fit, say) stops only when that fit returns, its daemon busy until then,
+#' and writes nothing. At the full width the folds' tasks are tune's, which
+#' `evaluate()` does not cancel: they run to their end on the daemons, and
+#' write nothing. The cancellation and the longest-first start both need
+#' mirai's dispatcher, which mirai keeps unless `dispatcher = FALSE` is set.
+#' On daemons set that way the run goes as asked, but each configuration
+#' goes to the next daemon in turn as it is sent, free or not, and those
+#' running when the run stops go on to their end, their rows not kept (no
+#' checkpoint is written for them, so a resumed run evaluates them again),
+#' while those queued behind them end as they start, since the configs'
+#' data are gone. `evaluate()` warns of it once, with class
 #' `horizons_warning_input`; the warning is also a row of the object's
 #' `log`, and under `verbose` the progress tree's parallel line says "no
 #' dispatcher" before any configuration runs, so a run that is stopped
-#' shows it too. On the resamples axis a run with fold preparations, which
-#' run as tasks of the same kind, is warned of the same way.
+#' shows it too. At the full width a run with fold preparations, which run
+#' as tasks of the same kind, is warned of the same way.
 #'
-#' mirai relays no warning, message or output from a task. On the configs
-#' axis what a configuration's unit records reaches the `log` as on the
+#' mirai relays no warning, message or output from a task. What a
+#' configuration's unit records on a daemon reaches the `log` as on the
 #' sequential path, and a warning raised in its task before the unit runs
 #' (while the configuration's packages load, say) is kept on the
-#' configuration's `warnings`, with the unit's. Messages and printed output are
-#' not relayed, and a warning raised while a daemon loads horizons itself is
-#' dropped.
+#' configuration's `warnings`, with the unit's. Messages and printed output
+#' are not relayed, and a warning raised while a daemon loads horizons
+#' itself is dropped.
 #'
-#' `evaluate()` does not check memory: how many daemons to set is the
-#' user's. Each daemon holds a copy of the run's data and, while it fits a
-#' model whose fits are isolated, that fit's process beside it, and a config
-#' on inner daemons adds them (see "Inner daemons"). When a run needs more
-#' memory than the machine or its job allows, then depending on the system
-#' it slows down while memory swaps, or a daemon is killed (by the kernel's
-#' out-of-memory killer, or by the job's memory limit, and the kill can stop
-#' this session too, with no message), or an allocation fails with an R
-#' error. A daemon of the pool that dies stops the run as above; an inner
-#' daemon that dies costs its config a second run (see "Inner daemons"). On
-#' the configs axis the stop says memory ran out when the system counted an
-#' out-of-memory kill while the config ran (Linux, with cgroup v2), and
-#' otherwise names the usual causes, memory or an engine crashing, and
-#' claims neither. On the resamples axis, where a daemon exiting under
+#' `evaluate()` does not check memory: how many daemons to set, and how
+#' wide each configuration's group is, is the user's. Each daemon holds a
+#' copy of the run's data and, while it fits a model whose fits are
+#' isolated, that fit's process beside it, and a configuration on inner
+#' daemons adds them (above). When a run needs more memory than the machine
+#' or its job allows, then depending on the system it slows down while
+#' memory swaps, or a daemon is killed (by the kernel's out-of-memory
+#' killer, or by the job's memory limit, and the kill can stop this session
+#' too, with no message), or an allocation fails with an R error. A daemon
+#' of the pool that dies stops the run as above; an inner daemon that dies
+#' costs its configuration a second run (above). When a configuration's
+#' task dies the stop says memory ran out when the system counted an
+#' out-of-memory kill while the configuration ran (Linux, with cgroup v2),
+#' and otherwise names the usual causes, memory or an engine crashing, and
+#' claims neither. At the full width, where a daemon exiting under
 #' `maxtasks` looks the same, it says fewer daemons were connected after the
-#' config than before it, and says memory ran out only when the count rose.
-#' A stopped run keeps the configs that finished in `output_dir`, and calling
-#' `evaluate()` again with it, on fewer daemons, resumes from them.
+#' configuration than before it, and says memory ran out only when the count
+#' rose. A stopped run keeps the configurations that finished in
+#' `output_dir`, and calling `evaluate()` again with it, on fewer daemons,
+#' resumes from them.
 #'
 #' @section Isolated fits:
 #' A model whose engine keeps state from one fit to the next in the process
@@ -361,8 +374,8 @@
 #' memory, across fits. Its results then depend on the seed alone, and a
 #' long run's memory does not grow with its fits. The fitted model comes
 #' back to the process that asked for it and predicts there. This holds
-#' wherever the fit runs: in this session, on a configs-axis daemon, or in
-#' one of tune's fold tasks on the resamples axis, where each daemon fitting
+#' wherever the fit runs: in this session, on a configuration's daemon, or in
+#' one of tune's fold tasks at the full width or on inner daemons, where each daemon fitting
 #' a `cubist` fold has its fit's process beside it. Starting the process
 #' costs about 0.7 s a fit, measured on Linux. A fit's warnings and errors are raised
 #' in the process that asked, with their classes, so a configuration records
@@ -429,13 +442,13 @@
 #' checkpointed. A failure that belongs to one model, one transformation,
 #' one preprocessing method or one feature selection (one selection's fold
 #' preparation, say) never stops the run, whatever order the configurations
-#' run in: its configurations fail, and the rest run. On the configs axis
-#' the first configurations are the first to finish, and the stop cancels
-#' those still running. A daemon that lacks a package the
+#' run in: its configurations fail, and the rest run. The first
+#' configurations are the first to finish, in the order the run starts them
+#' (see "Parallelism"), and a stop cancels those still running. A daemon that lacks a package the
 #' configurations need, which this session has, is refused before the run
 #' (`horizons_error_missing_package`, see "Parallelism"); one found lacking
-#' it mid-run stops the run as systemic on the configs axis, and on the
-#' resamples axis fails the configurations it runs with tune's error. An
+#' it mid-run stops the run as systemic below the full width, and at it
+#' fails the configurations it runs with tune's error. An
 #' isolated fit whose process dies fails its configuration with
 #' `horizons_error_process_died` (see "Isolated fits").
 #' So does a daemon that dies, during a Bayesian iteration too (see
@@ -496,9 +509,10 @@
 #'
 #' @return A `horizons_eval` object (inherits from `horizons_data`) with
 #'   `evaluation$results`, `evaluation$best_config`, `evaluation$split`, and
-#'   associated metadata populated, including `evaluation$parallelize_over`
-#'   (the axis actually used), `evaluation$workers` (the daemons connected
-#'   when the run began; 1 when sequential) and `evaluation$recipe` (the
+#'   associated metadata populated, including `evaluation$layout` (how the
+#'   run was laid out across the daemons, `NULL` when sequential; see
+#'   "Parallelism"), `evaluation$workers` (the daemons connected when the
+#'   run began; 1 when sequential) and `evaluation$recipe` (the
 #'   `sg_window`, its width in cm-1 on the evaluated axis as `sg_window_cm`,
 #'   and the `pca_threshold` every config's recipe ran with) and
 #'   `evaluation$response_trim` (the training-partition response trim, or
