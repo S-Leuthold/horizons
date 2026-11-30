@@ -583,6 +583,15 @@ describe("the meta-learner's workflow - what tune is handed", {
 
   })
 
+  it("refuses, as a bug, a method it has no specification for", {
+
+    ## ensemble() refuses any other method at its door, so only a caller
+    ## inside the package can reach this
+    expect_error(meta_learner_spec("stacked", FALSE), "has no specification for method \"stacked\"",
+                 fixed = TRUE, class = "horizons_error_internal")
+
+  })
+
 })
 
 

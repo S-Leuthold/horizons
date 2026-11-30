@@ -197,6 +197,8 @@ describe("the collector", {
 
     expect_error(log_warning(col, "quality", "Late."), "after it was closed",
                  class = "horizons_error_internal")
+    expect_error(log_append(col, list()), "Events were added to `fit()`'s collector after it was closed.",
+                 fixed = TRUE, class = "horizons_error_internal")
     expect_error(log_close(col), "closed twice", class = "horizons_error_internal")
 
   })

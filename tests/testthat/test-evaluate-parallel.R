@@ -1041,6 +1041,37 @@ local_stop_after_first <- function(store, raise, started = NULL, .env = parent.f
 
 describe("evaluate() - the configs axis on mirai", {
 
+  it("refuses, as a bug, a payload whose fields are not the workers' list, before anything is sent", {
+
+    ## The list the workers check a payload against, with a field the
+    ## payload lacks
+    sent <- 0L
+    dir  <- withr::local_tempdir()
+
+    local_mocked_bindings(
+      running_under_load_all  = function() FALSE,
+      daemon_reports          = matching_daemons,
+      check_parallel_backend  = function(...) TRUE,
+      connected_daemons       = function() 2L,
+      daemons_dispatch        = function() TRUE,
+      SHARED_ARG_NAMES        = c(SHARED_ARG_NAMES, "unsent")
+    )
+    local_mocked_bindings(mirai = function(...) {
+      sent <<- sent + 1L
+      rlang::abort("stop", class = "dispatched")
+    }, .package = "mirai")
+
+    expect_error(
+      suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
+                                control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                           output_dir = dir, verbose = FALSE))),
+      "The worker payload's fields do not match `SHARED_ARG_NAMES`.", fixed = TRUE,
+      class = "horizons_error_internal"
+    )
+    expect_identical(sent, 0L)
+
+  })
+
   it("sends each task the worker function, its configuration and the payload's path, and no data", {
 
     ## The task is recorded and the run stopped there, so this runs under
@@ -3315,6 +3346,23 @@ pca_object <- function() {
 }
 
 describe("evaluate() - the fold preparations on the daemons", {
+
+  it("refuses, as a dependency error, a fold preparation's worker on another version, before it reads the payload's keys", {
+
+    ## In process: the worker body is an ordinary function. Another
+    ## version's keys may differ, and that is not a bug, so a key is
+    ## missing here too
+    shared <- worker_payload()
+    shared$pkg_version <- "0.0.0"
+    shared$seed        <- NULL
+
+    err <- expect_error(fold_prep_worker(NULL, worker_payload_file(shared)),
+                        "but this session runs 0.0.0.", fixed = TRUE,
+                        class = "horizons_error_dependency")
+    expect_match(conditionMessage(err), "Reinstall the package so the daemons run matching code.",
+                 fixed = TRUE)
+
+  })
 
   it("runs a fold preparation's task on one BLAS thread where its daemon started on more, and puts its threads back", {
 
