@@ -855,9 +855,10 @@ describe("evaluate() - the run's files without an output_dir", {
     left   <- function() Sys.glob(file.path(tempdir(), "horizons-run-*"))
     before <- left()
 
-    result <- suppressWarnings(evaluate(obj, seed = 42L,
-                                        control = control_horizons(allow_par = TRUE,
-                                                                   verbose = FALSE)))
+    ## A stop is read as a result too, so what the tasks saw is checked first
+    result <- tryCatch(suppressWarnings(evaluate(obj, seed = 42L,
+                                                 control = control_horizons(allow_par = TRUE, verbose = FALSE))),
+                       error = function(e) e)
 
     ## One directory, the call's own, under the session's tempdir()
     expect_length(sent, 4L)
@@ -872,6 +873,7 @@ describe("evaluate() - the run's files without an output_dir", {
     expect_true(any(grepl("^fold-.*\\.rds$", sent[[1]]$files)))
 
     ## The run returned every row, and the directory went as it returned
+    expect_s3_class(result, "horizons_eval")
     expect_identical(nrow(result$evaluation$results), 4L)
     expect_false(dir.exists(dir))
     expect_identical(left(), before)
