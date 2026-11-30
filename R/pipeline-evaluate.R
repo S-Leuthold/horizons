@@ -553,18 +553,6 @@ evaluate <- function(x,
   output_dir       <- control$output_dir
   verbose          <- control$verbose
 
-  ## Dispatching configs needs a checkpoint directory; "auto" never chooses
-  ## the configs axis without one, so only an explicit request is refused
-  ## (#233).
-  if (allow_par && parallelize_over == "configs" && is.null(output_dir)) {
-
-    abort_horizons(c(
-      "{.code parallelize_over = \"configs\"} needs an {.arg output_dir} to checkpoint each configuration into.",
-      "i" = "Set {.code control_horizons(output_dir = )}, or use {.code parallelize_over = \"resamples\"}."
-    ), kind = "input")
-
-  }
-
   ## threads is for a run in this session (#114)
   check_threads_sequential(control)
 
@@ -707,16 +695,14 @@ evaluate <- function(x,
   dispatch <- allow_par && !debug
 
   axis <- resolve_parallel_axis(parallelize_over, dispatch,
-                                n_configs      = nrow(configs),
-                                cv_folds       = cv_folds,
-                                configs_runnable = !is.null(output_dir))
+                                n_configs = nrow(configs),
+                                cv_folds  = cv_folds)
 
   if (dispatch && !check_parallel_backend("evaluate", collector)) {
 
     axis <- resolve_parallel_axis(parallelize_over, allow_par = FALSE,
-                                  n_configs      = nrow(configs),
-                                  cv_folds       = cv_folds,
-                                  configs_runnable = !is.null(output_dir))
+                                  n_configs = nrow(configs),
+                                  cv_folds  = cv_folds)
 
   }
 
@@ -1126,6 +1112,21 @@ evaluate <- function(x,
 
   }
 
+  ## The directory of the files the run keeps for its own use (the payload
+  ## and the fold preps): `<output_dir>/tmp/` with an output_dir. Without
+  ## one, when the configurations go to the daemons, a directory of this
+  ## call's own under the session's tempdir(), since a daemon reads its files
+  ## by path; nothing can resume from it, so it is removed whole however the
+  ## call exits, the removal registered before it is made. Otherwise none,
+  ## and the fold preps live in this call.
+  run_dir <- if (!is.null(output_dir)) {
+    run_files_dir(output_dir)
+  } else if (axis$dispatch_configs) {
+    tempfile("horizons-run-")
+  }
+
+  if (is.null(output_dir) && !is.null(run_dir)) on.exit(unlink(run_dir, recursive = TRUE), add = TRUE)
+
   ## -----------------------------------------------------------------------
   ## Step 7c: The configs axis's payload
   ## -----------------------------------------------------------------------
@@ -1164,7 +1165,6 @@ evaluate <- function(x,
 
     rows_so_far <- function() results_so_far(in_config_order(finished$rows, configs$config_id))
 
-    run_dir     <- run_files_dir(output_dir)
     not_created <- create_output_dir(run_dir)
 
     if (!is.null(not_created)) abort_output_write(run_dir, not_created, rows_so_far())
@@ -1201,8 +1201,8 @@ evaluate <- function(x,
 
     }
 
-    ## The payload is written once, to a file of its own under output_dir,
-    ## which each fold prep's and each configuration's daemon reads: a task
+    ## The payload is written once, to a file of its own in the run's
+    ## directory, which each fold prep's and each configuration's daemon reads: a task
     ## carries only its unit and the file's path, so this session holds no
     ## copy of the data while a unit runs (mirai keeps each task's message
     ## until the task is collected). The path is absolute, since a daemon
@@ -1235,7 +1235,9 @@ evaluate <- function(x,
   ## of Step 7b keeping nothing, registered after the payload's own
   ## removal, so it runs after it: on a completed run it finds the preps
   ## alone, every one this call's, and every task collected, so no daemon
-  ## has one open. Without an output_dir the entries live in this call.
+  ## has one open. Without an output_dir the entries are files in the
+  ## call's own directory when the configurations go to the daemons, which
+  ## goes whole as the call exits, and otherwise live in this call.
 
   run_completed <- FALSE
   fold_store    <- NULL
@@ -1243,9 +1245,9 @@ evaluate <- function(x,
 
   if (length(fold_units) > 0) {
 
-    fold_store <- open_fold_store(output_dir, results_so_far(unname(checkpoint_results)))
+    fold_store <- open_fold_store(run_dir, results_so_far(unname(checkpoint_results)))
 
-    if (!is.null(fold_store$dir)) {
+    if (!is.null(output_dir)) {
       on.exit(if (isTRUE(run_completed)) clear_run_files(output_dir), add = TRUE)
     }
 
@@ -1483,10 +1485,15 @@ evaluate <- function(x,
       cat(paste0(
         "\u2502  Processing ", n_pending, " pending configs...\n"
       ))
-      cat(paste0(
-        "\u2502  Monitor: horizons::monitor_evaluate(\"",
-        output_dir, "\")\n"
-      ))
+
+      ## The monitor reads the manifest, which only an output_dir holds
+      if (!is.null(output_dir)) {
+        cat(paste0(
+          "\u2502  Monitor: horizons::monitor_evaluate(\"",
+          output_dir, "\")\n"
+        ))
+      }
+
       cat("\u2502\n")
 
     }

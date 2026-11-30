@@ -4,13 +4,7 @@
 \alias{resolve_parallel_axis}
 \title{Resolve the parallel axis for a run}
 \usage{
-resolve_parallel_axis(
-  parallelize_over,
-  allow_par,
-  n_configs,
-  cv_folds,
-  configs_runnable
-)
+resolve_parallel_axis(parallelize_over, allow_par, n_configs, cv_folds)
 }
 \arguments{
 \item{parallelize_over}{One of \code{"auto"}, \code{"configs"}, \code{"resamples"}, as
@@ -22,10 +16,6 @@ resolve_parallel_axis(
 fit.}
 
 \item{cv_folds}{Integer. CV folds per config.}
-
-\item{configs_runnable}{Logical. Whether the configs axis can run:
-\code{evaluate()}'s when it has an \code{output_dir} to checkpoint into, \code{fit()}'s
-always.}
 }
 \value{
 A list: \code{axis} (\code{"sequential"}, \code{"configs"} or \code{"resamples"}),
@@ -48,10 +38,7 @@ n_configs * T / k with k the effective inner speedup, which is capped at
 \code{cv_folds}. Configs wins whenever \code{n_configs >= k}, and always once
 \code{n_configs} exceeds the worker count, so the worker count cancels and the
 rule is \code{n_configs >= cv_folds}. It is the rule for \code{evaluate()}'s
-configurations and for \code{fit()}'s members alike. \code{evaluate()}'s configs
-axis checkpoints each configuration, so it needs a directory, and \code{"auto"}
-chooses it only when there is one (#233); \code{fit()} checkpoints nothing, so
-its members axis can always run.
+configurations and for \code{fit()}'s members alike.
 
 On the configs axis the worker runs tune sequentially, unless the run's
 plan gives its configuration inner daemons (\code{split_plan()}), which it

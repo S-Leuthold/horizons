@@ -35,10 +35,7 @@
 #' `cv_folds`. Configs wins whenever `n_configs >= k`, and always once
 #' `n_configs` exceeds the worker count, so the worker count cancels and the
 #' rule is `n_configs >= cv_folds`. It is the rule for `evaluate()`'s
-#' configurations and for `fit()`'s members alike. `evaluate()`'s configs
-#' axis checkpoints each configuration, so it needs a directory, and `"auto"`
-#' chooses it only when there is one (#233); `fit()` checkpoints nothing, so
-#' its members axis can always run.
+#' configurations and for `fit()`'s members alike.
 #'
 #' On the configs axis the worker runs tune sequentially, unless the run's
 #' plan gives its configuration inner daemons (`split_plan()`), which it
@@ -50,9 +47,6 @@
 #' @param n_configs Integer. Number of configs to evaluate, or members to
 #'   fit.
 #' @param cv_folds Integer. CV folds per config.
-#' @param configs_runnable Logical. Whether the configs axis can run:
-#'   `evaluate()`'s when it has an `output_dir` to checkpoint into, `fit()`'s
-#'   always.
 #'
 #' @return A list: `axis` (`"sequential"`, `"configs"` or `"resamples"`),
 #'   `dispatch_configs` (logical; dispatch the configurations to the
@@ -62,8 +56,7 @@
 #'   tune, which may rewrite it, see the note on `tune:::.update_parallel_over`
 #'   in the spec).
 #' @keywords internal
-resolve_parallel_axis <- function(parallelize_over, allow_par, n_configs, cv_folds,
-                                  configs_runnable) {
+resolve_parallel_axis <- function(parallelize_over, allow_par, n_configs, cv_folds) {
 
   ### control_horizons() checked parallelize_over and allow_par; n_configs is
   ### the configured grid's row count, and cv_folds config$tuning's, both of
@@ -82,7 +75,7 @@ resolve_parallel_axis <- function(parallelize_over, allow_par, n_configs, cv_fol
 
   axis <- if (parallelize_over == "auto") {
 
-    if (n_configs >= cv_folds && configs_runnable) "configs" else "resamples"
+    if (n_configs >= cv_folds) "configs" else "resamples"
 
   } else {
 
@@ -1615,15 +1608,17 @@ abort_task_ended <- function(value, unit, results, output_dir = NULL, verb = "ev
 #'
 #' @description
 #' On the configs axis each task reads the configurations' data from the
-#' file `evaluate()` wrote under `output_dir`, and each configuration's
-#' daemon its fold preparations from the same directory. A daemon that
+#' file `evaluate()` wrote in the run's directory (under `output_dir`, or
+#' the session's `tempdir()` without one), and each configuration's daemon
+#' its fold preparations from the same directory. A daemon that
 #' cannot read one returns what went wrong instead of a value
 #' ([evaluate_config_worker()], [fold_prep_worker()]). Every unit after it
 #' would fail the same way, so the window stops the run here, as systemic,
 #' with the rows so far, as it stops on a daemon's death
 #' ([abort_task_ended()]). The message says what the axis needs: each daemon
-#' reads the files at the paths this session gives it, and no other run is
-#' started into the same `output_dir`, which would remove them.
+#' reads the files at the paths this session gives it, so daemons on another
+#' machine need an `output_dir` they share, and no other run is started into
+#' the same `output_dir`, which would remove them.
 #'
 #' @param unread The daemon's value: a list of class
 #'   `horizons_run_file_unread` with `path` (the file it was given),
@@ -1650,7 +1645,7 @@ abort_run_file_unread <- function(unread, unit, results, output_dir = NULL, verb
   abort_horizons(c(
     "The mirai daemon running {what} {.val {id}} could not read {file} from {.path {path}}, so {.fn {verb}} cannot go on.",
     "x" = "{reason}",
-    "i" = "On the configs axis each daemon reads the configurations' data and their fold preparations from {.arg output_dir}, at the paths this session gives it, so daemons on another machine need {.arg output_dir} on a file system they share with it, at that path. {.code parallelize_over = \"resamples\"} runs without it. One {.arg output_dir} serves one run at a time, and a run started into it removes an earlier run's files.",
+    "i" = "Each daemon reads the configurations' data and their fold preparations at the paths this session gives it, in {.arg output_dir} or, without one, in this session's temporary directory, so daemons on another machine need an {.arg output_dir} on a file system they share with it, at that path. One {.arg output_dir} serves one run at a time, and a run started into it removes an earlier run's files.",
     resume_hint(results, output_dir)
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 

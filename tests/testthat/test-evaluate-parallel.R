@@ -843,48 +843,114 @@ describe("evaluate() - saying which configurations run on inner daemons", {
 
 })
 
-describe("evaluate() - output_dir and the configs axis (#233)", {
+describe("evaluate() - the run's files without an output_dir", {
 
-  it("refuses an explicit configs axis without an output_dir before anything runs", {
+  it("keeps the payload and the fold preparations in a directory of its own under tempdir(), which the tasks read, and removes it as it returns", {
 
-    obj <- make_eval_object(n_configs = 4)
+    ## Each task runs here as it is sent; a configuration's task records,
+    ## as it is sent, the payload's path, the fold preparations' directory
+    ## the payload names and the files beside it, every preparation written
+    ## by then
+    sent <- list()
 
     local_mocked_bindings(
-      check_parallel_backend = function(...) stop("the daemons were read"),
-      evaluate_single_config = function(...) stop("a configuration ran")
+      running_under_load_all = function() FALSE,
+      daemon_reports         = matching_daemons,
+      check_parallel_backend = function(...) TRUE,
+      connected_daemons      = function() 2L,
+      daemons_dispatch       = function() TRUE
     )
+    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
+      if (!is.null(.args$config_i)) {
+        sent[[length(sent) + 1L]] <<- list(path  = .args$payload_path,
+                                           cache = readRDS(.args$payload_path)$fold_cache_dir,
+                                           files = list.files(dirname(.args$payload_path)))
+      }
+      list(data = eval(.expr, .args))
+    }, .package = "mirai")
 
-    expect_error(
-      evaluate(obj, control = control_horizons(allow_par = TRUE, parallelize_over = "configs")),
-      "needs an `output_dir`", fixed = TRUE, class = "horizons_error_input"
-    )
+    obj <- make_eval_object(n = 60, n_configs = 4)
+    obj$config$configs$model                  <- "plsr"
+    obj$config$configs$feature_selection[2:4] <- "pca"
+
+    left   <- function() Sys.glob(file.path(tempdir(), "horizons-run-*"))
+    before <- left()
+
+    result <- suppressWarnings(evaluate(obj, seed = 42L,
+                                        control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
+                                                                   verbose = FALSE)))
+
+    ## One directory, the call's own, under the session's tempdir()
+    expect_length(sent, 4L)
+    dir <- unique(vapply(sent, function(task) dirname(task$path), character(1)))
+    expect_length(dir, 1L)
+    expect_identical(dirname(dir), normalizePath(tempdir(), winslash = "/"))
+    expect_match(basename(dir), "^horizons-run-")
+
+    ## The payload and the fold preparations the configurations read, there
+    expect_identical(unique(vapply(sent, `[[`, character(1), "cache")), dir)
+    expect_true(basename(sent[[1]]$path) %in% sent[[1]]$files)
+    expect_true(any(grepl("^fold-.*\\.rds$", sent[[1]]$files)))
+
+    ## The run returned every row, and the directory went as it returned
+    expect_identical(nrow(result$evaluation$results), 4L)
+    expect_false(dir.exists(dir))
+    expect_identical(left(), before)
 
   })
 
-  it("chooses the resamples axis on auto when there is no output_dir, however many configs", {
+  it("runs on two daemons from its files under tempdir(), giving the sequential run's rows, and leaves nothing there after it returns, after an error in a task and after an interrupt (installed build)", {
 
-    obj <- make_eval_object(n_configs = 4)   # 4 >= 3 folds: auto would choose configs with one
+    skip_unless_slow_tier()
+    skip_on_cran()
+    skip_if_dev_package()
 
-    out <- utils::capture.output(testthat::with_mocked_bindings(
-      tryCatch(
-        suppressWarnings(evaluate(obj, seed = 42L,
-                                  control = control_horizons(allow_par = TRUE, verbose = TRUE))),
-        header_rendered = function(e) NULL
-      ),
-      check_parallel_backend = function(...) TRUE,
-      check_parallel_workers = function(...) invisible(NULL),
-      connected_daemons      = function() 2L,
-      evaluate_single_config = function(...) rlang::abort("stop", class = "header_rendered"),
-      .package = "horizons"
-    ))
+    row_cols <- c("config_id", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+                  "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae", "best_params")
 
-    expect_identical(grep("Parallel:", out, value = TRUE, fixed = TRUE),
-                     "│  Parallel: over resamples on mirai (2 daemons)")
+    obj <- make_eval_object(n = 60, n_configs = 4)
+    obj$config$configs$model <- "plsr"
+
+    left   <- function() Sys.glob(file.path(tempdir(), "horizons-run-*"))
+    before <- left()
+    ctrl   <- control_horizons(allow_par = TRUE, parallelize_over = "configs", verbose = FALSE)
+
+    seq_result <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(verbose = FALSE)))
+    expect_fits_nontrivial(seq_result)
+
+    local_test_daemons(2)
+
+    ## Success: the sequential run's rows
+    par_result <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, control = ctrl)), 120)
+
+    expect_identical(par_result$evaluation$parallelize_over, "configs")
+    expect_equal(par_result$evaluation$results[row_cols], seq_result$evaluation$results[row_cols])
+    expect_identical(left(), before)
+
+    ## An error inside a task, which is not a configuration's own and stops
+    ## the run
+    with_deadline(mirai::everywhere(
+      utils::assignInNamespace("evaluate_single_config", function(...) stop("A task failed."), ns = "horizons")
+    )[], 30)
+
+    expect_error(with_deadline(suppressWarnings(evaluate(obj, seed = 42L, control = ctrl)), 60),
+                 "A task failed.", fixed = TRUE)
+    expect_identical(left(), before)
+
+    ## An interrupt, at the window's first wait, with the configurations
+    ## sent
+    local_mocked_bindings(daemon_reports = matching_daemons,
+                          await_round    = function(tasks, no_daemons) rlang::interrupt())
+
+    got <- tryCatch(with_deadline(suppressWarnings(evaluate(obj, seed = 42L, control = ctrl)), 60),
+                    interrupt = function(i) "interrupted")
+
+    expect_identical(got, "interrupted")
+    expect_identical(left(), before)
 
   })
 
 })
-
 
 ## =========================================================================
 ## Configs axis (installed build only)
@@ -1080,6 +1146,9 @@ describe("evaluate() - the configs axis on mirai", {
     sent <- NULL
     dir  <- withr::local_tempdir()
 
+    ## With an output_dir nothing goes under the session's tempdir()
+    before <- Sys.glob(file.path(tempdir(), "horizons-run-*"))
+
     local_mocked_bindings(
       running_under_load_all  = function() FALSE,
       daemon_reports          = matching_daemons,
@@ -1131,6 +1200,7 @@ describe("evaluate() - the configs axis on mirai", {
     ## The run stopped, and the payload went with it
     expect_false(file.exists(sent$args$payload_path))
     expect_false(dir.exists(file.path(dir, "tmp")))
+    expect_identical(Sys.glob(file.path(tempdir(), "horizons-run-*")), before)
 
   })
 
@@ -1597,9 +1667,8 @@ describe("evaluate() - the configs axis on mirai", {
     expect_match(msg, "The mirai daemon running configuration \"cfg_003\" could not read the configurations' data from",
                  fixed = TRUE)
     expect_match(msg, file.path(normalizePath(dir, winslash = "/"), "tmp", "payload-"), fixed = TRUE)
-    expect_match(msg, "each daemon reads the configurations' data and their fold preparations from `output_dir`, at the paths this session gives it",
+    expect_match(msg, "Each daemon reads the configurations' data and their fold preparations at the paths this session gives it, in `output_dir` or, without one, in this session's temporary directory",
                  fixed = TRUE)
-    expect_match(msg, "`parallelize_over = \"resamples\"` runs without it.", fixed = TRUE)
     expect_match(msg, "resumes from them", fixed = TRUE)
     expect_null(err$parent)
 

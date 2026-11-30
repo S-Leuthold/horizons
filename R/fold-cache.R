@@ -922,26 +922,28 @@ fold_unit_files <- function(units) {
 #' Where a run keeps its fold preps' entries
 #'
 #' @description
-#' With an `output_dir`, the run's own files' directory, `tmp/`
-#' ([run_files_dir()]), created if absent: a failure to create it stops the
-#' run as a failed write does ([abort_output_write()]). It is held absolute,
-#' as a daemon is given it, and as given for this session's messages.
-#' Without one, an environment that dies with the call.
+#' With a directory, the run's own files' directory (`<output_dir>/tmp/`,
+#' [run_files_dir()], or the call's own under `tempdir()` when the
+#' configurations go to the daemons without an `output_dir`), created if
+#' absent: a failure to create it stops the run as a failed write does
+#' ([abort_output_write()]). It is held absolute, as a daemon is given it,
+#' and as given for this session's messages. Without one, an environment
+#' that dies with the call.
 #'
-#' @param output_dir The run's `output_dir`, or `NULL`.
+#' @param dir The run's files' directory, or `NULL`.
 #' @param results The rows so far, carried by a stop.
 #' @param call The frame a stop reports.
 #' @return List with `dir` (absolute, or `NULL`), `shown` (the directory as
 #'   given, or `NULL`) and `memory` (an environment, or `NULL`).
 #' @keywords internal
 #' @noRd
-open_fold_store <- function(output_dir, results, call = rlang::caller_env()) {
+open_fold_store <- function(dir, results, call = rlang::caller_env()) {
 
-  if (is.null(output_dir)) {
+  if (is.null(dir)) {
     return(list(dir = NULL, shown = NULL, memory = new.env(parent = emptyenv())))
   }
 
-  shown       <- run_files_dir(output_dir)
+  shown       <- dir
   not_created <- create_output_dir(shown)
 
   if (!is.null(not_created)) abort_output_write(shown, not_created, results, call = call)

@@ -654,7 +654,7 @@ fit <- function(x,
   ## of its own, or tune's folds inside each member. fit() checkpoints
   ## nothing, so its members axis needs no directory.
   axis         <- resolve_parallel_axis(control$parallelize_over, allow_par, n_configs = n_best,
-                                        cv_folds = cv_folds, configs_runnable = TRUE)
+                                        cv_folds = cv_folds)
   members_axis <- axis$dispatch_configs
 
   ## The daemons prepare the members' folds (their feature selections'
