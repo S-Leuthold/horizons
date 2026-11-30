@@ -6,15 +6,27 @@
 ## carries that frame's data (helper-frames.R). This file walks, in a fresh
 ## process on an installed build:
 ##
-## - every carrier every function in the namespace returns, on every call,
-##   through a run of every verb (the builders pass). The functions traced are
-##   the namespace's at run time, so a function added later is checked with
-##   no edit here; one the run never calls is not, which the floors below
-##   bound from beneath.
-## - every object the verbs return.
-## - everything handed to mirai::mirai(), mirai::everywhere() and tune's four
-##   entry points on two daemons, on the configurations axis and the
-##   resamples axis (the payloads pass).
+## - what every function in the namespace returns, on every call, when it is
+##   a carrier (a function, formula, quosure, recipe, workflow, model spec,
+##   fitted model or metric set) or a list holding one, as an element or in a
+##   list column (the builders pass), through one run of configure(),
+##   evaluate(), fit(), ensemble() and predict(), and a cold-start fit() with
+##   a Bayesian stage. The functions traced are the namespace's at run time,
+##   so a function added later is checked with no edit here.
+## - every object those verbs return.
+## - every argument handed to mirai::mirai() (its `...` and `.args`),
+##   mirai::everywhere() and tune's four entry points (the workflow, and the
+##   metrics, control, parameters and the rest), on two daemons, on the
+##   configurations axis and the resamples axis (the payloads pass).
+##
+## What it does not see: a function the run never calls, which the floors
+## below bound from beneath, and so the verbs it does not run
+## (select_training(), validate(), average(), and the fits an isolated
+## engine runs in a process of its own); a carrier deeper than a list column
+## in what a function returns, until it reaches a returned object or a
+## payload; mirai::mirai()'s `.expr`, the code a task runs; and the payload
+## file the configurations axis writes for its workers, which a task is
+## handed as a path.
 ##
 ## It runs in a process of its own because it traces every function in the
 ## namespace, and on an installed build because its daemons load the
@@ -69,7 +81,7 @@ frame_walk_child <- function(helpers) {
 
   record_return <- function(fname) {
     val <- returnValue(default = NULL)
-    if (is.null(val) || !is_frame_carrier(val)) return(invisible())
+    if (is.null(val) || !holds_frame_carrier(val)) return(invisible())
     found <- reported_frames(val)
     heads <- head_names()
     why   <- if (length(found) == 0) {
@@ -109,7 +121,16 @@ frame_walk_child <- function(helpers) {
   sequential <- control_horizons(allow_par = FALSE, isolate = FALSE)
   t0 <- proc.time()[["elapsed"]]
 
-  objects <- suppressWarnings({
+  ## The run's warnings, each once, are returned rather than raised here
+  warned <- character(0)
+  collect_warnings <- function(expr) {
+    withCallingHandlers(expr, warning = function(w) {
+      warned <<- union(warned, paste0(class(w)[1], ": ", conditionMessage(w)))
+      invokeRestart("muffleWarning")
+    })
+  }
+
+  objects <- collect_warnings({
     configured <- configure(pool, outcome = "SOC", models = c("plsr", "rf"), preprocessing = "snv_deriv1",
                             feature_selection = c("none", "correlation", "pca"),
                             transformations = c("none", "log"), cv_folds = 3L, grid_size = 3L,
@@ -136,7 +157,12 @@ frame_walk_child <- function(helpers) {
   for (nm in fns) try(suppressMessages(untrace(nm, where = ns)), silent = TRUE)
   builders_secs <- proc.time()[["elapsed"]] - t0
 
-  object_reports <- lapply(objects, function(o) vapply(reported_frames(o), describe_frame, character(1)))
+  object_walks   <- lapply(objects, walk_frames)
+  object_reports <- lapply(object_walks, function(found) {
+    vapply(Filter(frame_reported, found), describe_frame, character(1))
+  })
+  object_frames  <- vapply(object_walks, length, integer(1))
+  object_nodes   <- vapply(object_walks, function(found) attr(found, "nodes"), integer(1))
 
   builder_table <- do.call(rbind, lapply(sort(ls(builders)), function(fname) {
     e <- builders[[fname]]
@@ -162,7 +188,9 @@ frame_walk_child <- function(helpers) {
     key    <- paste(axis, site, caller, sep = " | ")
     found  <- reported_frames(args)
     entry  <- payloads[[key]]
-    if (is.null(entry)) entry <- list(axis = axis, site = site, caller = caller, n = 0L, reported = 0L, example = NA_character_)
+    if (is.null(entry)) {
+      entry <- list(axis = axis, site = site, caller = caller, n = 0L, reported = 0L, example = NA_character_)
+    }
     entry$n        <- entry$n + 1L
     entry$reported <- entry$reported + (length(found) > 0)
     if (length(found) && is.na(entry$example)) entry$example <- describe_frame(found[[1]])
@@ -179,7 +207,7 @@ frame_walk_child <- function(helpers) {
                                             c(list(...), if (exists(".args", inherits = FALSE)) list(.args = .args)))))
     for (g in c("tune_grid", "tune_bayes", "fit_resamples", "last_fit")) {
       trace(g, where = asNamespace("tune"), print = FALSE,
-            tracer = bquote(.(record_payload)(.(paste0("tune::", g, "()")), list(object = object))))
+            tracer = bquote(.(record_payload)(.(paste0("tune::", g, "()")), c(list(object = object), list(...)))))
     }
   })
 
@@ -192,7 +220,7 @@ frame_walk_child <- function(helpers) {
   ## daemons, where nothing is traced, and the payload is the task mirai()
   ## ships, so the Bayesian search runs on the resamples axis only, where
   ## tune_bayes() is called in the session
-  suppressWarnings({
+  collect_warnings({
     for (axis in c("configs", "resamples")) {
       grid <- configure(pool, outcome = "SOC", models = c("plsr", "rf"), preprocessing = "snv_deriv1",
                         feature_selection = c("none", "correlation"), cv_folds = 3L, grid_size = 3L,
@@ -209,10 +237,13 @@ frame_walk_child <- function(helpers) {
   payloads_secs <- proc.time()[["elapsed"]] - t0
   mirai::daemons(0L)
 
-  payload_table <- do.call(rbind, lapply(sort(ls(payloads)), function(k) as.data.frame(payloads[[k]], stringsAsFactors = FALSE)))
+  payload_table <- do.call(rbind, lapply(sort(ls(payloads)), function(key) {
+    as.data.frame(payloads[[key]], stringsAsFactors = FALSE)
+  }))
 
   list(n_functions = length(fns), traced = traced, builders = builder_table, objects = object_reports,
-       payloads = payload_table, seconds = c(builders = builders_secs, payloads = payloads_secs))
+       object_frames = object_frames, object_nodes = object_nodes, payloads = payload_table, warnings = warned,
+       seconds = c(builders = builders_secs, payloads = payloads_secs))
 
 }
 
@@ -224,6 +255,12 @@ build_frame_walk <- function() {
 }
 
 frame_walk <- function() memo_fixture("frame_walk", build_frame_walk)
+
+## The fewest nodes the walk visits in each returned object, about half the
+## count when this was written (469, 843, 26546, 27978, 8, 6 and 9192), so a
+## walk that passes over an object fails
+OBJECT_NODE_FLOORS <- c(configured = 200, evaluated = 400, fitted = 13000, ensembled = 14000,
+                        predicted = 4, ensemble_predicted = 3, cold_fit = 4500)
 
 skip_unless_walk_runs <- function() {
   skip_unless_slow_tier()
@@ -249,11 +286,15 @@ describe("the frame walk", {
       expect_true(fn %in% seen, label = fn)
     }
 
-    p <- walk$payloads
-    expect_true(any(p$axis == "configs" & p$site == "mirai::mirai()"))
+    payloads <- walk$payloads
+    expect_true(any(payloads$axis == "configs" & payloads$site == "mirai::mirai()"))
     for (site in c("tune::tune_grid()", "tune::fit_resamples()", "tune::last_fit()", "tune::tune_bayes()")) {
-      expect_true(any(p$axis == "resamples" & p$site == site), label = site)
+      expect_true(any(payloads$axis == "resamples" & payloads$site == site), label = site)
     }
+
+    ## The run's warnings were collected, not raised in the walk: shown here,
+    ## so a new one is seen (the run raised none when this was written)
+    for (warned in walk$warnings) warning(warned, call. = FALSE)
 
   })
 
@@ -268,36 +309,42 @@ describe("the frame walk", {
       expect_identical(walk$objects[[name]], character(0), label = name)
     }
 
+    ## The walk went through each object, whose cut would be reported above,
+    ## and through the frames it holds: the ensemble's meta-learner keeps two
+    expect_true(all(walk$object_nodes >= OBJECT_NODE_FLOORS[names(walk$object_nodes)]))
+    expect_gt(walk$object_frames[["ensembled"]], 0)
+
   })
 
   it("finds no captured frame in any return of a function in the namespace, but the three made and dropped where they are used", {
 
     skip_unless_walk_runs()
-    walk <- frame_walk()
-    b    <- walk$builders
+    walk     <- frame_walk()
+    builders <- walk$builders
 
-    bad <- b[b$reported > 0, ]
+    bad <- builders[builders$reported > 0, ]
     expect(nrow(bad) == 0,
            paste0("Returns that keep a frame:\n",
-                  paste0("  ", bad$fn, " (", bad$reported, " of ", bad$calls, " calls): ", bad$example, collapse = "\n")))
+                  paste0("  ", bad$fn, " (", bad$reported, " of ", bad$calls, " calls): ", bad$example,
+                         collapse = "\n")))
 
     ## Each exception is still needed, so the list stays the list of what
     ## the run makes
-    expect_gt(sum(b$fold_entry_reader[b$fn == "fold_entry_reader"]), 0)
-    expect_gt(sum(b$fold_response[b$fn == "add_response_step"]), 0)
-    expect_gt(sum(b$building), 0)
+    expect_gt(sum(builders$fold_entry_reader[builders$fn == "fold_entry_reader"]), 0)
+    expect_gt(sum(builders$fold_response[builders$fn == "add_response_step"]), 0)
+    expect_gt(sum(builders$building), 0)
 
   })
 
   it("finds no captured frame in anything shipped to a daemon or handed to tune, on either axis", {
 
     skip_unless_walk_runs()
-    walk <- frame_walk()
-    p    <- walk$payloads
+    walk     <- frame_walk()
+    payloads <- walk$payloads
 
-    expect_setequal(unique(p$axis), c("configs", "resamples"))
+    expect_setequal(unique(payloads$axis), c("configs", "resamples"))
 
-    bad <- p[p$reported > 0, ]
+    bad <- payloads[payloads$reported > 0, ]
     expect(nrow(bad) == 0,
            paste0("Payloads that keep a frame:\n",
                   paste0("  ", bad$axis, ": ", bad$site, " from ", bad$caller, " (", bad$reported, " of ", bad$n, "): ",
