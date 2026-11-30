@@ -180,26 +180,34 @@ describe("fit() - success path", {
 
     result <- fit60()$fit
 
-    expect_identical(result$models[c("parallelize_over", "workers")], list(parallelize_over = "sequential", workers = 1L))
+    ## In this session: one worker, and no layout, the key present
+    expect_identical(result$models["workers"], list(workers = 1L))
+    expect_true("layout" %in% names(result$models))
+    expect_null(result$models$layout)
 
     ## Each key checked on its own presence, as evaluation's are, each value
     ## refused by its own finding
-    finding <- c(workers          = "workers must be a single positive whole number",
-                 parallelize_over = "parallelize_over must be one of")
+    layout  <- list(workers_per_config = 2L, width = 2L, groups = 2L, unused = 0L, order = "longest first", reruns = 0L)
+    finding <- c(workers = "workers must be a single positive whole number",
+                 layout  = "layout$order must be one of")
 
-    for (bad in list(list(workers = 0L), list(workers = 1.5), list(parallelize_over = "folds"),
-                     list(parallelize_over = NULL))) {
+    for (bad in list(list(workers = 0L), list(workers = 1.5), list(layout = utils::modifyList(layout, list(order = "random"))))) {
       edited <- result
       edited$models[names(bad)] <- list(bad[[1]])
       expect_error(validate_horizons_fit(edited), finding[[names(bad)]], fixed = TRUE,
-                   class = "horizons_error_validation", label = paste(names(bad), format(bad[[1]])))
+                   class = "horizons_error_validation", label = names(bad))
     }
+
+    ## A parallel run's layout passes
+    edited <- result
+    edited$models$layout <- layout
+    expect_s3_class(validate_horizons_fit(edited), "horizons_fit")
 
     ## fit() writes both on every path, so a fit without them, one saved
     ## before they were recorded, is refused and re-run, as for any key
     saved <- result
-    saved$models[c("parallelize_over", "workers")] <- NULL
-    expect_error(validate_horizons_fit(saved), "Contract keys missing from models: workers, parallelize_over",
+    saved$models[c("layout", "workers")] <- NULL
+    expect_error(validate_horizons_fit(saved), "Contract keys missing from models: workers, layout",
                  fixed = TRUE, class = "horizons_error_validation")
 
   })
@@ -1920,7 +1928,7 @@ describe("fit() - its door on daemons", {
     expect_length(input, 0L)
     expect_false(any(grepl("memory", on$value$log$message, fixed = TRUE)))
     expect_identical(grep("Parallel:", on$output, value = TRUE, fixed = TRUE),
-                     "│  Parallel: over resamples on mirai (2 daemons)")
+                     "│  Parallel: one member at a time on all 2 daemons; longest first. 3 folds on 2 workers run in 2 rounds per tune call.")
     expect_false(any(grepl("isolate = FALSE", on$value$log$message[on$value$log$type == "note"], fixed = TRUE)))
 
     ## With isolation off the tree says so, and the log notes the model
@@ -2226,7 +2234,7 @@ describe("fit() - its fold preparations on the daemons", {
     msg <- gsub("\\s+", " ", conditionMessage(got$warnings[[1]]))
     expect_match(msg, "set with `dispatcher = FALSE`, so `fit()` cannot start the longest fold preparations first",
                  fixed = TRUE)
-    expect_true(any(grepl("Parallel: over resamples on mirai (2 daemons, no dispatcher)", out, fixed = TRUE)))
+    expect_true(any(grepl("Parallel: one member at a time on all 2 daemons (no dispatcher); longest first.", out, fixed = TRUE)))
     expect_identical(got$value$models$results$status, "success")
 
   })

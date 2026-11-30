@@ -662,6 +662,13 @@ fit <- function(x,
   axis         <- resolve_parallel_axis(control$workers_per_config, allow_par, n_daemons)
   members_axis <- axis$dispatch_configs
 
+  ## How the members are laid out across the daemons, which the tree's plan
+  ## line says before anything runs and the models slot records; none for a
+  ## run in this session
+  layout <- if (allow_par) {
+    parallel_layout(control$workers_per_config, n_daemons, n_best, cv_folds, control$optimize_order)
+  }
+
   ## The daemons prepare the members' folds (their feature selections'
   ## steps), and fit the members or tune's tasks on their folds, horizons'
   ## PLS engine among them, so every daemon must run this session's
@@ -1012,9 +1019,9 @@ fit <- function(x,
     }, "\n"))
 
     ## A parallel fit runs its members, or the members' folds, on the daemons
-    for (line in parallel_tree_lines(axis$axis, n_daemons,
-                                     member_configs$model, control$isolate,
-                                     no_dispatcher = no_dispatcher, debug_off = par_by_user && debug)) {
+    for (line in parallel_tree_lines(layout, n_daemons, n_best, cv_folds, member_configs$model, control$isolate,
+                                     no_dispatcher = no_dispatcher, debug_off = par_by_user && debug,
+                                     unit = "member", pinned = blas_pinnable())) {
       cat(paste0("\u2502  ", line, "\n"))
     }
 
@@ -1207,15 +1214,6 @@ fit <- function(x,
     inner_plan   <- rep(axis$width, n_best)
     blas_pinned  <- blas_pinnable()
 
-    ## Whether BLAS can be pinned when members run on inner daemons, said in
-    ## the tree before the run, and on the log once the window has run
-    inner_lines <- inner_daemons_tree_line(inner_plan, blas_pinned, unit = "member")
-
-    if (verbose && length(inner_lines) > 0) {
-      for (line in inner_lines) cat(paste0("\u2502  ", line, "\n"))
-      cat("\u2502\n")
-    }
-
     results_list  <- vector("list", n_best)
     inner_records <- list()
     fit_env       <- rlang::current_env()
@@ -1280,8 +1278,9 @@ fit <- function(x,
                       verb = "fit", unit = "member")
 
     ## The members that ran again without their inner daemons, a line in the
-    ## summary
-    retry_line <- inner_retry_tree_line(inner_records, "member")
+    ## summary and a count on the layout
+    retry_line    <- inner_retry_tree_line(inner_records, "member")
+    layout$reruns <- inner_reruns(inner_records)
 
   }
 
@@ -1442,10 +1441,10 @@ fit <- function(x,
     seed              = seed,
     seed_rule         = SEED_RULE,
     ## How the run went, as evaluate() records it: the daemons connected
-    ## when it began (1 in this session) and the axis they were applied to.
-    ## The results do not depend on either.
+    ## when it began (1 in this session) and how the members were laid out
+    ## across them (NULL in this session). The results depend on neither.
     workers           = if (axis$axis == "sequential") 1L else n_daemons,
-    parallelize_over  = axis$axis,
+    layout            = layout,
     control           = control,
     timestamp         = Sys.time(),
     runtime_secs      = total_runtime

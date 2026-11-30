@@ -62,6 +62,124 @@ describe("resolve_parallel_axis()", {
 })
 
 ## =========================================================================
+## parallel_layout() and the plan line
+## =========================================================================
+
+describe("parallel_layout()", {
+
+  ## A layout's numbers, as the record holds them
+  layout_of <- function(asked, width, groups, unused, order = "longest first") {
+    list(workers_per_config = asked, width = width, groups = groups, unused = unused, order = order, reruns = 0L)
+  }
+
+  it("gives the width, the groups at once and the workers left unused for each case of the layout", {
+
+    ## Each case: the width asked for, the daemons, the units and the folds
+    cases <- list(
+      list(what = "one worker each, every daemon busy", args = list(1L, 16L, 40L, 5L),
+           want = layout_of(1L, 1L, 16L, 0L)),
+      list(what = "groups of 5 on 16 daemons, the remainder 1 unused", args = list(5L, 16L, 40L, 5L),
+           want = layout_of(5L, 5L, 3L, 1L)),
+      list(what = "3 members on 16 daemons, the empty groups unused", args = list(1L, 16L, 3L, 5L),
+           want = layout_of(1L, 1L, 16L, 13L)),
+      list(what = "the full width, one at a time, the workers past the folds unused", args = list(8L, 8L, 12L, 5L),
+           want = layout_of(8L, 8L, 1L, 3L)),
+      list(what = "a width above the daemons, clamped", args = list(12L, 8L, 12L, 5L),
+           want = layout_of(12L, 8L, 1L, 3L)),
+      list(what = "groups wider than the folds", args = list(8L, 16L, 40L, 5L),
+           want = layout_of(8L, 8L, 2L, 6L)),
+      list(what = "the full width with more folds than daemons", args = list(2L, 2L, 4L, 3L),
+           want = layout_of(2L, 2L, 1L, 0L)),
+      list(what = "no units left to run", args = list(1L, 4L, 0L, 5L),
+           want = layout_of(1L, 1L, 4L, 4L))
+    )
+
+    for (case in cases) {
+      got <- do.call(parallel_layout, c(case$args, list(longest_first = TRUE)))
+      expect_identical(got, case$want, label = case$what)
+    }
+
+    expect_identical(parallel_layout(1L, 4L, 8L, 5L, longest_first = FALSE)$order, "grid")
+
+  })
+
+})
+
+describe("parallel_tree_lines()", {
+
+  plan <- function(asked, n, n_units, folds = 5L, longest_first = TRUE, ...) {
+    parallel_tree_lines(parallel_layout(asked, n, n_units, folds, longest_first), n, n_units, folds,
+                        models = "plsr", isolate = TRUE, ...)
+  }
+
+  it("words the plan line for each case of the layout, for configurations and for members", {
+
+    expect_snapshot({
+      ## One worker each; groups with a remainder; the full width
+      writeLines(plan(1L, 16L, 40L))
+      writeLines(plan(5L, 16L, 40L))
+      writeLines(plan(8L, 8L, 12L))
+      ## Clamped above the daemons, in grid order
+      writeLines(plan(12L, 8L, 12L, longest_first = FALSE))
+      ## A width that does not divide the folds, below the daemons and at
+      ## the full width
+      writeLines(plan(2L, 16L, 40L))
+      writeLines(plan(2L, 2L, 4L, folds = 3L))
+      ## Fewer units than groups: the width that would use them, capped at
+      ## the folds, and none when it is not above the width
+      writeLines(plan(1L, 16L, 3L, unit = "member"))
+      writeLines(plan(1L, 16L, 3L, folds = 2L, unit = "member"))
+      writeLines(plan(4L, 8L, 1L, folds = 3L, unit = "member"))
+      ## Members in rank order, and one member alone
+      writeLines(plan(1L, 4L, 4L, longest_first = FALSE, unit = "member"))
+      writeLines(plan(1L, 4L, 1L, folds = 2L, unit = "member"))
+      ## Without the dispatcher
+      writeLines(plan(1L, 4L, 8L, no_dispatcher = TRUE))
+      writeLines(plan(4L, 4L, 8L, no_dispatcher = TRUE))
+    })
+
+  })
+
+  it("says nothing of the plan with no unit left to run, and under debug that the run is in this session", {
+
+    expect_null(plan(1L, 4L, 0L))
+    expect_identical(parallel_tree_lines(NULL, 0L, 4L, 5L, "plsr", TRUE, debug_off = TRUE),
+                     "Parallel: off, since debug runs in this session")
+    expect_null(parallel_tree_lines(NULL, 0L, 4L, 5L, "plsr", TRUE))
+
+  })
+
+  it("adds a line saying BLAS is not pinned, and how to pin it, only when units run on inner daemons and it cannot be", {
+
+    lines <- plan(2L, 4L, 8L, pinned = FALSE)
+
+    expect_length(lines, 2L)
+    expect_identical(lines[[2]], paste0(
+      "BLAS threads: not pinned, so a configuration on inner daemons can differ from an unsplit run in rounding ",
+      "(install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())"
+    ))
+    expect_match(plan(2L, 4L, 8L, pinned = FALSE, unit = "member")[[2]], "so a member on inner daemons", fixed = TRUE)
+
+    ## Pinned, one worker each, or the full width: no inner daemons, or
+    ## nothing to say of them
+    expect_length(plan(2L, 4L, 8L, pinned = TRUE), 1L)
+    expect_length(plan(1L, 4L, 8L, pinned = FALSE), 1L)
+    expect_length(plan(4L, 4L, 8L, pinned = FALSE), 1L)
+
+  })
+
+  it("ends with the isolated fits' line", {
+
+    lines <- parallel_tree_lines(parallel_layout(1L, 4L, 8L, 5L, TRUE), 4L, 8L, 5L, models = "cubist", isolate = TRUE)
+
+    expect_length(lines, 2L)
+    expect_match(lines[[2]], "^Isolated fits: cubist")
+
+  })
+
+})
+
+## =========================================================================
 ## config_costs() and dispatch_order()
 ## =========================================================================
 
@@ -1026,22 +1144,7 @@ describe("dispatch_configs() and inner daemons", {
 
 })
 
-describe("inner_daemons_tree_line() and log_inner_daemons()", {
-
-  it("says in the tree that BLAS is not pinned, and how to pin it, when units run on inner daemons and it cannot be", {
-
-    expect_identical(inner_daemons_tree_line(c(2L, 2L), FALSE), paste0(
-      "BLAS threads: not pinned, so a configuration on inner daemons can differ from an unsplit run in rounding ",
-      "(install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())"
-    ))
-    expect_match(inner_daemons_tree_line(c(3L, 3L), FALSE, unit = "member"), "so a member on inner daemons", fixed = TRUE)
-
-    ## Pinned, or none on inner daemons: nothing of it
-    expect_null(inner_daemons_tree_line(c(2L, 2L), TRUE))
-    expect_null(inner_daemons_tree_line(c(1L, 1L), FALSE))
-    expect_null(inner_daemons_tree_line(integer(0), FALSE))
-
-  })
+describe("log_inner_daemons()", {
 
   ## Four configurations on 2 inner daemons each: the first's connected,
   ## the second's and third's did not, the fourth's connected

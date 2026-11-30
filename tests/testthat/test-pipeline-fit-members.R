@@ -1375,8 +1375,12 @@ describe("fit() - the members axis (#60)", {
     expect_same_members(as_tasks, in_turn)
 
     ## The run's record: the axis and the daemons it began with
-    expect_identical(as_tasks$models[c("parallelize_over", "workers")], list(parallelize_over = "configs", workers = 2L))
-    expect_identical(in_turn$models[c("parallelize_over", "workers")], list(parallelize_over = "sequential", workers = 1L))
+    expect_identical(as_tasks$models$workers, 2L)
+    expect_identical(as_tasks$models$layout,
+                     list(workers_per_config = 1L, width = 1L, groups = 2L, unused = 0L, order = "longest first",
+                          reruns = 0L))
+    expect_identical(in_turn$models$workers, 1L)
+    expect_null(in_turn$models$layout)
 
     ## Nothing the members say is lost on the way
     expect_identical(without_time(log_rows_added(obj, as_tasks)), without_time(log_rows_added(obj, in_turn)))
@@ -1427,7 +1431,7 @@ describe("fit() - the members axis (#60)", {
                                     control = control_horizons(allow_par = TRUE, verbose = FALSE)))
 
     expect_identical(budgets, 20)
-    expect_identical(as_task$models$parallelize_over, "configs")
+    expect_identical(as_task$models$layout$width, 1L)
     expect_identical(as_task$models$results$status, "success")
     expect_lte(as_task$models$results$best_params[[1]]$hidden_units, 4L)
     expect_true(any(as_task$log$verb == "fit" & as_task$log$type == "note" &
@@ -1444,14 +1448,17 @@ describe("fit() - the members axis (#60)", {
 
     axis_at <- function(w) {
       suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-                           control = control_horizons(allow_par = TRUE, workers_per_config = w)))$models$parallelize_over
+                           control = control_horizons(allow_par = TRUE, workers_per_config = w)))$models$layout
     }
 
     ## On two daemons: one member a daemon, then the full width, clamped
-    ## above it
-    expect_identical(axis_at(1L), "configs")
-    expect_identical(axis_at(2L), "resamples")
-    expect_identical(axis_at(5L), "resamples")
+    ## above it, both widths recorded
+    expect_identical(axis_at(1L)[c("workers_per_config", "width", "groups")],
+                     list(workers_per_config = 1L, width = 1L, groups = 2L))
+    expect_identical(axis_at(2L)[c("workers_per_config", "width", "groups")],
+                     list(workers_per_config = 2L, width = 2L, groups = 1L))
+    expect_identical(axis_at(5L)[c("workers_per_config", "width", "groups")],
+                     list(workers_per_config = 5L, width = 2L, groups = 1L))
 
   })
 
@@ -1487,7 +1494,7 @@ describe("fit() - the members axis (#60)", {
     one  <- suppressWarnings(fit(obj, n_best = 1L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
                                  control = control_horizons(allow_par = TRUE)))
     expect_identical(sent, 1L)
-    expect_identical(one$models$parallelize_over, "configs")
+    expect_identical(one$models$layout$width, 1L)
 
   })
 
@@ -1509,23 +1516,29 @@ describe("fit() - the members axis (#60)", {
       fitted <- suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
                                      control = control_horizons(allow_par = TRUE, workers_per_config = w,
                                                                 optimize_order = optimize_order)))
-      list(started = started, ids = fitted$models$results$config_id, axis = fitted$models$parallelize_over)
+      list(started = started, ids = fitted$models$results$config_id, width = fitted$models$layout$width,
+           order = fitted$models$layout$order)
     }
 
     ids <- sprintf("cfg_%03d", 1:3)
 
-    for (case in list(list(n = 4L, w = 1L, axis = "configs"), list(n = 2L, w = 2L, axis = "resamples"))) {
+    ## Each a task of its own, and at the full width in this session
+    for (case in list(list(n = 4L, w = 1L), list(n = 2L, w = 2L))) {
 
       longest <- run(case$n, case$w, TRUE)
       ranked  <- run(case$n, case$w, FALSE)
+      what    <- paste("width", case$w)
 
-      expect_identical(longest$axis, case$axis)
-      expect_identical(longest$started, rev(ids), label = case$axis)
-      expect_identical(ranked$started, ids, label = case$axis)
+      expect_identical(longest$width, case$w, label = what)
+      expect_identical(longest$started, rev(ids), label = what)
+      expect_identical(ranked$started, ids, label = what)
+
+      ## The order the record says ran
+      expect_identical(c(longest$order, ranked$order), c("longest first", "grid"), label = what)
 
       ## Kept by rank whatever order they ran in
-      expect_identical(longest$ids, ids, label = case$axis)
-      expect_identical(ranked$ids, ids, label = case$axis)
+      expect_identical(longest$ids, ids, label = what)
+      expect_identical(ranked$ids, ids, label = what)
 
     }
 
@@ -1600,6 +1613,7 @@ describe("fit() - the members axis (#60)", {
 
     note <- fitted$log[fitted$log$type == "note" & grepl("stopped while it ran", fitted$log$message, fixed = TRUE), ]
     expect_identical(note$ids, list("cfg_001"))
+    expect_identical(fitted$models$layout$reruns, 1L)
     expect_match(gsub("\\s+", " ", note$message),
                  "The inner daemons `fit()` started for 1 member stopped while it ran, so it ran again on its own daemon, without them:",
                  fixed = TRUE)
@@ -1619,7 +1633,8 @@ describe("fit() - the members axis (#60)", {
     fitted <- suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
                                    control = control_horizons(allow_par = TRUE, debug = TRUE)))
 
-    expect_identical(fitted$models[c("parallelize_over", "workers")], list(parallelize_over = "sequential", workers = 1L))
+    expect_identical(fitted$models$workers, 1L)
+    expect_null(fitted$models$layout)
 
   })
 
@@ -1660,7 +1675,8 @@ describe("fit() - the members axis on daemons (#60)", {
     expect_gt(mirai::info()[["completed"]], 2L + 4L)
 
     expect_same_members(on_two, in_turn)
-    expect_identical(on_two$models[c("parallelize_over", "workers")], list(parallelize_over = "configs", workers = 2L))
+    expect_identical(on_two$models$workers, 2L)
+    expect_identical(on_two$models$layout$width, 1L)
 
   })
 

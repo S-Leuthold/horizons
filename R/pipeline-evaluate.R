@@ -936,6 +936,13 @@ evaluate <- function(x,
   n_total         <- nrow(configs)
   n_pending       <- length(pending_ids)
 
+  ## How the run is laid out across the daemons, which the tree's plan line
+  ## and the monitor say before anything runs and the evaluation records;
+  ## none for a run in this session
+  layout <- if (axis$axis != "sequential") {
+    parallel_layout(control$workers_per_config, n_daemons, n_pending, cv_folds, control$optimize_order)
+  }
+
   ## -----------------------------------------------------------------------
   ## Step 6b: The fold preps the pending configurations need
   ## -----------------------------------------------------------------------
@@ -1039,9 +1046,10 @@ evaluate <- function(x,
 
     if (!is.null(pls_pca)) cat(paste0("\u2502  ", cli::col_yellow(pls_pca$line), "\n"))
 
-    ## A parallel axis has two daemons or more
-    for (line in parallel_tree_lines(axis$axis, plan_workers, configs$model, control$isolate,
-                                     no_dispatcher = no_dispatcher, debug_off = allow_par && debug)) {
+    ## A parallel run has two daemons or more
+    for (line in parallel_tree_lines(layout, n_daemons, n_pending, cv_folds, configs$model, control$isolate,
+                                     no_dispatcher = no_dispatcher, debug_off = allow_par && debug,
+                                     pinned = blas_pinnable())) {
       cat(paste0("\u2502  ", line, "\n"))
     }
 
@@ -1076,9 +1084,9 @@ evaluate <- function(x,
       cv_folds                     = cv_folds,
       allow_par                    = allow_par,
       axis                         = axis$axis,
-      tune_parallel_over_requested = axis$tune_parallel_over,
       plan                         = plan_label,
       workers                      = plan_workers,
+      layout                       = layout,
       scoring_schema               = SCORING_SCHEMA,
       data_hash                    = data_fp$data_hash,
       data_n_rows                  = data_fp$data_n_rows,
@@ -1475,13 +1483,7 @@ evaluate <- function(x,
     inner_plan    <- rep(axis$width, n_pending)
     blas_pinned   <- blas_pinnable()
 
-    ## Whether BLAS can be pinned on the daemons, without which a
-    ## configuration on inner daemons can differ from the same run without
-    ## them in rounding. The log says it once the window has run, from what
-    ## started.
     if (verbose) {
-
-      for (line in inner_daemons_tree_line(inner_plan, blas_pinned)) cat(paste0("\u2502  ", line, "\n"))
 
       cat(paste0(
         "\u2502  Processing ", n_pending, " pending configs...\n"
@@ -1540,8 +1542,9 @@ evaluate <- function(x,
     log_inner_daemons(collector, pending_configs$config_id, inner_plan, blas_pinned, finished$inner)
 
     ## The configurations that ran again without their inner daemons, a line
-    ## in the summary
-    retry_line <- inner_retry_tree_line(finished$inner, "configuration")
+    ## in the summary and a count on the layout
+    retry_line    <- inner_retry_tree_line(finished$inner, "configuration")
+    layout$reruns <- inner_reruns(finished$inner)
 
   }
 
@@ -1653,7 +1656,9 @@ evaluate <- function(x,
     ## recomputing fences on another set; NULL when none was requested.
     response_trim    = trimmed$record,
     workers          = plan_workers,
-    parallelize_over = axis$axis,
+    ## How the run was laid out across the daemons, NULL in this session;
+    ## the run's alone, so a resumed run records its own
+    layout           = layout,
     ## What every config's recipe ran with, the window's width included, so
     ## the results of an sg_window sweep can be told apart after the fact.
     recipe           = recipe_cfg,

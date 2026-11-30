@@ -670,10 +670,12 @@ SCORING_SCHEMA <- 11L
 # expected cost (config_costs()) in `config_ids`' order, which weights the
 # monitor's ETA. Schema 6 adds `pending_ids`, the configurations the run set
 # out to evaluate (those it did not resume from checkpoints), so the
-# monitor's rate and ETA count this run's work alone. Bump it when a field
-# the monitor reads changes; the monitor refuses a manifest of any other
-# schema.
-EVAL_MANIFEST_SCHEMA <- 6L
+# monitor's rate and ETA count this run's work alone. Schema 7 records
+# `layout`, how the run was laid out across the daemons (parallel_layout(),
+# NULL when sequential), from which the monitor prints the run's plan line,
+# and drops the requested axes nothing read. Bump it when a field the
+# monitor reads changes; the monitor refuses a manifest of any other schema.
+EVAL_MANIFEST_SCHEMA <- 7L
 
 # The smallest cross-validation assessment fold, in rows, below which
 # evaluate(), fit() and ensemble()'s meta-learner warn (quality) that the

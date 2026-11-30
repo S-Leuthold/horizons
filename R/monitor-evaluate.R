@@ -261,13 +261,18 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   cat(paste0(paste(rep("\u2500", 50), collapse = ""), "\n"))
   cat(paste0("  evaluate() monitor \u2014 ", format(Sys.time(), "%H:%M:%S"), "\n"))
 
-  ## A parallel run is on the user's daemons; `workers` is how many
+  ## A parallel run's plan line, as the tree printed it as the run began,
+  ## from its layout on the user's daemons (`workers` is how many)
+  units <- length(manifest$pending_ids)
+
   cat(paste0("  Parallel:  ",
-             if (identical(manifest$axis, "sequential")) {
+             if (is.null(manifest$layout)) {
                "none (sequential)"
+             } else if (units == 0L) {
+               "none left to run"
              } else {
-               paste0("over ", manifest$axis, " on ", manifest$plan, " (", manifest$workers, " daemon",
-                      if (!identical(manifest$workers, 1L)) "s", ")")
+               sub("^Parallel: ", "", parallel_plan_line(manifest$layout, manifest$workers, units, manifest$cv_folds,
+                                                         no_dispatcher = FALSE, unit = "configuration"))
              },
              "\n"))
 

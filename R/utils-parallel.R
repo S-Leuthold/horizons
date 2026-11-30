@@ -96,6 +96,48 @@ resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
 
 }
 
+#' The layout a parallel run is given, as its plan line and its record say it
+#'
+#' @description
+#' The one place the layout's numbers are computed, from the width asked
+#' for and the daemons, units and folds the run starts with. The width is
+#' `workers_per_config` clamped to the daemons; below them as many groups of
+#' that width run at once as fit (`n %/% w`), and at the full width one.
+#' `unused` is the workers the layout leaves without work by construction,
+#' never a reading of the run: the remainder `n %% w`, the empty groups when
+#' there are fewer units than groups, and the workers past the fold count in
+#' each group, `w - k`, when `w > k`. Read before the run; `reruns` is filled
+#' in after it ([inner_reruns()]).
+#'
+#' @param workers_per_config A whole number of at least 1:
+#'   `control_horizons(workers_per_config = )`.
+#' @param n_daemons Integer(1). The daemons connected when the run starts,
+#'   at least 2.
+#' @param units Integer(1). The configurations (or members) the run sets out
+#'   to run.
+#' @param folds Integer(1). The cross-validation folds.
+#' @param longest_first Logical(1). `control_horizons(optimize_order = )`.
+#' @return A list, the record `evaluation$layout` and `models$layout` hold:
+#'   `workers_per_config` (asked), `width` (effective), `groups` (at once),
+#'   `unused`, `order` (`"longest first"` or `"grid"`) and `reruns` (0).
+#' @keywords internal
+#' @noRd
+parallel_layout <- function(workers_per_config, n_daemons, units, folds, longest_first) {
+
+  width  <- min(as.integer(workers_per_config), as.integer(n_daemons))
+  groups <- if (width < n_daemons) as.integer(n_daemons %/% width) else 1L
+
+  list(
+    workers_per_config = as.integer(workers_per_config),
+    width              = width,
+    groups             = groups,
+    unused             = as.integer(n_daemons - min(groups, units) * min(width, folds)),
+    order              = if (isTRUE(longest_first)) "longest first" else "grid",
+    reruns             = 0L
+  )
+
+}
+
 ## ---------------------------------------------------------------------------
 ## The cost table: config_costs, dispatch_order
 ## ---------------------------------------------------------------------------
@@ -575,61 +617,121 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
 
 }
 
-#' The progress tree's lines on how a run goes: its parallel axis and its
-#' isolated fits
+#' The progress tree's lines on how a run goes: its layout and its isolated
+#' fits
 #'
 #' @description
 #' The one place `evaluate()`'s and `fit()`'s trees say it, so the two verbs
-#' say it alike: the Parallel line for a parallel axis (its daemons, and
-#' whether they have no dispatcher), or that debug turned it off; then
+#' say it alike, and `monitor_evaluate()` prints the same line from the
+#' manifest. For a parallel run, the plan line from its layout
+#' ([parallel_layout()]): how many units run at once on how many workers,
+#' the daemons, the workers the layout leaves unused, a width clamped to the
+#' daemons, whether the daemons have no dispatcher, and the order; then, as
+#' sentences of their own, the rounds of a tune call when the width does not
+#' divide the folds, and the width that would use the empty groups when
+#' there are fewer units than groups, capped at the folds and offered only
+#' when it is above the width. With no unit left to run (every one resumed)
+#' it has nothing to say. When units run on inner daemons and BLAS cannot be
+#' pinned ([blas_pinnable()]), a line saying so. Or, for a parallel run asked
+#' for and run in this session under debug, that line. Then
 #' [isolation_tree_line()].
 #'
-#' @param axis Character(1). `"configs"`, `"resamples"` or `"sequential"`.
+#' @param layout The run's layout ([parallel_layout()]), or `NULL` when it
+#'   runs in this session.
 #' @param n_daemons Integer(1). The daemons the run began with.
+#' @param units Integer(1). The configurations (or members) it sets out to
+#'   run.
+#' @param folds Integer(1). The cross-validation folds.
 #' @param models Character. The models the run fits.
 #' @param isolate Logical(1). `control_horizons(isolate = )`.
 #' @param no_dispatcher Logical(1). The daemons have no dispatcher
 #'   ([daemons_dispatch()]).
 #' @param debug_off Logical(1). A parallel run asked for, run sequentially
 #'   since debug runs in this session.
+#' @param unit Character(1). The verb's word for a unit: `"configuration"`
+#'   for `evaluate()`, `"member"` for `fit()`.
+#' @param pinned Logical(1). Whether BLAS and OpenMP can be pinned at run
+#'   time ([blas_pinnable()]).
 #' @return Character: the lines, without the tree's prefix.
 #' @keywords internal
 #' @noRd
-parallel_tree_lines <- function(axis, n_daemons, models, isolate, no_dispatcher = FALSE,
-                                debug_off = FALSE) {
+parallel_tree_lines <- function(layout, n_daemons, units, folds, models, isolate, no_dispatcher = FALSE,
+                                debug_off = FALSE, unit = "configuration", pinned = TRUE) {
 
-  parallel <- if (axis != "sequential") {
-    paste0("Parallel: over ", axis, " on mirai (", n_daemons, " daemons",
-           if (no_dispatcher) ", no dispatcher", ")")
-  } else if (debug_off) {
+  parallel <- if (!is.null(layout) && units > 0L) {
+    parallel_plan_line(layout, n_daemons, units, folds, no_dispatcher, unit)
+  } else if (is.null(layout) && debug_off) {
     "Parallel: off, since debug runs in this session"
   }
 
-  c(parallel, isolation_tree_line(models, isolate))
-
-}
-
-#' The progress tree's line on BLAS threads when units run on inner daemons
-#'
-#' @description
-#' When units run their folds on inner daemons and BLAS cannot be pinned
-#' ([blas_pinnable()]), a line saying so, with how to pin it. No line
-#' otherwise. Read before any unit runs.
-#'
-#' @param inner Integer: the daemons each unit's folds run on.
-#' @param pinned Logical(1). Whether BLAS and OpenMP can be pinned at run
-#'   time ([blas_pinnable()]).
-#' @param unit Character(1). The verb's word for a unit: `"configuration"`
-#'   for `evaluate()`, `"member"` for `fit()`.
-#' @return Character(1), without the tree's prefix, or `NULL`.
-#' @keywords internal
-#' @noRd
-inner_daemons_tree_line <- function(inner, pinned, unit = "configuration") {
-
-  if (any(inner > 1L) && !isTRUE(pinned)) {
+  blas <- if (!is.null(layout) && layout$width > 1L && layout$width < n_daemons && !isTRUE(pinned)) {
     paste0("BLAS threads: not pinned, so a ", unit, " on inner daemons can differ from an unsplit run in ",
            "rounding (install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())")
   }
+
+  c(parallel, blas, isolation_tree_line(models, isolate))
+
+}
+
+#' The plan line of a parallel run
+#'
+#' @param layout,n_daemons,units,folds,no_dispatcher,unit As
+#'   [parallel_tree_lines()]'s.
+#' @return Character(1).
+#' @keywords internal
+#' @noRd
+parallel_plan_line <- function(layout, n_daemons, units, folds, no_dispatcher, unit) {
+
+  w      <- layout$width
+  plural <- paste0(unit, "s")
+  full   <- w >= n_daemons
+  busy   <- min(layout$groups, units)
+
+  at_once <- if (full) {
+    paste0("one ", unit, " at a time on all ", n_daemons, " daemons")
+  } else {
+    paste0(if (busy == 1L) paste("one", unit) else paste(busy, plural), " at a time",
+           if (w == 1L) paste0(", one worker", if (busy > 1L) " each") else paste0(" on ", w, " workers", if (busy > 1L) " each"))
+  }
+
+  aside <- c(
+    if (!full) paste(n_daemons, "daemons"),
+    if (layout$workers_per_config > w) paste0("workers_per_config = ", layout$workers_per_config, ", clamped to ", w),
+    if (layout$unused > 0L) paste(layout$unused, "unused"),
+    if (no_dispatcher) "no dispatcher"
+  )
+
+  order <- if (identical(layout$order, "longest first")) {
+    "longest first"
+  } else {
+    paste0(if (unit == "member") "rank" else "grid", " order (optimize_order = FALSE)")
+  }
+
+  rounds <- if (w < folds && folds %% w != 0L) {
+    paste0(" ", folds, " folds on ", w, " workers run in ", ceiling(folds / w), " rounds per tune call.")
+  }
+
+  ### The width that would put the empty groups to work, capped at the folds
+  hint_w <- min(n_daemons %/% max(units, 1L), folds)
+  hint   <- if (!full && units < layout$groups && hint_w > w) {
+    paste0(" workers_per_config = ", hint_w, " would use ", units * hint_w, ".")
+  }
+
+  paste0("Parallel: ", at_once, if (length(aside) > 0L) paste0(" (", paste(aside, collapse = ", "), ")"),
+         "; ", order, ".", rounds, hint)
+
+}
+
+#' How many units ran again without their inner daemons
+#'
+#' @param records Named list: each unit's record of its inner daemons, as
+#'   [log_inner_daemons()]'s.
+#' @return Integer(1).
+#' @keywords internal
+#' @noRd
+inner_reruns <- function(records) {
+
+  as.integer(sum(vapply(records, function(r) isTRUE(r$died > 0L), logical(1))))
 
 }
 
@@ -652,7 +754,7 @@ inner_daemons_tree_line <- function(inner, pinned, unit = "configuration") {
 #' @noRd
 inner_retry_tree_line <- function(records, unit = "configuration") {
 
-  n <- sum(vapply(records, function(r) isTRUE(r$died > 0L), logical(1)))
+  n <- inner_reruns(records)
 
   if (n == 0L) return(NULL)
 

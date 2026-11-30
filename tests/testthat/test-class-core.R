@@ -1648,7 +1648,8 @@ make_valid_eval <- function() {
       n_test           = 20L,
       response_trim    = NULL,
       workers          = 4L,
-      parallelize_over = "configs",
+      layout           = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L,
+                              order = "longest first", reruns = 0L),
       recipe           = list(sg_window = 9L, sg_window_cm = 18,
                               pca_threshold = 0.995),
       seed             = 42L,
@@ -1693,7 +1694,7 @@ make_valid_fit <- function() {
     seed              = 42L,
     seed_rule         = SEED_RULE,
     workers           = 1L,
-    parallelize_over  = "sequential",
+    layout            = NULL,
     control           = NULL,
     timestamp         = Sys.time(),
     runtime_secs      = 30.1
@@ -2316,12 +2317,12 @@ test_that("validate_horizons_eval requires results to cover the config table exa
 
 })
 
-test_that("validate_horizons_eval checks workers without parallelize_over (#129)", {
+test_that("validate_horizons_eval checks workers without layout (#129)", {
 
-  ## workers was checked only inside the parallelize_over branch, so a
-  ## malformed count passed on an object without the axis.
+  ## workers was checked only inside the axis's branch, so a malformed
+  ## count passed on an object without the axis.
   obj <- make_valid_eval()
-  obj$evaluation$parallelize_over <- NULL
+  obj$evaluation$layout  <- NULL
   obj$evaluation$workers          <- -2
 
   expect_error(suppressMessages(validate_horizons_eval(obj)),
@@ -2583,7 +2584,7 @@ test_that("validate_horizons_fit takes its required keys from the constructor", 
   expect_identical(contract_keys("models"), names(new_horizons_data()$models))
   expect_identical(contract_keys("evaluation"),
                    setdiff(names(new_horizons_data()$evaluation),
-                           c("workers", "parallelize_over")))
+                           c("workers", "layout")))
   expect_identical(contract_keys("ensemble"), names(new_horizons_data()$ensemble))
 
 })
@@ -2954,7 +2955,7 @@ test_that("has_ad reflects the fitted AD slot and is safe on atomic and model-le
 ## (I7c, 2026-09-15)
 ## =========================================================================
 
-test_that("validate_horizons_eval tolerates workers being absent, alone or with parallelize_over (fit()'s cold start)", {
+test_that("validate_horizons_eval tolerates workers and layout being absent, alone or together (fit()'s cold start)", {
 
   ## `workers` is not a required contract key — its absence must not fail.
   obj <- make_valid_eval()
@@ -2963,32 +2964,56 @@ test_that("validate_horizons_eval tolerates workers being absent, alone or with 
   expect_identical(validate_horizons_eval(obj), obj)
 
   obj <- make_valid_eval()
-  obj$evaluation$parallelize_over <- NULL
-  obj$evaluation$workers          <- NULL
+  obj$evaluation$layout  <- NULL
+  obj$evaluation$workers <- NULL
 
   expect_identical(validate_horizons_eval(obj), obj)
 
 })
 
-test_that("validate_horizons_eval rejects a present-but-NULL parallelize_over", {
+test_that("validate_horizons_eval takes a NULL layout, a run in this session, and a valid one, and refuses each malformed field by its finding", {
 
   obj <- make_valid_eval()
-  obj$evaluation["parallelize_over"] <- list(NULL)
+  expect_identical(validate_horizons_eval(obj), obj)
 
-  expect_error(validate_horizons_eval(obj), "parallelize_over")
+  obj$evaluation["layout"] <- list(NULL)
+  expect_identical(validate_horizons_eval(obj), obj)
+
+  good <- make_valid_eval()$evaluation$layout
+
+  bad <- list(
+    list(what = "not a list", layout = "configs",
+         finding = "layout must be `NULL` or a list of workers_per_config, width, groups, unused, order, and reruns"),
+    list(what = "a field missing", layout = good[-6],
+         finding = "layout must be `NULL` or a list of"),
+    list(what = "an extra field", layout = c(good, list(axis = "configs")),
+         finding = "layout must be `NULL` or a list of"),
+    list(what = "a width of 0", layout = utils::modifyList(good, list(width = 0L)),
+         finding = "layout$width must be a single whole number of at least 1"),
+    list(what = "a width above the one asked", layout = utils::modifyList(good, list(width = 2L)),
+         finding = "layout$width must be at most layout$workers_per_config"),
+    list(what = "groups of 1.5", layout = utils::modifyList(good, list(groups = 1.5)),
+         finding = "layout$groups must be a single whole number of at least 1"),
+    list(what = "a width asked of NA", layout = utils::modifyList(good, list(workers_per_config = NA_integer_)),
+         finding = "layout$workers_per_config must be a single whole number of at least 1"),
+    list(what = "unused below 0", layout = utils::modifyList(good, list(unused = -1L)),
+         finding = "layout$unused must be a single whole number of at least 0"),
+    list(what = "reruns not a count", layout = utils::modifyList(good, list(reruns = "one")),
+         finding = "layout$reruns must be a single whole number of at least 0"),
+    list(what = "an unknown order", layout = utils::modifyList(good, list(order = "random")),
+         finding = "layout$order must be one of \"longest first\" and \"grid\"")
+  )
+
+  for (case in bad) {
+    obj <- make_valid_eval()
+    obj$evaluation$layout <- case$layout
+    err <- expect_error(validate_horizons_eval(obj), class = "horizons_error_validation", label = case$what)
+    expect_match(gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))), case$finding, fixed = TRUE, label = case$what)
+  }
 
 })
 
-test_that("validate_horizons_eval rejects an unknown parallelize_over value", {
-
-  obj <- make_valid_eval()
-  obj$evaluation$parallelize_over <- "both"
-
-  expect_error(validate_horizons_eval(obj), "parallelize_over")
-
-})
-
-test_that("validate_horizons_eval validates workers under the new meaning when parallelize_over is present", {
+test_that("validate_horizons_eval validates workers under the new meaning when layout is present", {
 
   obj <- make_valid_eval()
 

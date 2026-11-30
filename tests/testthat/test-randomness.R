@@ -395,7 +395,7 @@ describe("the parallel backend", {
 
       ev <- with_deadline(rng_evaluate(rng_object(), control = control(withr::local_tempdir())), 600)
 
-      expect_identical(ev$evaluation$parallelize_over, axis, info = label)
+      expect_identical(ev$evaluation$layout$width, if (axis == "configs") 1L else setting$n, info = label)
       expect_identical(eval_rows(ev), eval_rows(base$ev), info = label)
       expect_identical(.Random.seed, before, info = label)
 

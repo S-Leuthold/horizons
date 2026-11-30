@@ -571,7 +571,7 @@ describe("evaluate() - its control", {
     expect_identical(warned$verb, "evaluate")
     expect_identical(warned$topic, "substitution")
     expect_identical(w$log, warned)
-    expect_identical(ev$evaluation$parallelize_over, "sequential")
+    expect_null(ev$evaluation$layout)
 
   })
 
@@ -2491,7 +2491,7 @@ describe("evaluate() - checkpoint data provenance", {
                       res$evaluation$n_train))
 
     manifest <- readRDS(file.path(tmpdir, "eval_manifest.rds"))
-    expect_identical(manifest$schema_version, 6L)
+    expect_identical(manifest$schema_version, 7L)
     expect_identical(manifest$data_hash, res$evaluation$results$data_hash[1])
     expect_identical(manifest$data_n_rows, res$evaluation$n_train)
 

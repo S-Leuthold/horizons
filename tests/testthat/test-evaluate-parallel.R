@@ -538,7 +538,9 @@ describe("evaluate() - allow_par without a usable backend", {
     )
 
     expect_s3_class(result, "horizons_eval")
-    expect_equal(result$evaluation$parallelize_over, "sequential")
+    ## In this session: no layout to record
+    expect_true("layout" %in% names(result$evaluation))
+    expect_null(result$evaluation$layout)
     expect_identical(result$evaluation$workers, 1L)
 
     expect_identical(run$daemons_after, run$daemons_before)
@@ -606,7 +608,8 @@ describe("evaluate() - the parallel axis's setup", {
     two        <- run(TRUE, 2L)
     sequential <- run(FALSE, 2L)
 
-    expect_identical(two$line, "│  Parallel: over resamples on mirai (2 daemons)")
+    expect_identical(two$line, paste0("│  Parallel: one configuration at a time on all 2 daemons; longest first. ",
+                                      "3 folds on 2 workers run in 2 rounds per tune call."))
     expect_identical(sequential$line, character())
 
     ## allow_par = FALSE never reads the daemons
@@ -650,8 +653,8 @@ describe("evaluate() - the parallel axis's setup", {
 
     }
 
-    expect_identical(line(FALSE), "│  Parallel: over configs on mirai (2 daemons, no dispatcher)")
-    expect_identical(line(TRUE), "│  Parallel: over configs on mirai (2 daemons)")
+    expect_identical(line(FALSE), "│  Parallel: 2 configurations at a time, one worker each (2 daemons, no dispatcher); longest first.")
+    expect_identical(line(TRUE), "│  Parallel: 2 configurations at a time, one worker each (2 daemons); longest first.")
 
   })
 
@@ -756,9 +759,11 @@ describe("evaluate() - saying what the inner daemons did", {
 
     got <- run_split()
 
-    ## Their inner daemons connected, and BLAS is pinned: nothing to say
+    ## Their inner daemons connected, and BLAS is pinned: nothing to say,
+    ## and no rerun to count
     expect_false(any(grepl("on inner daemons it started|did not connect|could not pin BLAS", got$log$message)))
     expect_false(any(grepl("Inner daemons:|BLAS threads:", got$out)))
+    expect_identical(got$value$evaluation$layout$reruns, 0L)
 
   })
 
@@ -809,6 +814,9 @@ describe("evaluate() - saying what the inner daemons did", {
                  fixed = TRUE)
     expect_true("\u2502  Inner daemons: 3 configurations ran again on their own daemons after their inner daemons stopped (see the log)" %in% got$out)
     expect_identical(nrow(got$value$evaluation$results), 3L)
+
+    ## The layout counts them
+    expect_identical(got$value$evaluation$layout$reruns, 3L)
 
   })
 
@@ -894,7 +902,7 @@ describe("evaluate() - the run's files without an output_dir", {
     ## Success: the sequential run's rows
     par_result <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, control = ctrl)), 120)
 
-    expect_identical(par_result$evaluation$parallelize_over, "configs")
+    expect_identical(par_result$evaluation$layout$width, 1L)
     expect_equal(par_result$evaluation$results[row_cols], seq_result$evaluation$results[row_cols])
     expect_identical(left(), before)
 
@@ -956,7 +964,7 @@ build_configs_axis_run <- function(dir) {
 
 describe("evaluate() - configs axis", {
 
-  it("writes a schema-6 manifest describing the daemons, the axis, the data and the settings, one result and one checkpoint per config, and leaves the user's daemons exactly as it found them", {
+  it("writes a schema-7 manifest describing the daemons, the layout, the data and the settings, one result and one checkpoint per config, and leaves the user's daemons exactly as it found them", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -967,7 +975,7 @@ describe("evaluate() - configs axis", {
     result <- run$value$result
 
     manifest <- readRDS(file.path(tmpdir, "eval_manifest.rds"))
-    expect_identical(manifest$schema_version, 6L)
+    expect_identical(manifest$schema_version, 7L)
     expect_identical(manifest$data_hash, result$evaluation$results$data_hash[1])
     expect_identical(manifest$data_n_rows, result$evaluation$n_train)
 
@@ -981,7 +989,12 @@ describe("evaluate() - configs axis", {
     expect_null(manifest$outer)
     expect_null(manifest$inner)
 
-    expect_equal(result$evaluation$parallelize_over, "configs")
+    ## One configuration a daemon, two at a time on the two, longest first
+    expect_identical(result$evaluation$layout,
+                     list(workers_per_config = 1L, width = 1L, groups = 2L, unused = 0L, order = "longest first",
+                          reruns = 0L))
+    expect_identical(manifest$layout, result$evaluation$layout)
+    expect_null(manifest$tune_parallel_over_requested)
     expect_identical(result$evaluation$workers, 2L)
 
     expect_s3_class(result, "horizons_eval")
@@ -1757,7 +1770,7 @@ describe("evaluate() - the configs axis on mirai", {
     rows <- got$value$log[got$value$log$topic %in% "input", ]
     expect_identical(nrow(rows), 1L)
 
-    expect_identical(got$value$evaluation$parallelize_over, "configs")
+    expect_identical(got$value$evaluation$layout$width, 1L)
     expect_identical(got$value$evaluation$results[row_cols], seq_result$evaluation$results[row_cols])
 
   })
@@ -1779,7 +1792,8 @@ describe("evaluate() - the configs axis on mirai", {
     ## On the daemons without the dispatcher, so the absence below is the
     ## axis's
     expect_false(daemons_dispatch())
-    expect_identical(got$value$evaluation$parallelize_over, "resamples")
+    expect_identical(got$value$evaluation$layout$width, 2L)
+    expect_identical(got$value$evaluation$layout$groups, 1L)
     expect_length(got$warnings, 0L)
     expect_false(any(got$value$log$topic %in% "input"))
 
@@ -2357,6 +2371,12 @@ describe("evaluate() - inner daemons", {
       expect_length(longest$inner, 0L)
       expect_identical(longest$allow_par, rep(TRUE, 4L), label = w)
 
+      ## Both widths recorded, one at a time, and the order that ran
+      expect_identical(longest$result$evaluation$layout,
+                       list(workers_per_config = w, width = 4L, groups = 1L, unused = 1L, order = "longest first",
+                            reruns = 0L), label = w)
+      expect_identical(grid$result$evaluation$layout$order, "grid", label = w)
+
       expect_identical(longest$started, c("cfg_002", "cfg_004", "cfg_001", "cfg_003"), label = w)
       expect_identical(grid$started, sprintf("cfg_%03d", 1:4), label = w)
 
@@ -2919,6 +2939,9 @@ describe("monitor_evaluate()", {
     ## the screen-clearing form feed are scrubbed.
     manifest <- list(
       axis = "configs", plan = "mirai", workers = 4L,
+      layout = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L, order = "longest first",
+                    reruns = 0L),
+      pending_ids = sprintf("cfg_%03d", 1:4), cv_folds = 5L,
       data_n_rows = 120, data_fields = list(outcome = "SOC"),
       data_hash = "0123456789abcdef0123",
       settings = list(grid_size = 10L, outcome_range = c(-Inf, Inf)),
@@ -2974,6 +2997,8 @@ describe("monitor_evaluate()", {
     manifest$axis    <- "configs"
     manifest$plan    <- "mirai"
     manifest$workers <- 10L
+    manifest$layout  <- list(workers_per_config = 1L, width = 1L, groups = 10L, unused = 6L,
+                             order = "longest first", reruns = 0L)
     saveRDS(manifest, path)
 
     files <- sort(list.files(file.path(tmpdir, "checkpoints"), full.names = TRUE))
@@ -2984,7 +3009,8 @@ describe("monitor_evaluate()", {
     expect_equal(result$n_complete, 3)
     expect_equal(result$n_total, 4)
     expect_false(is.na(result$best_config))
-    expect_true(any(grepl("over configs on mirai (10 daemons)", output, fixed = TRUE)))
+    expect_true(any(grepl("Parallel:  4 configurations at a time, one worker each (10 daemons, 6 unused); longest first.",
+                          output, fixed = TRUE)))
 
     ## Two runs sharing one output_dir are otherwise indistinguishable here.
     expect_true(any(grepl(paste0(manifest$data_n_rows, " training rows of SOC"),
@@ -3191,7 +3217,7 @@ describe("evaluate() - results are identical across axes", {
       evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, workers_per_config = 2L))
     ), 120)
 
-    expect_equal(par_result$evaluation$parallelize_over, "resamples")
+    expect_identical(par_result$evaluation$layout[c("width", "groups")], list(width = 2L, groups = 1L))
     expect_identical(par_result$evaluation$workers, 2L)
     expect_equal(par_result$evaluation$results[row_cols],
                  seq_result$evaluation$results[row_cols])
@@ -3218,7 +3244,7 @@ describe("evaluate() - results are identical across axes", {
       evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, output_dir = tmpdir))
     ), 120)
 
-    expect_equal(par_result$evaluation$parallelize_over, "configs")
+    expect_identical(par_result$evaluation$layout$width, 1L)
     expect_equal(par_result$evaluation$results[row_cols],
                  seq_result$evaluation$results[row_cols])
     expect_equal(par_result$evaluation$results$best_params,
@@ -3272,7 +3298,7 @@ describe("evaluate() - recipe settings on the configs axis", {
       evaluate(obj, seed = 42L, control = control_horizons(allow_par = TRUE, output_dir = tmpdir))
     ), 120)
 
-    expect_equal(par_result$evaluation$parallelize_over, "configs")
+    expect_identical(par_result$evaluation$layout$width, 1L)
     expect_equal(par_result$evaluation$results[row_cols],
                  seq_result$evaluation$results[row_cols])
     expect_false(isTRUE(all.equal(seq_result$evaluation$results$cv_rmse,
@@ -3802,7 +3828,7 @@ describe("evaluate() - the fold preparations on the daemons", {
     msg <- gsub("\\s+", " ", conditionMessage(got$warnings[[1]]))
     expect_match(msg, "set with `dispatcher = FALSE`, so `evaluate()` cannot start the longest fold preparations first",
                  fixed = TRUE)
-    expect_true(any(grepl("Parallel: over resamples on mirai (2 daemons, no dispatcher)", out, fixed = TRUE)))
+    expect_true(any(grepl("Parallel: one configuration at a time on all 2 daemons (no dispatcher); longest first.", out, fixed = TRUE)))
     expect_identical(got$value$evaluation$results$status, rep("success", 4L))
 
   })
