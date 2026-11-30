@@ -2423,7 +2423,7 @@ describe("evaluate() - inner daemons", {
 
   })
 
-  it("resumes checkpoints written at one width and order in a run at another, since the results do not depend on them", {
+  it("resumes checkpoints written with other workers_per_config and optimize_order settings, which stay out of a checkpoint's settings", {
 
     dir <- withr::local_tempdir()
     obj <- make_eval_object(n_configs = 2)
