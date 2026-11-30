@@ -1488,8 +1488,8 @@ evaluate <- function(x,
     ## tests of what a task carries in test-evaluate-parallel.R guard both.
 
     ## The pending configurations' costs, which the window starts them
-    ## longest first by when asked, and the daemons each one's folds run on:
-    ## the run's width, every configuration alike
+    ## longest first by when asked (dispatch_order()), and the daemons each
+    ## one's folds run on: the run's width, every configuration alike
     pending_costs <- config_costs(pending_configs, n_train)
     inner_plan    <- rep(axis$width, n_pending)
     blas_pinned   <- blas_pinnable()
@@ -1538,10 +1538,9 @@ evaluate <- function(x,
     ## other; a package missing on a daemon comes back as the worker's
     ## error, and is systemic here.
     stop_on_worker_death(
-      dispatch_configs(configs = pending_configs, costs = pending_costs, payload_path = payload_path,
-                       finished = finished, rows_so_far = rows_so_far, finish = finish,
-                       output_dir = output_dir, inner = inner_plan,
-                       longest_first = control$optimize_order, call = eval_env),
+      dispatch_configs(configs = pending_configs, order = dispatch_order(pending_costs, control$optimize_order),
+                       payload_path = payload_path, finished = finished, rows_so_far = rows_so_far,
+                       finish = finish, output_dir = output_dir, inner = inner_plan, call = eval_env),
       rows_so_far(), output_dir
     )
 

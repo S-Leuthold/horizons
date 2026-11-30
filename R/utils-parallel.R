@@ -1438,29 +1438,27 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 #'
 #' @description
 #' The configs axis's configurations through the window ([dispatch_units()]),
-#' in [dispatch_order()]'s order, each taking as many of the window's slots
-#' as the daemons its folds run on (`inner`). Each task carries its
-#' configuration's index and the path of the file `evaluate()` wrote the
-#' payload to, which its daemon reads, so this session holds the
+#' in the order the run starts them ([dispatch_order()]), each taking as many
+#' of the window's slots as the daemons its folds run on (`inner`). Each task
+#' carries its configuration's index and the path of the file `evaluate()`
+#' wrote the payload to, which its daemon reads, so this session holds the
 #' configurations and the path, and none of the data a running configuration
 #' was given. A row is appended to `finished$rows` as it is collected, and
 #' what it says of its inner daemons ([evaluate_config_worker()]) to
 #' `finished$inner`, by configuration. Once a pass has collected every row
 #' that came in, each is handed to `finish`, which writes its checkpoint
-#' here, in this session, and may stop the run, the window cancelling what
-#' is in flight as it exits: so a stop carries every row of the pass. Those
-#' that did not fail are handed first, so a success that came in with
-#' failures disarms the circuit breaker before they can trip it, and what
-#' the breaker reads does not depend on the order within a pass.
+#' here, in this session, and may stop the run, the window cancelling what is
+#' in flight as it exits: so a stop carries every row of the pass. Those that
+#' did not fail are handed first, so a success that came in with failures
+#' disarms the circuit breaker before they can trip it, and what the breaker
+#' reads does not depend on the order within a pass.
 #'
 #' @param configs The configurations still to run, the payload's `configs`.
-#' @param costs Numeric: each configuration's cost ([config_costs()]), in
-#'   the order of `configs`.
+#' @param order Integer: the positions of `configs` in the order to start
+#'   them ([dispatch_order()]).
 #' @param inner Integer: the daemons each configuration's folds run on (the
 #'   run's width), in the order of `configs`, which are the window's slots
 #'   it takes.
-#' @param longest_first Logical(1). `control_horizons(optimize_order = )`,
-#'   for [dispatch_order()].
 #' @param payload_path Character(1). The absolute path of the file holding
 #'   the payload every task reads ([evaluate_config_worker()]).
 #' @param finished An environment whose `rows` the window appends each row
@@ -1477,15 +1475,15 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 #'   `finished$rows`.
 #' @keywords internal
 #' @noRd
-dispatch_configs <- function(configs, costs, payload_path, finished, rows_so_far, finish, output_dir = NULL,
-                             inner = rep(1L, nrow(configs)), longest_first = TRUE, call = rlang::caller_env()) {
+dispatch_configs <- function(configs, order, payload_path, finished, rows_so_far, finish, output_dir = NULL,
+                             inner = rep(1L, nrow(configs)), call = rlang::caller_env()) {
 
   ### The task's call, quoted here: its names are the task's arguments
   task_call <- quote(worker(config_i, payload_path, inner))
 
   dispatch_units(
     n       = nrow(configs),
-    order   = dispatch_order(costs, longest_first),
+    order   = order,
     task    = function(i) {
       list(call = task_call,
            args = list(worker = evaluate_config_worker, config_i = i, payload_path = payload_path,

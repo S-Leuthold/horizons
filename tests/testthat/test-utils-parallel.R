@@ -387,7 +387,7 @@ describe("dispatch_configs()", {
     finished$rows <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, rep(1, 3), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+      dispatch_configs(configs, 1:3, "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
@@ -419,7 +419,7 @@ describe("dispatch_configs()", {
       })
       finished      <- new.env(parent = emptyenv())
       finished$rows <- list()
-      err <- expect_error(dispatch_configs(configs, 1, "payload.rds", finished, function() NULL,
+      err <- expect_error(dispatch_configs(configs, 1L, "payload.rds", finished, function() NULL,
                                            finish = function(i, row) NULL, inner = inner),
                           class = "horizons_error_systemic")
       gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
@@ -470,7 +470,7 @@ describe("dispatch_configs()", {
     finished      <- new.env(parent = emptyenv())
     finished$rows <- list()
 
-    err <- expect_error(dispatch_configs(configs, c(2, 1), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+    err <- expect_error(dispatch_configs(configs, 1:2, "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
                                          finish = function(i, row) NULL),
                         class = "horizons_error_systemic")
     msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
@@ -502,7 +502,7 @@ describe("dispatch_configs()", {
       if (i == 2L) rlang::abort("The write failed.", class = "test_finish_stop")
     }
 
-    expect_error(dispatch_configs(configs, rep(1, 3), "payload.rds", finished, function() NULL, finish = finish),
+    expect_error(dispatch_configs(configs, 1:3, "payload.rds", finished, function() NULL, finish = finish),
                  class = "test_finish_stop")
 
     expect_identical(handed, list(list(i = 1L, id = "cfg_001", in_rows = 1L), list(i = 2L, id = "cfg_002", in_rows = 2L)))
@@ -531,7 +531,7 @@ describe("dispatch_configs()", {
       if (length(handed) == 2L) rlang::abort("The breaker tripped.", class = "test_finish_stop")
     }
 
-    expect_error(dispatch_configs(configs, rep(1, 4), "payload.rds", finished, function() NULL, finish = finish),
+    expect_error(dispatch_configs(configs, 1:4, "payload.rds", finished, function() NULL, finish = finish),
                  class = "test_finish_stop")
 
     ## The success first, then the failures in the order collected, each once
@@ -563,7 +563,7 @@ describe("dispatch_configs()", {
     finished$rows <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, rep(1, 3), unread$path, finished, function() dplyr::bind_rows(finished$rows),
+      dispatch_configs(configs, 1:3, unread$path, finished, function() dplyr::bind_rows(finished$rows),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
@@ -1129,7 +1129,7 @@ describe("dispatch_configs() and inner daemons", {
     finished      <- new.env(parent = emptyenv())
     finished$rows <- list()
 
-    dispatch_configs(configs, c(1, 1), "payload.rds", finished, function() NULL, finish = function(i, row) NULL,
+    dispatch_configs(configs, 1:2, "payload.rds", finished, function() NULL, finish = function(i, row) NULL,
                      inner = c(1L, 2L))
 
     expect_identical(unlist(sent), c(1L, 2L))
@@ -1145,7 +1145,7 @@ describe("dispatch_configs() and inner daemons", {
 
     local_mocked_bindings(dispatch_units = function(..., slots, call) seen <<- vapply(1:2, slots, integer(1)))
 
-    dispatch_configs(configs, c(1, 1), "payload.rds", new.env(), function() NULL, finish = function(i, row) NULL,
+    dispatch_configs(configs, 1:2, "payload.rds", new.env(), function() NULL, finish = function(i, row) NULL,
                      inner = c(1L, 2L))
 
     expect_identical(seen, c(1L, 2L))
