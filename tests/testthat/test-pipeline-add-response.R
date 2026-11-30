@@ -862,23 +862,62 @@ test_that("add_response() refuses a variable of numbers carrying a class, naming
 
 test_that("add_response() reads a source key of text of any class as text, so it joins by value", {
 
-  ## Ids built with glue, and text carrying a class with no methods of its
-  ## own: each is text to compare, given out of order so the values attach
-  ## by key
+  ## Ids built with glue, text carrying a class with no methods of its own,
+  ## and text whose class refuses as.character(), as a vctrs class without a
+  ## cast to character does: each is text to compare, given out of order so
+  ## the values attach by key
+  local_mocked_s3_method("as.character", "lab_vctr", function(x, ...) stop("Can't convert to <character>."))
   hd <- make_test_hd()
 
   for (key in list(glue::as_glue(c("S003", "S001", "S002")),
-                   structure(c("S003", "S001", "S002"), class = c("lab_id", "character")))) {
+                   structure(c("S003", "S001", "S002"), class = c("lab_id", "character")),
+                   structure(c("S003", "S001", "S002"), class = "lab_vctr"))) {
 
     lab <- tibble::tibble(sample_id = key, SOC = c(5.6, 1.2, 3.4))
     expect_true(is.character(lab$sample_id) && is.object(lab$sample_id))
 
-    joined <- add_response(hd, lab, variable = "SOC", verbose = FALSE)
+    expect_no_error(joined <- add_response(hd, lab, variable = "SOC", verbose = FALSE))
 
     expect_identical(joined$data$analysis$sample_id, c("S001", "S002", "S003"))
     expect_identical(joined$data$analysis$SOC, c(1.2, 3.4, 5.6))
 
   }
+
+})
+
+test_that("add_response() reads the table's key of text of any class as text too, and keeps its column as it was", {
+
+  ## A metadata key spectra() kept with its class, joined on by name to the
+  ## source's plain text
+  site <- structure(c("A1", "A2", "A3"), class = c("lab_id", "character"))
+  hd   <- with_site(make_test_hd(), site)
+  lab  <- tibble::tibble(Lab = c("A3", "A1", "A2"), SOC = c(5.6, 1.2, 3.4))
+
+  expect_no_error(joined <- add_response(hd, lab, variable = "SOC", by = c(site = "Lab"), verbose = FALSE))
+
+  expect_identical(joined$data$analysis$SOC, c(1.2, 3.4, 5.6))
+  expect_identical(joined$data$analysis$site, site)
+
+})
+
+test_that("add_response() refuses at its door a key whose class has no common type with the other's, naming the class", {
+
+  ## Whole numbers on both sides, one carrying a class with no methods of its
+  ## own: without its class it would join, so the door's check must see it
+  hd  <- with_site(make_test_hd(), c(1L, 2L, 3L))
+  lab <- tibble::tibble(plot = structure(c(3L, 1L, 2L), class = "plot_no"), SOC = c(5.6, 1.2, 3.4))
+
+  err <- expect_error(add_response(hd, lab, variable = "SOC", by = c(site = "plot"), verbose = FALSE),
+                      "The join keys hold different types, so no key can match exactly.",
+                      fixed = TRUE, class = "horizons_error_input")
+  expect_match(gsub("\\s+", " ", conditionMessage(err)), "plot is a <plot_no> object in the source", fixed = TRUE)
+
+  ## The message names the type the key was given in, before any reading as
+  ## text: a factor against whole numbers
+  lab$plot <- factor(c("3", "1", "2"))
+  err <- expect_error(add_response(hd, lab, variable = "SOC", by = c(site = "plot"), verbose = FALSE),
+                      class = "horizons_error_input")
+  expect_match(gsub("\\s+", " ", conditionMessage(err)), "plot is a <factor> object in the source", fixed = TRUE)
 
 })
 

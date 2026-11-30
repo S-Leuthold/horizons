@@ -22,12 +22,12 @@
 #' **Join behavior:**
 #'
 #' Left-join semantics matching `dplyr::left_join()` conventions. Strict exact
-#' matching - no case-folding or fuzzy matching, and no key converted to
-#' another type: keys that `dplyr::left_join()` cannot join without
+#' matching - no case-folding or fuzzy matching, and no number read as text
+#' or text as a number: keys that `dplyr::left_join()` cannot join without
 #' converting one are refused at the door, naming both types. An integer key
-#' joins a double one, and a source key of text of any class (a factor, ids
-#' built with `glue`) is read as plain text before the join; text does not
-#' join a number, so a source whose lab ids
+#' joins a double one, and a key of text of any class on either side (a
+#' factor, ids built with `glue`) is read as the plain text it holds before
+#' the join; text does not join a number, so a source whose lab ids
 #' `readr::read_csv()` read as numbers is refused against `sample_id`, which
 #' is text (read the key as text instead). When no sample matches, the
 #' join is refused; when fewer than half match, it runs and warns
@@ -321,31 +321,42 @@ add_response <- function(x,
   }
 
   ## 1.7a A text key is read as text ------------------------------------------
-  ## A key is only compared as text, so a source key of text of any class (a
-  ## factor, ids built with glue) is read as plain character before it is
-  ## checked or joined. A class left on it would ride into the joined key,
-  ## whose type is the two keys' common one, or have no common type with the
-  ## table's text at all.
+  ## A key is only compared as text, so a key of text of any class on either
+  ## side (a factor, ids built with glue, a meta column spectra() kept with
+  ## its class) is read as the plain text it holds before it is checked or
+  ## joined (plain_text()). A class left on it would ride into the joined
+  ## key, whose type is the two keys' common one, or have no common type with
+  ## the other side's text at all. The table's key is read so for the join
+  ## only; the object keeps its column as it is.
 
-  if (is.character(source[[by_source]]) || is.factor(source[[by_source]])) {
+  given_horizons_key <- x$data$analysis[[by_horizons]]
+  given_source_key   <- source[[by_source]]
 
-    source[[by_source]] <- as.character(source[[by_source]])
+  horizons_key <- if (is_text(given_horizons_key)) plain_text(given_horizons_key) else given_horizons_key
 
-  }
+  if (is_text(given_source_key)) source[[by_source]] <- plain_text(given_source_key)
+  source_key <- source[[by_source]]
 
   ## 1.7b The two keys join without a conversion ------------------------------
   ## The join's own rule, checked on the keys alone, with no rows: dplyr joins
-  ## an integer key to a double one and a factor to text, but not text to a
-  ## number. Converting one here would not be exact (as.character(1e5) is
-  ## "1e+05"), and %in% below would convert silently, so it is refused.
+  ## an integer key to a double one, but not text to a number. Converting one
+  ## here would not be exact (as.character(1e5) is "1e+05"), and %in% below
+  ## would convert silently, so it is refused. The keys keep their class with
+  ## no rows: `key[0]` drops a class that has no `[` method of its own, which
+  ## would hide it from this check and leave it to the join.
 
-  horizons_key <- x$data$analysis[[by_horizons]]
-  source_key   <- source[[by_source]]
+  no_rows <- function(key) {
+    kept       <- attributes(key)
+    kept$names <- NULL
+    key        <- key[0]
+    attributes(key) <- kept
+    key
+  }
 
   key_types_join <- rlang::try_fetch(
     {
-      dplyr::left_join(tibble::tibble(key = horizons_key[0]),
-                       tibble::tibble(key = source_key[0]), by = "key")
+      dplyr::left_join(tibble::tibble(key = no_rows(horizons_key)),
+                       tibble::tibble(key = no_rows(source_key)), by = "key")
       TRUE
     },
     dplyr_error_join_incompatible_type = function(e) FALSE
@@ -361,7 +372,7 @@ add_response <- function(x,
 
     abort_horizons(c(
       "The join keys hold different types, so no key can match exactly.",
-      "x" = "{.field {by_horizons}} is {.obj_type_friendly {horizons_key}} in the horizons data and {.field {by_source}} is {.obj_type_friendly {source_key}} in the source.",
+      "x" = "{.field {by_horizons}} is {.obj_type_friendly {given_horizons_key}} in the horizons data and {.field {by_source}} is {.obj_type_friendly {given_source_key}} in the source.",
       "i" = remedy
     ), kind = "input")
 
@@ -512,10 +523,12 @@ add_response <- function(x,
   ## Join onto the key columns only; the table itself is written below -------
   ### NA keys were refused in 1.8; na_matches = "never" states the same rule.
 
-  key_cols <- intersect(c("sample_id", by_horizons), names(x$data$analysis))
+  key_cols   <- intersect(c("sample_id", by_horizons), names(x$data$analysis))
+  table_keys <- x$data$analysis[, key_cols, drop = FALSE]
+  table_keys[[by_horizons]] <- horizons_key
 
   joined <- dplyr::left_join(
-    x$data$analysis[, key_cols, drop = FALSE],
+    table_keys,
     source_slim,
     by         = join_by,
     na_matches = "never"

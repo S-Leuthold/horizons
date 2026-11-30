@@ -977,6 +977,28 @@ bind_spectra_files <- function(tables, collector, call = rlang::caller_env()) {
 #' @noRd
 is_spectral_column <- function(v) is.numeric(v) || (is.logical(v) && all(is.na(v)))
 
+#' Whether a column holds text, of any class
+#'
+#' @param x A column.
+#' @return `TRUE` for a character vector or a factor, whatever its class.
+#' @keywords internal
+#' @noRd
+is_text <- function(x) is.character(x) || is.factor(x)
+
+#' The text a column holds, read without its class's methods
+#'
+#' @description
+#' A factor is read through its levels. Anything else stored as character
+#' (ids built with glue, a vctrs class, a class with no methods of its own)
+#' is read as the strings it stores, since a class's own `as.character()`
+#' method need not give them: a vctrs class may refuse the cast.
+#'
+#' @param x A column for which [is_text()] is `TRUE`.
+#' @return A character vector with no attributes.
+#' @keywords internal
+#' @noRd
+plain_text <- function(x) if (is.factor(x)) as.character(x) else as.character(unclass(x))
+
 #' The kind of a problem with a source table's columns
 #'
 #' @description
