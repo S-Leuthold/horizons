@@ -1061,13 +1061,13 @@ describe("evaluate() - the configs axis on mirai", {
       rlang::abort("stop", class = "dispatched")
     }, .package = "mirai")
 
-    expect_error(
+    err <- expect_error(
       suppressWarnings(evaluate(make_eval_object(n_configs = 4), seed = 42L,
                                 control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                                           output_dir = dir, verbose = FALSE))),
-      "The worker payload's fields do not match `SHARED_ARG_NAMES`.", fixed = TRUE,
-      class = "horizons_error_internal"
+                                                           output_dir = dir, verbose = FALSE)))
     )
+    expect_s3_class(err, "horizons_error_internal")
+    expect_match(conditionMessage(err), "The worker payload's fields do not match `SHARED_ARG_NAMES`.", fixed = TRUE)
     expect_identical(sent, 0L)
 
   })
@@ -3356,9 +3356,9 @@ describe("evaluate() - the fold preparations on the daemons", {
     shared$pkg_version <- "0.0.0"
     shared$seed        <- NULL
 
-    err <- expect_error(fold_prep_worker(NULL, worker_payload_file(shared)),
-                        "but this session runs 0.0.0.", fixed = TRUE,
-                        class = "horizons_error_dependency")
+    err <- expect_error(fold_prep_worker(NULL, worker_payload_file(shared)))
+    expect_s3_class(err, "horizons_error_dependency")
+    expect_match(conditionMessage(err), "but this session runs 0.0.0.", fixed = TRUE)
     expect_match(conditionMessage(err), "Reinstall the package so the daemons run matching code.",
                  fixed = TRUE)
 
