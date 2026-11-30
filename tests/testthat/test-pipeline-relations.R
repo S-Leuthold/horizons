@@ -18,10 +18,12 @@
 ## spectra() to evaluate(), and fit() when `do_fit`, on the given rows and
 ## outcome: resampled to 10 cm-1, SNV and first derivative, three folds and a
 ## grid of two, sequential. Builders call it, so it runs under their seed.
+## `tune_ranges` is configure()'s.
 run_relations <- function(spectra_df, response, models = c("plsr", "rf"),
                           feature_selection = c("none", "correlation"),
                           preprocessing = "snv_deriv1", resample = 10,
-                          do_fit = TRUE, seed = 307L, prune = TRUE) {
+                          do_fit = TRUE, seed = 307L, prune = TRUE,
+                          tune_ranges = NULL) {
 
   pool <- spectra(spectra_df, id_col = "sample_id") |>
     standardize(resample = resample) |>
@@ -30,7 +32,8 @@ run_relations <- function(spectra_df, response, models = c("plsr", "rf"),
   configured <- configure(pool, outcome = "SOC", models = models,
                           preprocessing = preprocessing,
                           feature_selection = feature_selection,
-                          cv_folds = 3L, grid_size = 2L, bayesian_iter = 0L)
+                          cv_folds = 3L, grid_size = 2L, bayesian_iter = 0L,
+                          tune_ranges = tune_ranges)
 
   evaluated <- evaluate(configured, seed = seed, prune = prune,
                         control = control_horizons(allow_par = FALSE))
@@ -150,6 +153,144 @@ noise_run <- function(model, feature_selection, permute = NULL) {
                build_noise_run, model = model, feature_selection = feature_selection, permute = permute)
 }
 
+
+## Simulated spectra on the 10 cm-1 grid, which standardize(resample = 10)
+## keeps as given, so a column set in the table reaches the model unchanged
+grid10_spectra <- function(n, seed, ...) {
+  withr::with_seed(seed, make_peak_spectra(n, wn = seq(4000, 600, by = -10), ...))
+}
+
+## A noiseless linear outcome of three bands: 150 simulated spectra and an
+## outcome that is an exact linear function of the bands at 1600, 1030 and
+## 2400 cm-1, through evaluate() and fit() on raw spectra, plsr and
+## elastic_net
+build_recovery <- function(seed = 42L) {
+
+  sim <- grid10_spectra(150L, seed)
+  sim$response$SOC <- 2 + 30 * sim$spectra$wn_1600 + 20 * sim$spectra$wn_1030 -
+    10 * sim$spectra$wn_2400
+
+  pool <- spectra(sim$spectra, id_col = "sample_id") |>
+    standardize(resample = 10) |>
+    add_response(source = sim$response, variable = "SOC")
+
+  configured <- configure(pool, outcome = "SOC", models = c("plsr", "elastic_net"),
+                          preprocessing = "raw", cv_folds = 5L, grid_size = 3L,
+                          bayesian_iter = 0L)
+
+  evaluated <- evaluate(configured, seed = seed, control = control_horizons(allow_par = FALSE))
+  fitted    <- fit(evaluated, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE,
+                   control = control_horizons(allow_par = FALSE))
+
+  list(pool = pool, evaluated = evaluated, fitted = fitted)
+
+}
+
+recovery <- function() memo_fixture("recovery", build_recovery)
+
+## Each value of `spectra_df`'s bands times 1 + u * .Machine$double.eps, with
+## u uniform on [-1, 1]
+with_rounding_noise <- function(spectra_df) {
+
+  withr::with_seed(99L, {
+    for (col in grep("^wn_", names(spectra_df), value = TRUE)) {
+      spectra_df[[col]] <- spectra_df[[col]] *
+        (1 + stats::runif(nrow(spectra_df), -1, 1) * .Machine$double.eps)
+    }
+  })
+
+  spectra_df
+
+}
+
+## The base run's spectra with rounding-scale noise, through evaluate()
+build_rounding_noise <- function() {
+
+  sim  <- withr::with_seed(42L, make_peak_spectra(260))
+  rows <- seq_len(240)
+
+  run_relations(with_rounding_noise(sim$spectra[rows, ]), sim$response[rows, ], do_fit = FALSE)
+
+}
+
+rounding_noise <- function() memo_fixture("rounding_noise", build_rounding_noise)
+
+## Spectra of rank 3 with no noise (a baseline and two peaks), and an
+## outcome that is exactly the first peak's height rescaled, through plsr on
+## raw spectra tuned at 5 to 10 components, as given or with rounding-scale
+## noise. Centred, the spectra hold two components, so every fit stops
+## there, and a later component would be formed from rounding error.
+build_exact_rank <- function(rounding = FALSE) {
+
+  sim <- grid10_spectra(150L, 42L, noise = 0, outcome_sd = 0)
+  if (rounding) sim$spectra <- with_rounding_noise(sim$spectra)
+
+  run_relations(sim$spectra, sim$response, models = "plsr", feature_selection = "none",
+                preprocessing = "raw", do_fit = FALSE, prune = FALSE,
+                tune_ranges = list(num_comp = c(5L, 10L)))$evaluated
+
+}
+
+exact_rank <- function(rounding = FALSE) {
+  memo_fixture(paste0("exact_rank_", rounding), build_exact_rank, rounding = rounding)
+}
+
+## One plsr configuration of the base run through evaluate() at five seeds
+build_seed_runs <- function(seeds = 1:5) {
+
+  sim  <- withr::with_seed(42L, make_peak_spectra(260))
+  rows <- seq_len(240)
+
+  pool <- spectra(sim$spectra[rows, ], id_col = "sample_id") |>
+    standardize(resample = 10) |>
+    add_response(source = sim$response[rows, ], variable = "SOC")
+
+  configured <- configure(pool, outcome = "SOC", models = "plsr", preprocessing = "snv_deriv1",
+                          cv_folds = 3L, grid_size = 2L, bayesian_iter = 0L)
+
+  lapply(stats::setNames(seeds, seeds), function(seed) {
+    evaluate(configured, seed = seed, control = control_horizons(allow_par = FALSE))$evaluation$results
+  })
+
+}
+
+seed_runs <- function() memo_fixture("seed_runs", build_seed_runs)
+
+## Exactly collinear predictors (`kind = "collinear"`: the band at 2000 cm-1
+## a copy of 2010's, and 1500's exactly twice 1510's), or a predictor
+## exactly equal to the outcome (`kind = "outcome"`: the band at 2500 cm-1),
+## through evaluate() on raw spectra for one engine, unpruned. A model that
+## fits the outcome exactly has an infinite RPD in every fold, which no
+## ranking can read, so that kind is ranked by RMSE.
+build_collinear <- function(model, kind) {
+
+  sim <- grid10_spectra(150L, 42L)
+  X   <- sim$spectra
+
+  if (kind == "collinear") {
+    X$wn_2000 <- X$wn_2010
+    X$wn_1500 <- 2 * X$wn_1510
+  } else {
+    X$wn_2500 <- sim$response$SOC
+  }
+
+  pool <- spectra(X, id_col = "sample_id") |>
+    standardize(resample = 10) |>
+    add_response(source = sim$response, variable = "SOC")
+
+  configured <- configure(pool, outcome = "SOC", models = model, preprocessing = "raw",
+                          cv_folds = 3L, grid_size = 2L, bayesian_iter = 0L)
+
+  list(pool = pool,
+       evaluated = evaluate(configured, metric = if (kind == "outcome") "rmse" else "rpd",
+                            seed = 307L, prune = FALSE,
+                            control = control_horizons(allow_par = FALSE)))
+
+}
+
+collinear <- function(model, kind) {
+  memo_fixture(paste("collinear", model, kind), build_collinear, model = model, kind = kind)
+}
 
 ## ---------------------------------------------------------------------------
 ## Relabelled sample ids
@@ -382,5 +523,218 @@ describe("relations - permuted labels", {
     expect_lt(permuted$rpd, 1.3)
 
   })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## Recovery on a noiseless outcome
+## ---------------------------------------------------------------------------
+## An outcome that is an exact linear function of three of the bands the
+## models read is recovered by a linear engine, to an R² near 1 in
+## cross-validation, on the test set and in fit(). How near is per engine:
+## elastic_net's penalty can select the three bands, while plsr's components
+## smooth over every band's noise. Floors from 20 seeds of the data and the
+## run: plsr's worst R² was 0.9926 (test) and RPD 9.98, elastic_net's
+## 0.99913 and 25.2.
+
+describe("relations - recovery on a noiseless outcome", {
+
+  it("recovers an exact linear function of three bands, plsr and elastic_net, through evaluate() and fit()", {
+
+    skip_unless_slow_tier()
+
+    rec <- recovery()
+
+    ## The outcome is the bands' function, in the table the models read
+    a <- rec$pool$data$analysis
+    expect_equal(a$SOC, 2 + 30 * a$wn_1600 + 20 * a$wn_1030 - 10 * a$wn_2400, tolerance = 1e-12)
+
+    ev <- rec$evaluated$evaluation$results
+    ft <- rec$fitted$models$results
+    expect_identical(unique(c(ev$status, ft$status)), "success")
+    expect_setequal(sub("_raw_.*", "", ft$config_id), c("plsr", "elastic_net"))
+
+    ## Floors with their margins under the worst of 20 seeds: plsr R² 0.99
+    ## (0.0026) and RPD 8 (1.98); elastic_net R² 0.998 (0.0011) and RPD 20
+    ## (5.2)
+    floors <- list(plsr = c(rsq = 0.99, rpd = 8), elastic_net = c(rsq = 0.998, rpd = 20))
+
+    for (model in names(floors)) {
+
+      e <- ev[startsWith(ev$config_id, paste0(model, "_raw_")), ]
+      f <- ft[startsWith(ft$config_id, paste0(model, "_raw_")), ]
+      expect_identical(c(nrow(e), nrow(f)), c(1L, 1L))
+
+      expect_gt(e$cv_rsq, floors[[model]][["rsq"]], label = paste(model, "CV R²"))
+      expect_gt(e$rsq,    floors[[model]][["rsq"]], label = paste(model, "test R²"))
+      expect_gt(f$rsq,    floors[[model]][["rsq"]], label = paste(model, "fit() test R²"))
+      expect_gt(e$cv_rpd, floors[[model]][["rpd"]], label = paste(model, "CV RPD"))
+      expect_gt(e$rpd,    floors[[model]][["rpd"]], label = paste(model, "test RPD"))
+
+    }
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## Noise at rounding scale
+## ---------------------------------------------------------------------------
+## Spectra changed by a relative .Machine$double.eps give the same results:
+## the metrics to a relative 1e-8 and the choices exactly. On the base run
+## they moved by at most 2e-14. On spectra of exact low rank a fit that
+## formed components past the rank would be fitting rounding error, which the
+## same noise moves: there the PLS engine stops at the rank, and the test
+## asserts that it did.
+
+describe("relations - noise at rounding scale", {
+
+  it("moves no metric by more than a relative 1e-8, and no choice, plsr and rf", {
+
+    skip_unless_slow_tier()
+
+    base  <- relations_base()
+    noisy <- rounding_noise()
+
+    expect_fits_nontrivial(base$evaluated)
+
+    ## The noise reached the spectra the models read
+    wn <- grep("^wn_", names(base$pool$data$analysis), value = TRUE)
+    expect_false(identical(noisy$pool$data$analysis[wn], base$pool$data$analysis[wn]))
+
+    a <- metric_columns(base$evaluated$evaluation$results)
+    b <- metric_columns(noisy$evaluated$evaluation$results)
+
+    expect_identical(b$config_id, a$config_id)
+    expect_setequal(sub("_.*", "", a$config_id), c("plsr", "rf"))
+    expect_lt(max(abs(as.matrix(b[, -1]) / as.matrix(a[, -1]) - 1)), 1e-8)
+    expect_identical(noisy$evaluated$evaluation$results$best_params,
+                     base$evaluated$evaluation$results$best_params)
+
+  })
+
+  it("leaves a fit held at the spectra's rank where it was", {
+
+    skip_unless_slow_tier()
+
+    exact   <- exact_rank(FALSE)
+    rounded <- exact_rank(TRUE)
+
+    x    <- exact$evaluation$results
+    y    <- rounded$evaluation$results
+    sd_y <- stats::sd(exact$data$analysis$SOC)
+
+    ## Every fit asked for 5 or more components stopped at the 2 the spectra
+    ## hold, and recovered the outcome to rounding
+    for (r in list(x, y)) {
+      expect_match(paste(unlist(r$warnings), collapse = "\n"), "PLS fitted 2 components", fixed = TRUE)
+    }
+    expect_lt(x$rmse, 1e-8 * sd_y)
+
+    ## And the rounding-scale noise moved nothing past rounding: the errors by
+    ## under 1e-8 of the outcome's sd (they moved by 1e-10 of it; a fit past
+    ## the rank moves the CV RMSE by 5e-8), the rest by under 1e-8
+    for (m in c("rmse", "mae", "cv_rmse", "cv_mae")) {
+      expect_lt(abs(y[[m]] - x[[m]]), 1e-8 * sd_y, label = m)
+    }
+    for (m in c("rsq", "ccc", "cv_rsq", "cv_ccc")) {
+      expect_lt(abs(y[[m]] - x[[m]]), 1e-8, label = m)
+    }
+    expect_identical(y$best_params, x$best_params)
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## Seeds
+## ---------------------------------------------------------------------------
+## Different seeds draw different splits and folds, so the results differ,
+## within a spread. From 20 seeds on this configuration: every CV RPD at least
+## 3.41, and the CV RMSE's range 7.6% of its mean (any five seeds of them span
+## less). Which of two close configurations wins is not promised across
+## seeds, so it is not asserted.
+
+describe("relations - seeds", {
+
+  it("give results that differ by seed, each with skill, within a stated spread", {
+
+    skip_unless_slow_tier()
+
+    runs    <- seed_runs()
+    status  <- vapply(runs, function(r) r$status, character(1))
+    cv_rmse <- vapply(runs, function(r) r$cv_rmse, numeric(1))
+    cv_rpd  <- vapply(runs, function(r) r$cv_rpd, numeric(1))
+
+    expect_identical(unname(status), rep("success", 5))
+
+    ## The seed is used: no two seeds score the same
+    expect_identical(length(unique(cv_rmse)), 5L)
+
+    ## Every seed's fit has skill: floor 3, 0.41 under the worst of 20
+    expect_true(all(cv_rpd > 3))
+
+    ## The CV RMSE's range is under 10% of its mean: 2.4 points over the 20
+    ## seeds' range, and a split at half the rows reads 13.1% at these seeds
+    expect_lt((max(cv_rmse) - min(cv_rmse)) / mean(cv_rmse), 0.10)
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## Exact collinearity
+## ---------------------------------------------------------------------------
+## Spectra are collinear by nature, so exactly collinear predictors are
+## valid data, and every engine fits them: one band a copy of its neighbour
+## and one exactly twice its neighbour. So is a predictor exactly equal to
+## the outcome, on every engine but plsr. An exact fit has an infinite RPD,
+## so for that case the errors are what must be finite. A later engine, or a
+## check at a door, that refused such data fails here.
+
+describe("relations - exactly collinear predictors", {
+
+  for (model in VALID_MODELS) {
+
+    it(paste0("are accepted and fitted by ", model), {
+
+      skip_unless_slow_tier()
+      for (pkg in MODEL_SPECS[[model]]$packages) skip_if_not_installed(pkg)
+
+      run <- collinear(model, "collinear")
+      a   <- run$pool$data$analysis
+      expect_identical(a$wn_2000, a$wn_2010)
+      expect_identical(a$wn_1500, 2 * a$wn_1510)
+
+      r <- run$evaluated$evaluation$results
+      expect_identical(r$status, "success")
+      expect_true(all(is.finite(unlist(metric_columns(r)[, -1]))))
+
+    })
+
+  }
+
+  for (model in setdiff(VALID_MODELS, "plsr")) {
+
+    it(paste0("include a predictor equal to the outcome, accepted and fitted by ", model), {
+
+      skip_unless_slow_tier()
+      for (pkg in MODEL_SPECS[[model]]$packages) skip_if_not_installed(pkg)
+
+      run <- collinear(model, "outcome")
+      a   <- run$pool$data$analysis
+      expect_identical(a$wn_2500, a$SOC)
+
+      r <- run$evaluated$evaluation$results
+      expect_identical(r$status, "success")
+      expect_true(all(is.finite(unlist(r[, c("rmse", "mae", "rrmse", "cv_rmse", "cv_mae", "cv_rrmse")]))))
+
+    })
+
+  }
 
 })
