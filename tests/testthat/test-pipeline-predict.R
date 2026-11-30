@@ -188,7 +188,7 @@ describe("predict.horizons_fit() - metadata columns of any kind", {
     expect_true(is.numeric(with_meta$depth) && inherits(with_meta$depth, "measurement"))
     expect_type(with_meta$notes, "list")
 
-    got <- predict(fitted_fixture, with_meta, interval = FALSE)
+    expect_no_error(got <- predict(fitted_fixture, with_meta, interval = FALSE))
 
     expect_identical(got$sample_id, plain$sample_id)
     expect_identical(got$.pred, plain$.pred)
@@ -197,7 +197,7 @@ describe("predict.horizons_fit() - metadata columns of any kind", {
 
   it("predicts the same values when the metadata columns come through spectra()", {
 
-    read <- spectra(with_meta, id_col = "sample_id")
+    expect_no_error(read <- spectra(with_meta, id_col = "sample_id"))
     meta <- read$data$role_map$variable[read$data$role_map$role == "meta"]
 
     expect_setequal(meta, c("depth", "notes"))

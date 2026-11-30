@@ -323,8 +323,8 @@ test_that("spectra() keeps a metadata column that carries a class, and a list co
   src$depth <- structure(seq(5, 150, by = 5), unit = "cm", class = "measurement")
   src$notes <- lapply(seq_len(30), function(i) letters[seq_len(i %% 3 + 1)])
 
-  read         <- spectra(src, id_col = "sample_id")
-  standardized <- standardize(read, resample = 10)
+  expect_no_error(read <- spectra(src, id_col = "sample_id"))
+  expect_no_error(standardized <- standardize(read, resample = 10))
 
   for (x in list(read, standardized)) {
 

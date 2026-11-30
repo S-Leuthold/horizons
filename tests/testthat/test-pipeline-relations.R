@@ -705,8 +705,8 @@ describe("relations - exactly collinear predictors", {
       skip_unless_slow_tier()
       for (pkg in MODEL_SPECS[[model]]$packages) skip_if_not_installed(pkg)
 
-      run <- collinear(model, "collinear")
-      a   <- run$pool$data$analysis
+      expect_no_error(run <- collinear(model, "collinear"))
+      a <- run$pool$data$analysis
       expect_identical(a$wn_2000, a$wn_2010)
       expect_identical(a$wn_1500, 2 * a$wn_1510)
 
@@ -725,8 +725,8 @@ describe("relations - exactly collinear predictors", {
       skip_unless_slow_tier()
       for (pkg in MODEL_SPECS[[model]]$packages) skip_if_not_installed(pkg)
 
-      run <- collinear(model, "outcome")
-      a   <- run$pool$data$analysis
+      expect_no_error(run <- collinear(model, "outcome"))
+      a <- run$pool$data$analysis
       expect_identical(a$wn_2500, a$SOC)
 
       r <- run$evaluated$evaluation$results
