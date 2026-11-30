@@ -1245,6 +1245,29 @@ test_that("spectra() refuses a list wavelength column, naming it", {
 
 })
 
+test_that("spectra() refuses wavelength columns of numbers carrying a class, naming them and the class", {
+
+  ## A class on a spectral column would be lost without a word at
+  ## standardize()'s resample
+  sim <- withr::with_seed(1, make_peak_spectra(5, wn = seq(4000, 600, by = -10)))
+  src <- sim$spectra
+  src$wn_2000 <- structure(src$wn_2000, class = "measurement")
+  src$wn_1990 <- structure(src$wn_1990, class = "measurement")
+
+  expect_true(is.numeric(src$wn_2000))
+
+  err <- expect_error(spectra(src, id_col = "sample_id"),
+                      "Wavelength columns must hold plain numbers, not numbers carrying a class.",
+                      fixed = TRUE, class = "horizons_error_input")
+  expect_match(conditionMessage(err), "wn_2000 (measurement)", fixed = TRUE)
+  expect_match(conditionMessage(err), "wn_1990 (measurement)", fixed = TRUE)
+
+  ## A metadata column may carry one (the test above), and plain columns read
+  sim$spectra$depth <- structure(seq(5, 25, by = 5), class = "measurement")
+  expect_s3_class(spectra(sim$spectra, id_col = "sample_id"), "horizons_data")
+
+})
+
 test_that("spectra() refuses a wavelength column whose name is not a wavenumber, given or detected (#121)", {
 
   ## The issue's case: an axis out of order, with one name no parser reads

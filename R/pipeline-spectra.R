@@ -108,6 +108,9 @@ SPECTRA_TYPES <- c("opus", "csv")
 #'   not the id, is refused rather than having it overwrite the ids.
 #' @param wavelength_cols Character vector. Column names containing spectral data.
 #'   If `NULL`, auto-detects numeric column names or `wn_*` prefix. Default: `NULL`.
+#'   The columns must hold plain numbers: a data frame's column of numbers
+#'   carrying a class (`units`, say) is refused, naming the class, to be
+#'   converted first.
 #' @param recursive Logical. For directory paths, search subdirectories.
 #'   Default: `FALSE`.
 #' @param verbose Logical. Print progress messages. Default:
@@ -998,7 +1001,7 @@ source_kind <- function(file) if (is.null(file)) "input" else "run"
 #' column but the id may be named `sample_id` (the name the id column takes),
 #' none may take a name horizons reserves ([check_reserved_columns()]),
 #' the wavelength columns must be named by wavenumber (#121), and they must
-#' hold numbers. Either is detected when not
+#' hold plain numbers, none carrying a class. Either is detected when not
 #' given ([detect_id_column()], [detect_wavelength_columns()]). Each
 #' problem keeps its remedy in its bullets and reports as `spectra()`. For
 #' a data frame it is a refusal at the door; for a CSV file it is the
@@ -1111,6 +1114,26 @@ check_source_columns <- function(data, id_col, wavelength_cols, file = NULL, cal
       "Wavelength columns must contain numeric data.",
       "x" = "Non-numeric columns: {.val {non_numeric_wn}}.",
       "i" = "Check that the spectral columns hold absorbance or reflectance values."
+    ), kind = source_kind(file), call = call)
+
+  }
+
+  ## Spectra are plain numbers -------------------------------------------------
+  ## A number carrying a class (units) would lose it without a word at
+  ## standardize()'s resample, and what the class means is the caller's to
+  ## resolve, so it is refused here, as add_response() refuses one on a
+  ## response.
+
+  classed_wn <- wn_cols[vapply(data[wn_cols], is.object, logical(1))]
+
+  if (length(classed_wn) > 0) {
+
+    classed_strs <- paste0(classed_wn, " (", vapply(data[classed_wn], function(col) class(col)[1], character(1)), ")")
+
+    abort_horizons(c(
+      "Wavelength columns must hold plain numbers, not numbers carrying a class.",
+      "x" = "Carrying a class: {.val {classed_strs}}.",
+      "i" = "{cli::qty(length(classed_wn))}Convert {?it/them} to plain numbers first, as {.code as.numeric()} does for most classes, and check the values {?it gives/they give}."
     ), kind = source_kind(file), call = call)
 
   }

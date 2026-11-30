@@ -26,7 +26,10 @@ auto-detects from common aliases. Default: \code{NULL}. The id column becomes
 not the id, is refused rather than having it overwrite the ids.}
 
 \item{wavelength_cols}{Character vector. Column names containing spectral data.
-If \code{NULL}, auto-detects numeric column names or \verb{wn_*} prefix. Default: \code{NULL}.}
+If \code{NULL}, auto-detects numeric column names or \verb{wn_*} prefix. Default: \code{NULL}.
+The columns must hold plain numbers: a data frame's column of numbers
+carrying a class (\code{units}, say) is refused, naming the class, to be
+converted first.}
 
 \item{recursive}{Logical. For directory paths, search subdirectories.
 Default: \code{FALSE}.}

@@ -25,8 +25,9 @@
 #' matching - no case-folding or fuzzy matching, and no key converted to
 #' another type: keys that `dplyr::left_join()` cannot join without
 #' converting one are refused at the door, naming both types. An integer key
-#' joins a double one and a
-#' factor joins text; text does not join a number, so a source whose lab ids
+#' joins a double one, and a source key of text of any class (a factor, ids
+#' built with `glue`) is read as plain text before the join; text does not
+#' join a number, so a source whose lab ids
 #' `readr::read_csv()` read as numbers is refused against `sample_id`, which
 #' is text (read the key as text instead). When no sample matches, the
 #' join is refused; when fewer than half match, it runs and warns
@@ -74,7 +75,9 @@
 #' @param source `tibble, data.frame, or character path`. Response data source.
 #'   If a path, read via `readr::read_csv()`.
 #' @param variable `character vector`. Column name(s) in the source to join as
-#'   response variables. Required - no default. Must be numeric columns.
+#'   response variables. Required - no default. Must be columns of plain
+#'   numbers: a number carrying a class (`units`, `integer64`) is refused,
+#'   naming its class, to be converted first.
 #' @param by `character`. Join key. Default `"sample_id"`. Use a named vector
 #'   for mismatched column names: `c("sample_id" = "Lab_ID")` where the name
 #'   is the horizons-side column and the value is the source-side column.
@@ -233,6 +236,27 @@ add_response <- function(x,
 
   }
 
+  ## 1.5c variable columns are plain numbers ----------------------------------
+  ## A number carrying a class (units, integer64) keeps it on the object, and
+  ## the verbs after this one compute with it as a plain number, which its
+  ## class's own arithmetic need not allow. What a class means is the
+  ## caller's to resolve, so it is refused here, as spectra() refuses one on
+  ## a wavelength column.
+
+  classed <- variable[vapply(source[variable], is.object, logical(1))]
+
+  if (length(classed) > 0) {
+
+    classed_strs <- paste0(classed, " (", vapply(source[classed], function(col) class(col)[1], character(1)), ")")
+
+    abort_horizons(c(
+      "Response variables must be plain numbers, not numbers carrying a class.",
+      "x" = "Carrying a class: {classed_strs}.",
+      "i" = "{cli::qty(length(classed))}Convert {?it/them} to plain numbers first, as {.code as.numeric()} does for most classes, and check the values {?it gives/they give}."
+    ), kind = "input")
+
+  }
+
   ## 1.6 variable names don't already exist in horizons data -------------------
 
   existing <- intersect(variable, names(x$data$analysis))
@@ -293,6 +317,19 @@ add_response <- function(x,
       "The join column {.field {by_source}} is not in the source data.",
       "i" = "Available: {.field {names(source)}}."
     ), kind = "input")
+
+  }
+
+  ## 1.7a A text key is read as text ------------------------------------------
+  ## A key is only compared as text, so a source key of text of any class (a
+  ## factor, ids built with glue) is read as plain character before it is
+  ## checked or joined. A class left on it would ride into the joined key,
+  ## whose type is the two keys' common one, or have no common type with the
+  ## table's text at all.
+
+  if (is.character(source[[by_source]]) || is.factor(source[[by_source]])) {
+
+    source[[by_source]] <- as.character(source[[by_source]])
 
   }
 

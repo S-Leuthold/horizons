@@ -836,6 +836,52 @@ test_that("add_response() refuses a list key, naming both keys' types", {
 
 })
 
+test_that("add_response() refuses a variable of numbers carrying a class, naming the column and its class", {
+
+  ## A measurement in units, and counts of a class of their own: numbers to
+  ## is.numeric(), each with a class the later verbs would compute through
+  hd  <- make_test_hd()
+  lab <- tibble::tibble(sample_id = c("S001", "S002", "S003"))
+  lab$SOC   <- structure(c(1.2, 3.4, 5.6), unit = "g/kg", class = "measurement")
+  lab$roots <- structure(c(3L, 5L, 8L), class = "count")
+  lab$clay  <- c(10L, 20L, 30L)
+
+  expect_true(is.numeric(lab$SOC) && is.numeric(lab$roots))
+
+  err <- expect_error(add_response(hd, lab, variable = c("SOC", "roots", "clay"), verbose = FALSE),
+                      "Response variables must be plain numbers, not numbers carrying a class.",
+                      fixed = TRUE, class = "horizons_error_input")
+  expect_match(conditionMessage(err), "Carrying a class: SOC (measurement) and roots (count).", fixed = TRUE)
+  expect_identical(rlang::call_name(err$call), "add_response")
+
+  ## A plain integer is a plain number, and joins
+  joined <- add_response(hd, lab, variable = "clay", verbose = FALSE)
+  expect_identical(joined$data$analysis$clay, c(10L, 20L, 30L))
+
+})
+
+test_that("add_response() reads a source key of text of any class as text, so it joins by value", {
+
+  ## Ids built with glue, and text carrying a class with no methods of its
+  ## own: each is text to compare, given out of order so the values attach
+  ## by key
+  hd <- make_test_hd()
+
+  for (key in list(glue::as_glue(c("S003", "S001", "S002")),
+                   structure(c("S003", "S001", "S002"), class = c("lab_id", "character")))) {
+
+    lab <- tibble::tibble(sample_id = key, SOC = c(5.6, 1.2, 3.4))
+    expect_true(is.character(lab$sample_id) && is.object(lab$sample_id))
+
+    joined <- add_response(hd, lab, variable = "SOC", verbose = FALSE)
+
+    expect_identical(joined$data$analysis$sample_id, c("S001", "S002", "S003"))
+    expect_identical(joined$data$analysis$SOC, c(1.2, 3.4, 5.6))
+
+  }
+
+})
+
 test_that("add_response() refuses a variable named .flag at its door, as spectra() refuses the column", {
 
   ## Arrange — .flag is the column horizons keeps for the rows its steps flag
