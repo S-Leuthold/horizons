@@ -727,7 +727,7 @@ describe("fit() - each member is one unit", {
       testthat::with_mocked_bindings(
         suppressWarnings(fit(obj, n_best = 2L,
                              compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-                             control = control_horizons(allow_par = TRUE))),
+                             control = control_horizons(allow_par = TRUE, workers_per_config = 2L))),
         check_parallel_backend = function(...) TRUE,
         check_parallel_workers = function(...) invisible(NULL),
         connected_daemons      = function() if (fallen) 1L else 2L,
@@ -861,10 +861,13 @@ describe("fit() - each member is one unit", {
       connected_daemons      = function() if (fallen) 1L else 2L
     )
 
+    ## At the full width, in rank order, so the first member to run is the
+    ## best ranked
     err <- expect_error(
       suppressWarnings(fit(obj, n_best = 2L,
                            compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-                           control = control_horizons(allow_par = TRUE))),
+                           control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
+                                                      optimize_order = FALSE))),
       class = "horizons_error_systemic"
     )
 
@@ -919,7 +922,7 @@ describe("fit() - each member is one unit", {
       testthat::with_mocked_bindings(
         suppressWarnings(fit(obj, n_best = 2L,
                              compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-                             control = control_horizons(allow_par = TRUE))),
+                             control = control_horizons(allow_par = TRUE, workers_per_config = 2L))),
         check_parallel_backend = function(...) TRUE,
         check_parallel_workers = function(...) invisible(NULL),
         connected_daemons      = function() if (fallen) 1L else 2L,
@@ -1369,14 +1372,18 @@ describe("fit() - the members axis (#60)", {
     })
 
     as_tasks <- suppressWarnings(fit(obj, n_best = 3L, seed = 42L,
-                                     control = members_control(allow_par = TRUE, parallelize_over = "configs")))
+                                     control = members_control(allow_par = TRUE)))
 
     expect_identical(sent, rev(in_turn$models$results$config_id))
     expect_same_members(as_tasks, in_turn)
 
     ## The run's record: the axis and the daemons it began with
-    expect_identical(as_tasks$models[c("parallelize_over", "workers")], list(parallelize_over = "configs", workers = 2L))
-    expect_identical(in_turn$models[c("parallelize_over", "workers")], list(parallelize_over = "sequential", workers = 1L))
+    expect_identical(as_tasks$models$workers, 2L)
+    expect_identical(as_tasks$models$layout,
+                     list(workers_per_config = 1L, width = 1L, groups = 2L, unused = 0L, order = "longest first",
+                          reruns = 0L))
+    expect_identical(in_turn$models$workers, 1L)
+    expect_null(in_turn$models$layout)
 
     ## Nothing the members say is lost on the way
     expect_identical(without_time(log_rows_added(obj, as_tasks)), without_time(log_rows_added(obj, in_turn)))
@@ -1424,11 +1431,10 @@ describe("fit() - the members axis (#60)", {
     })
 
     as_task <- suppressWarnings(fit(evaluated, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
-                                    control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                                               verbose = FALSE)))
+                                    control = control_horizons(allow_par = TRUE, verbose = FALSE)))
 
     expect_identical(budgets, 20)
-    expect_identical(as_task$models$parallelize_over, "configs")
+    expect_identical(as_task$models$layout$width, 1L)
     expect_identical(as_task$models$results$status, "success")
     expect_lte(as_task$models$results$best_params[[1]]$hidden_units, 4L)
     expect_true(any(as_task$log$verb == "fit" & as_task$log$type == "note" &
@@ -1436,43 +1442,108 @@ describe("fit() - the members axis (#60)", {
 
   })
 
-  it("takes the members axis on auto by evaluate()'s rule: once there are as many members as folds", {
+  it("lays the members out by the width, as evaluate() its configurations: each a task of its own below the daemons, in this session with tune's folds on the daemons at the full width", {
 
     obj <- members_axis_obj()
 
     local_tasks_in_session(2L)
     local_mocked_bindings(fit_single_config = function(config_row, ...) stand_in(config_row))
 
-    axis_at <- function(n_best) {
-      suppressWarnings(fit(obj, n_best = n_best, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-                           control = control_horizons(allow_par = TRUE)))$models$parallelize_over
+    axis_at <- function(w) {
+      suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
+                           control = control_horizons(allow_par = TRUE, workers_per_config = w)))$models$layout
     }
 
-    ## Three folds: two members stay on the folds axis, three go out as tasks
-    expect_identical(obj$config$tuning$cv_folds, 3L)
-    expect_identical(axis_at(2L), "resamples")
-    expect_identical(axis_at(3L), "configs")
+    ## On two daemons: one member a daemon, then the full width, clamped
+    ## above it, both widths recorded
+    expect_identical(axis_at(1L)[c("workers_per_config", "width", "groups")],
+                     list(workers_per_config = 1L, width = 1L, groups = 2L))
+    expect_identical(axis_at(2L)[c("workers_per_config", "width", "groups")],
+                     list(workers_per_config = 2L, width = 2L, groups = 1L))
+    expect_identical(axis_at(5L)[c("workers_per_config", "width", "groups")],
+                     list(workers_per_config = 5L, width = 2L, groups = 1L))
 
   })
 
-  it("takes the members axis at the defaults: fit()'s n_best members on configure()'s cv_folds", {
+  it("sends every member's task the width, a single member included, at the defaults", {
 
-    ## Read from the two functions, not restated, so a change to either
-    ## default that moves the axis fails here, and ?fit's "Parallelism" with it
-    n_best   <- eval(formals(fit)$n_best)
-    cv_folds <- eval(formals(configure)$cv_folds)
+    obj <- ranked_members(3L)
 
-    obj <- ranked_members(n_best)
-    obj$config$tuning$cv_folds <- cv_folds
-
-    local_tasks_in_session(2L)
+    local_tasks_in_session(4L)
     local_mocked_bindings(fit_single_config = function(config_row, ...) stand_in(config_row))
 
-    fitted <- suppressWarnings(fit(obj, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-                                   control = control_horizons(allow_par = TRUE)))
+    sent        <- integer(0)
+    real_worker <- fit_member_worker
+    local_mocked_bindings(fit_member_worker = function(payload, inner = 1L) {
+      sent <<- c(sent, inner)
+      real_worker(payload, inner)
+    })
 
-    expect_identical(nrow(fitted$models$results), as.integer(n_best))
-    expect_identical(fitted$models$parallelize_over, "configs")
+    run <- function(...) {
+      sent <<- integer(0)
+      suppressWarnings(fit(obj, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
+                           control = control_horizons(allow_par = TRUE, ...), n_best = 3L))
+      sent
+    }
+
+    expect_identical(run(), rep(1L, 3L))
+    local_mocked_bindings(start_inner_daemons = function(...) FALSE)
+    expect_identical(run(workers_per_config = 2L), rep(2L, 3L))
+    expect_identical(run(workers_per_config = 3L), rep(3L, 3L))
+
+    ## One member is a task of its own at the default width, as a cold
+    ## start's is
+    sent <- integer(0)
+    one  <- suppressWarnings(fit(obj, n_best = 1L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
+                                 control = control_horizons(allow_par = TRUE)))
+    expect_identical(sent, 1L)
+    expect_identical(one$models$layout$width, 1L)
+
+  })
+
+  it("starts the members longest first, or in rank order with optimize_order = FALSE, on the window and in this session at the full width, keeping them by rank", {
+
+    ## Costs rising with rank, so longest first is the last-ranked first
+    obj <- ranked_members(3L)
+    local_mocked_bindings(config_costs = function(configs, n_rows) as.numeric(seq_len(nrow(configs))))
+
+    started <- character(0)
+    local_mocked_bindings(fit_single_config = function(config_row, ..., allow_par) {
+      started <<- c(started, config_row$config_id)
+      stand_in(config_row)
+    })
+
+    run <- function(n, w, optimize_order) {
+      local_tasks_in_session(n)
+      started <<- character(0)
+      fitted <- suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
+                                     control = control_horizons(allow_par = TRUE, workers_per_config = w,
+                                                                optimize_order = optimize_order)))
+      list(started = started, ids = fitted$models$results$config_id, width = fitted$models$layout$width,
+           order = fitted$models$layout$order)
+    }
+
+    ids <- sprintf("cfg_%03d", 1:3)
+
+    ## Each a task of its own, and at the full width in this session
+    for (case in list(list(n = 4L, w = 1L), list(n = 2L, w = 2L))) {
+
+      longest <- run(case$n, case$w, TRUE)
+      ranked  <- run(case$n, case$w, FALSE)
+      what    <- paste("width", case$w)
+
+      expect_identical(longest$width, case$w, label = what)
+      expect_identical(longest$started, rev(ids), label = what)
+      expect_identical(ranked$started, ids, label = what)
+
+      ## The order the record says ran
+      expect_identical(c(longest$order, ranked$order), c("longest first", "grid"), label = what)
+
+      ## Kept by rank whatever order they ran in
+      expect_identical(longest$ids, ids, label = what)
+      expect_identical(ranked$ids, ids, label = what)
+
+    }
 
   })
 
@@ -1483,25 +1554,22 @@ describe("fit() - the members axis (#60)", {
     obj   <- ranked_members(5L)
     fails <- c("cfg_001", "cfg_002", "cfg_003")
 
-    ## Equal costs, so the window starts them in rank order; and each member
-    ## on one daemon, since split_plan() would give each rf member inner
-    ## daemons, which would bring them in over more passes and start real
-    ## inner daemons in this session
+    ## Equal costs, so the window starts them in rank order, each member on
+    ## one daemon
     local_mocked_bindings(
       fit_single_config = function(config_row, ...) stand_in(config_row, config_row$config_id %in% fails),
       config_costs      = function(configs, n_rows) rep(1, nrow(configs))
     )
 
-    run <- function(n) {
+    run <- function(n, w = 1L) {
       local_tasks_in_session(n)
       suppressWarnings(fit(obj, n_best = 5L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-                           control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                                      inner_daemons = FALSE)))
+                           control = control_horizons(allow_par = TRUE, workers_per_config = w)))
     }
 
-    ## On one daemon they come in one a pass, in rank order: the third
-    ## failure trips it with two members still to fit
-    err <- expect_error(run(1L), class = "horizons_error_systemic")
+    ## At the full width they run one after another in this session, in
+    ## rank order: the third failure trips it with two members still to fit
+    err <- expect_error(run(2L, w = 2L), class = "horizons_error_systemic")
 
     expect_identical(err$results$config_id, fails)
     expect_match(conditionMessage(err), "The first 3 members to run all failed the same way, across 2 models",
@@ -1523,23 +1591,23 @@ describe("fit() - the members axis (#60)", {
 
     obj <- ranked_members(3L)
 
-    ## The plan splits the first member over two inner daemons, which start,
-    ## and one of them stops while it runs, the count up by one; its task
-    ## runs it again without them
-    local_tasks_in_session(2L)
+    ## Each member on two inner daemons, which start; one of the first
+    ## member's stops while it runs, the count up by one, and its task runs
+    ## it again without them
+    local_tasks_in_session(4L)
     local_mocked_bindings(
       fit_single_config   = function(config_row, ...) stand_in(config_row),
-      split_plan          = function(costs, n, folds) c(2L, rep(1L, length(costs) - 1L)),
       start_inner_daemons = function(...) TRUE,
       watch_inner_daemons = function(expr, n, id) {
-        expr
+        value <- expr
+        if (id != "cfg_001") return(value)
         structure(list(id = id, started = n, connected = n - 1L, oom_kills = 1L), class = "horizons_inner_daemon_died")
       }
     )
 
     out <- utils::capture.output(fitted <- suppressWarnings(
       fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-          control = control_horizons(allow_par = TRUE, parallelize_over = "configs", verbose = TRUE))
+          control = control_horizons(allow_par = TRUE, workers_per_config = 2L, verbose = TRUE))
     ))
 
     expect_identical(fitted$models$results$status, rep("success", 3L))
@@ -1548,6 +1616,7 @@ describe("fit() - the members axis (#60)", {
 
     note <- fitted$log[fitted$log$type == "note" & grepl("stopped while it ran", fitted$log$message, fixed = TRUE), ]
     expect_identical(note$ids, list("cfg_001"))
+    expect_identical(fitted$models$layout$reruns, 1L)
     expect_match(gsub("\\s+", " ", note$message),
                  "The inner daemons `fit()` started for 1 member stopped while it ran, so it ran again on its own daemon, without them:",
                  fixed = TRUE)
@@ -1565,10 +1634,10 @@ describe("fit() - the members axis (#60)", {
     )
 
     fitted <- suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-                                   control = control_horizons(allow_par = TRUE, parallelize_over = "configs",
-                                                              debug = TRUE)))
+                                   control = control_horizons(allow_par = TRUE, debug = TRUE)))
 
-    expect_identical(fitted$models[c("parallelize_over", "workers")], list(parallelize_over = "sequential", workers = 1L))
+    expect_identical(fitted$models$workers, 1L)
+    expect_null(fitted$models$layout)
 
   })
 
@@ -1600,7 +1669,7 @@ describe("fit() - the members axis on daemons (#60)", {
     before <- daemons_record()
 
     on_two <- with_deadline(suppressWarnings(
-      fit(obj, n_best = 3L, seed = 42L, control = members_control(allow_par = TRUE, parallelize_over = "configs"))
+      fit(obj, n_best = 3L, seed = 42L, control = members_control(allow_par = TRUE))
     ), 300)
 
     expect_identical(daemons_record(), before)
@@ -1609,11 +1678,12 @@ describe("fit() - the members axis on daemons (#60)", {
     expect_gt(mirai::info()[["completed"]], 2L + 4L)
 
     expect_same_members(on_two, in_turn)
-    expect_identical(on_two$models[c("parallelize_over", "workers")], list(parallelize_over = "configs", workers = 2L))
+    expect_identical(on_two$models$workers, 2L)
+    expect_identical(on_two$models$layout$width, 1L)
 
   })
 
-  it("fits a member whose folds run on inner daemons as this session does, and says so on the log (installed build)", {
+  it("fits members whose folds run on inner daemons as this session does (installed build)", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -1622,24 +1692,29 @@ describe("fit() - the members axis on daemons (#60)", {
 
     obj     <- members_axis_obj()
     in_turn <- members_in_turn()
-    first   <- in_turn$models$results$config_id[1]
 
-    ## The plan splits the best-ranked member's three folds over three inner
-    ## daemons, which take the whole window while it runs
-    local_mocked_bindings(split_plan = function(costs, n, folds) c(3L, rep(1L, length(costs) - 1L)))
+    ## At a width of two on three daemons each member runs alone, its three
+    ## folds on two inner daemons; each daemon notes the inner daemons its
+    ## member's task has connected as the member starts
     local_test_daemons(3)
 
+    started <- withr::local_tempfile(pattern = "started")
+    with_deadline(mirai::everywhere({
+      ns   <- asNamespace("horizons")
+      real <- get("fit_single_config", envir = ns)
+      utils::assignInNamespace("fit_single_config", function(config_row, ...) {
+        cat(paste0(config_row$config_id, " ", sum(mirai::info()[["connections"]]), "\n"), file = started, append = TRUE)
+        real(config_row, ...)
+      }, ns = "horizons")
+    }, started = started)[], 30)
+
     split <- with_deadline(suppressWarnings(
-      fit(obj, n_best = 3L, seed = 42L, control = members_control(allow_par = TRUE, parallelize_over = "configs"))
+      fit(obj, n_best = 3L, seed = 42L, control = members_control(allow_par = TRUE, workers_per_config = 2L))
     ), 300)
 
+    expect_setequal(readLines(started), paste(in_turn$models$results$config_id, 2L))
+    expect_false(any(grepl("did not connect", split$log$message, fixed = TRUE)))
     expect_same_members(split, in_turn)
-
-    note <- split$log[split$log$type == "note" & grepl("on inner daemons it started", split$log$message, fixed = TRUE), ]
-
-    expect_identical(nrow(note), 1L)
-    expect_match(note$message, paste0("`fit()` ran the folds of 1 long member on inner daemons it started on its daemon, within the daemons set: ",
-                                      first, " on 3."), fixed = TRUE)
 
   })
 
@@ -1684,7 +1759,7 @@ describe("fit() - the members axis on daemons (#60)", {
 
     err <- expect_error(
       with_deadline(suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-                                         control = control_horizons(allow_par = TRUE, parallelize_over = "configs"))), 120),
+                                         control = control_horizons(allow_par = TRUE))), 120),
       class = "horizons_error_systemic"
     )
 

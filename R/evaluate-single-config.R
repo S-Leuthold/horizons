@@ -72,9 +72,9 @@
 #'   in `evaluate()`.
 #' @param allow_par Logical. Passed to `tune::control_grid()` and
 #'   `tune::control_bayes()` to run the CV folds on the user's mirai
-#'   daemons. `evaluate()` sets this from the resolved axis: `FALSE`
-#'   on the configs axis (tune ships nothing inward), `TRUE` on the
-#'   resamples axis.
+#'   daemons. `evaluate()` sets this from the run's layout: `TRUE` when
+#'   tune's folds run on daemons (the user's at the full width, or a
+#'   configuration's inner daemons), `FALSE` otherwise.
 #' @param parallel_over Character. tune's `parallel_over`, passed through to
 #'   the control objects. `"resamples"` (default) ships one rsplit per task;
 #'   `"everything"` ships the whole rset to every task. tune may rewrite the

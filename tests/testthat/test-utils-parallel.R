@@ -11,71 +11,181 @@
 
 describe("resolve_parallel_axis()", {
 
-  it("is sequential whenever allow_par = FALSE, regardless of the request", {
+  it("is sequential whenever allow_par = FALSE, whatever the width, with no width", {
 
-    for (req in c("auto", "configs", "resamples")) {
-      r <- resolve_parallel_axis(req, allow_par = FALSE, n_configs = 100, cv_folds = 5,
-                                 configs_runnable = TRUE)
-      expect_equal(r$axis, "sequential", info = req)
+    for (w in c(1L, 4L, 100L)) {
+      r <- resolve_parallel_axis(w, allow_par = FALSE, n_daemons = 0L)
+      expect_equal(r$axis, "sequential", info = w)
       expect_false(r$dispatch_configs)
       expect_false(r$tune_allow_par)
-      expect_null(r$tune_parallel_over)
+      expect_null(r$width)
     }
 
   })
 
-  it("maps configs and resamples to their dispatch and tune settings", {
+  it("sends each configuration to a daemon below the daemons connected, and tune's folds to the daemons at the full width, clamping a width above them", {
 
-    cfg <- resolve_parallel_axis("configs", TRUE, n_configs = 2, cv_folds = 5, configs_runnable = TRUE)
-    expect_equal(cfg$axis, "configs")
-    expect_true(cfg$dispatch_configs)
-    expect_false(cfg$tune_allow_par)          # tune ships nothing inward
-    expect_null(cfg$tune_parallel_over)
-
-    res <- resolve_parallel_axis("resamples", TRUE, n_configs = 200, cv_folds = 5, configs_runnable = TRUE)
-    expect_equal(res$axis, "resamples")
-    expect_false(res$dispatch_configs)
-    expect_true(res$tune_allow_par)
-    expect_equal(res$tune_parallel_over, "resamples")
-
-  })
-
-  it("auto follows the cost rule: configs when n_configs >= cv_folds", {
-
-    table <- tibble::tribble(
-      ~n_configs, ~cv_folds, ~expected,
-      1,          5,         "resamples",
-      4,          5,         "resamples",
-      5,          5,         "configs",     # boundary: equal -> configs
-      6,          5,         "configs",
-      240,        5,         "configs",
-      1,          1,         "configs",
-      2,          3,         "resamples",
-      3,          3,         "configs"
+    ## Each case: the width asked for, the daemons, and the path and width
+    cases <- tibble::tribble(
+      ~asked, ~n,  ~axis,       ~width,
+      1L,     2L,  "configs",   1L,
+      1L,     16L, "configs",   1L,
+      2L,     16L, "configs",   2L,
+      5L,     16L, "configs",   5L,
+      15L,    16L, "configs",   15L,
+      16L,    16L, "resamples", 16L,
+      2L,     2L,  "resamples", 2L,
+      12L,    8L,  "resamples", 8L,
+      100L,   4L,  "resamples", 4L
     )
 
-    for (i in seq_len(nrow(table))) {
-      r <- resolve_parallel_axis("auto", TRUE, table$n_configs[i], table$cv_folds[i],
-                                 configs_runnable = TRUE)
-      expect_equal(r$axis, table$expected[i],
-                   info = sprintf("n_configs = %d, cv_folds = %d",
-                                  table$n_configs[i], table$cv_folds[i]))
+    for (k in seq_len(nrow(cases))) {
+
+      r    <- resolve_parallel_axis(cases$asked[k], TRUE, cases$n[k])
+      what <- sprintf("workers_per_config = %d on %d daemons", cases$asked[k], cases$n[k])
+
+      expect_identical(r$axis, cases$axis[k], label = what)
+      expect_identical(r$width, cases$width[k], label = what)
+      expect_identical(r$dispatch_configs, cases$axis[k] == "configs", label = what)
+      expect_identical(r$tune_allow_par, cases$axis[k] == "resamples", label = what)
+
     }
 
   })
 
-  it("auto never chooses the configs axis without an output_dir to checkpoint into (#233)", {
+  ## A width that is not a whole number of at least 1 and a malformed
+  ## allow_par are refused by control_horizons() (test-control.R); fewer
+  ## than two daemons never reach the resolver (check_parallel_backend()).
 
-    r <- resolve_parallel_axis("auto", TRUE, n_configs = 240, cv_folds = 5, configs_runnable = FALSE)
+})
 
-    expect_equal(r$axis, "resamples")
-    expect_false(r$dispatch_configs)
+## =========================================================================
+## parallel_layout() and the plan line
+## =========================================================================
+
+## A parallel run's layout, from the axis the resolver gives it
+layout_for <- function(asked, n, units, folds, longest_first = TRUE) {
+  parallel_layout(resolve_parallel_axis(asked, TRUE, n), asked, n, units, folds, longest_first)
+}
+
+describe("parallel_layout()", {
+
+  ## A layout's numbers, as the record holds them
+  layout_of <- function(asked, width, groups, unused, order = "longest first") {
+    list(workers_per_config = asked, width = width, groups = groups, unused = unused, order = order, reruns = 0L)
+  }
+
+  it("gives the width, the groups at once and the workers left unused for each case of the layout", {
+
+    ## Each case: the width asked for, the daemons, the units and the folds
+    cases <- list(
+      list(what = "one worker each, every daemon busy", args = list(1L, 16L, 40L, 5L),
+           want = layout_of(1L, 1L, 16L, 0L)),
+      list(what = "groups of 5 on 16 daemons, the remainder 1 unused", args = list(5L, 16L, 40L, 5L),
+           want = layout_of(5L, 5L, 3L, 1L)),
+      list(what = "3 members on 16 daemons, the empty groups unused", args = list(1L, 16L, 3L, 5L),
+           want = layout_of(1L, 1L, 16L, 13L)),
+      list(what = "the full width, one at a time, the workers past the folds unused", args = list(8L, 8L, 12L, 5L),
+           want = layout_of(8L, 8L, 1L, 3L)),
+      list(what = "a width above the daemons, clamped", args = list(12L, 8L, 12L, 5L),
+           want = layout_of(12L, 8L, 1L, 3L)),
+      list(what = "groups wider than the folds", args = list(8L, 16L, 40L, 5L),
+           want = layout_of(8L, 8L, 2L, 6L)),
+      list(what = "the full width with more folds than daemons", args = list(2L, 2L, 4L, 3L),
+           want = layout_of(2L, 2L, 1L, 0L))
+    )
+
+    for (case in cases) {
+      got <- do.call(layout_for, case$args)
+      expect_identical(got, case$want, label = case$what)
+    }
+
+    expect_identical(layout_for(1L, 4L, 8L, 5L, longest_first = FALSE)$order, "grid")
 
   })
 
-  ## "both", an unknown axis and a malformed allow_par are refused by
-  ## control_horizons() (test-control.R); n_configs is the configured grid's
-  ## row count, and cv_folds config$tuning's, which the door validator checks.
+  it("is NULL for a run in this session, and for one with no unit left to run, which lays nothing out", {
+
+    expect_null(parallel_layout(resolve_parallel_axis(2L, FALSE, 0L), 2L, 0L, 4L, 5L, TRUE))
+
+    for (w in c(1L, 2L, 4L)) expect_null(layout_for(w, 4L, 0L, 5L), label = w)
+
+  })
+
+})
+
+describe("parallel_tree_lines()", {
+
+  plan <- function(asked, n, n_units, folds = 5L, longest_first = TRUE, ...) {
+    parallel_tree_lines(layout_for(asked, n, n_units, folds, longest_first), n, n_units, folds,
+                        models = "plsr", isolate = TRUE, ...)
+  }
+
+  it("words the plan line for each case of the layout, for configurations and for members", {
+
+    expect_snapshot({
+      ## One worker each; groups with a remainder; the full width
+      writeLines(plan(1L, 16L, 40L))
+      writeLines(plan(5L, 16L, 40L))
+      writeLines(plan(8L, 8L, 12L))
+      ## Clamped above the daemons, in grid order
+      writeLines(plan(12L, 8L, 12L, longest_first = FALSE))
+      ## A width that does not divide the folds, below the daemons and at
+      ## the full width
+      writeLines(plan(2L, 16L, 40L))
+      writeLines(plan(2L, 2L, 4L, folds = 3L))
+      ## Fewer units than groups: the width that would use them, capped at
+      ## the folds, and none when it is not above the width
+      writeLines(plan(1L, 16L, 3L, unit = "member"))
+      writeLines(plan(1L, 16L, 3L, folds = 2L, unit = "member"))
+      writeLines(plan(4L, 8L, 1L, folds = 3L, unit = "member"))
+      ## Members in rank order, and one member alone
+      writeLines(plan(1L, 4L, 4L, longest_first = FALSE, unit = "member"))
+      writeLines(plan(1L, 4L, 1L, folds = 2L, unit = "member"))
+      ## Without the dispatcher
+      writeLines(plan(1L, 4L, 8L, no_dispatcher = TRUE))
+      writeLines(plan(4L, 4L, 8L, no_dispatcher = TRUE))
+    })
+
+  })
+
+  it("says nothing of the plan with no unit left to run, and under debug that the run is in this session", {
+
+    expect_null(plan(1L, 4L, 0L))
+    expect_null(plan(2L, 4L, 0L, pinned = FALSE))
+    expect_identical(parallel_tree_lines(NULL, 0L, 4L, 5L, "plsr", TRUE, debug_off = TRUE),
+                     "Parallel: off, since debug runs in this session")
+    expect_null(parallel_tree_lines(NULL, 0L, 4L, 5L, "plsr", TRUE))
+
+  })
+
+  it("adds a line saying BLAS is not pinned, and how to pin it, only when units run on inner daemons and it cannot be", {
+
+    lines <- plan(2L, 4L, 8L, pinned = FALSE)
+
+    expect_length(lines, 2L)
+    expect_identical(lines[[2]], paste0(
+      "BLAS threads: not pinned, so a configuration on inner daemons can differ from an unsplit run in rounding ",
+      "(install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())"
+    ))
+    expect_match(plan(2L, 4L, 8L, pinned = FALSE, unit = "member")[[2]], "so a member on inner daemons", fixed = TRUE)
+
+    ## Pinned, one worker each, or the full width: no inner daemons, or
+    ## nothing to say of them
+    expect_length(plan(2L, 4L, 8L, pinned = TRUE), 1L)
+    expect_length(plan(1L, 4L, 8L, pinned = FALSE), 1L)
+    expect_length(plan(4L, 4L, 8L, pinned = FALSE), 1L)
+
+  })
+
+  it("ends with the isolated fits' line", {
+
+    lines <- parallel_tree_lines(layout_for(1L, 4L, 8L, 5L), 4L, 8L, 5L, models = "cubist", isolate = TRUE)
+
+    expect_length(lines, 2L)
+    expect_match(lines[[2]], "^Isolated fits: cubist")
+
+  })
 
 })
 
@@ -139,40 +249,14 @@ describe("dispatch_order()", {
   it("starts the longest first, and keeps grid order among equal costs", {
 
     expect_identical(dispatch_order(c(5, 30, 10, 10, 1)), c(2L, 3L, 4L, 1L, 5L))
+    expect_identical(dispatch_order(c(5, 30, 10, 10, 1), longest_first = TRUE), c(2L, 3L, 4L, 1L, 5L))
 
   })
 
-})
+  it("keeps grid order when optimize_order = FALSE asks it", {
 
-describe("split_plan()", {
-
-  it("gives each configuration the daemons the rule does, case by case", {
-
-    ## Each case: the costs, the daemons, the folds, and the plan. The
-    ## share is SPLIT_SHARE x total / n.
-    cases <- list(
-      list(what  = "nothing above the share", costs = rep(1, 10), n = 4L, folds = 10L,
-           plan  = rep(1L, 10)),
-      list(what  = "the smallest divisor that brings it under: 15 of 100 on 8, where 2 and 5 both do",
-           costs = c(15, rep(1, 85)), n = 8L, folds = 10L, plan = c(2L, rep(1L, 85))),
-      list(what  = "the largest divisor at most n when none does: 10 is past 8",
-           costs = c(100, rep(1, 20)), n = 8L, folds = 10L, plan = c(5L, rep(1L, 20))),
-      list(what  = "5 folds on 4 daemons have no divisor to split onto",
-           costs = c(100, 1, 1), n = 4L, folds = 5L, plan = c(1L, 1L, 1L)),
-      list(what  = "10 folds on 3 daemons split onto 2, never 3 or 5",
-           costs = c(100, 1, 1), n = 3L, folds = 10L, plan = c(2L, 1L, 1L)),
-      list(what  = "a configuration at 0.8 of its fair share is split",
-           costs = c(2, rep(1, 8)), n = 4L, folds = 10L, plan = c(2L, rep(1L, 8))),
-      list(what  = "one configuration alone", costs = 5, n = 4L, folds = 10L, plan = 2L),
-      list(what  = "equal costs, each above the share", costs = rep(1, 4), n = 4L, folds = 10L,
-           plan  = rep(2L, 4)),
-      list(what  = "one daemon", costs = c(100, 1), n = 1L, folds = 10L, plan = c(1L, 1L)),
-      list(what  = "no configurations", costs = numeric(0), n = 4L, folds = 10L, plan = integer(0))
-    )
-
-    for (case in cases) {
-      expect_identical(split_plan(case$costs, case$n, case$folds), case$plan, label = case$what)
-    }
+    expect_identical(dispatch_order(c(5, 30, 10, 10, 1), longest_first = FALSE), 1:5)
+    expect_identical(dispatch_order(numeric(0), longest_first = FALSE), integer(0))
 
   })
 
@@ -303,7 +387,7 @@ describe("dispatch_configs()", {
     finished$rows <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, rep(1, 3), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+      dispatch_configs(configs, 1:3, "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
@@ -335,7 +419,7 @@ describe("dispatch_configs()", {
       })
       finished      <- new.env(parent = emptyenv())
       finished$rows <- list()
-      err <- expect_error(dispatch_configs(configs, 1, "payload.rds", finished, function() NULL,
+      err <- expect_error(dispatch_configs(configs, 1L, "payload.rds", finished, function() NULL,
                                            finish = function(i, row) NULL, inner = inner),
                           class = "horizons_error_systemic")
       gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
@@ -344,14 +428,14 @@ describe("dispatch_configs()", {
     rose <- stop_with(c(0L, 2L))
     expect_match(rose, "Memory ran out while it ran: the system's out-of-memory killer ended 2 processes.",
                  fixed = TRUE)
-    expect_match(rose, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`), and `control_horizons(inner_daemons = FALSE)` starts no inner daemons.",
+    expect_match(rose, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`), and `control_horizons(workers_per_config = 1)` starts no inner daemons.",
                  fixed = TRUE)
     expect_no_match(rose, "A daemon stops this way", fixed = TRUE)
 
     ## With no configuration on inner daemons, turning them off is no remedy
     unsplit <- stop_with(c(0L, 2L), inner = 1L)
     expect_match(unsplit, "Fewer daemons need less memory (set a smaller count with `mirai::daemons()`).", fixed = TRUE)
-    expect_no_match(unsplit, "inner_daemons", fixed = TRUE)
+    expect_no_match(unsplit, "workers_per_config", fixed = TRUE)
 
     ## Kills counted before it was sent are not its cause; and no count, no
     ## claim
@@ -386,7 +470,7 @@ describe("dispatch_configs()", {
     finished      <- new.env(parent = emptyenv())
     finished$rows <- list()
 
-    err <- expect_error(dispatch_configs(configs, c(2, 1), "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+    err <- expect_error(dispatch_configs(configs, 1:2, "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
                                          finish = function(i, row) NULL),
                         class = "horizons_error_systemic")
     msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
@@ -418,7 +502,7 @@ describe("dispatch_configs()", {
       if (i == 2L) rlang::abort("The write failed.", class = "test_finish_stop")
     }
 
-    expect_error(dispatch_configs(configs, rep(1, 3), "payload.rds", finished, function() NULL, finish = finish),
+    expect_error(dispatch_configs(configs, 1:3, "payload.rds", finished, function() NULL, finish = finish),
                  class = "test_finish_stop")
 
     expect_identical(handed, list(list(i = 1L, id = "cfg_001", in_rows = 1L), list(i = 2L, id = "cfg_002", in_rows = 2L)))
@@ -447,7 +531,7 @@ describe("dispatch_configs()", {
       if (length(handed) == 2L) rlang::abort("The breaker tripped.", class = "test_finish_stop")
     }
 
-    expect_error(dispatch_configs(configs, rep(1, 4), "payload.rds", finished, function() NULL, finish = finish),
+    expect_error(dispatch_configs(configs, 1:4, "payload.rds", finished, function() NULL, finish = finish),
                  class = "test_finish_stop")
 
     ## The success first, then the failures in the order collected, each once
@@ -479,7 +563,7 @@ describe("dispatch_configs()", {
     finished$rows <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, rep(1, 3), unread$path, finished, function() dplyr::bind_rows(finished$rows),
+      dispatch_configs(configs, 1:3, unread$path, finished, function() dplyr::bind_rows(finished$rows),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
@@ -492,7 +576,7 @@ describe("dispatch_configs()", {
 
     ## Both ways the file goes: daemons that cannot reach output_dir, and
     ## another run started into it
-    expect_match(msg, "daemons on another machine need `output_dir` on a file system they share with it", fixed = TRUE)
+    expect_match(msg, "daemons on another machine need an `output_dir` on a file system they share with it", fixed = TRUE)
     expect_match(msg, "One `output_dir` serves one run at a time, and a run started into it removes an earlier run's files.",
                  fixed = TRUE)
     expect_identical(err$results$config_id, "cfg_001")
@@ -591,6 +675,24 @@ describe("dispatch_units() with slots", {
 
     expect_identical(got$start, c(1L, 0L, 2L, 0L, 3L))
     expect_lte(max(got$busy), 2L)
+
+  })
+
+  it("runs floor(n / w) units of the width at once, never more than the daemons, at each width a run can have", {
+
+    ## Twelve units of the run's width, each four rounds long, on n daemons
+    for (n in c(4L, 5L, 16L)) {
+      for (w in c(1L, 2L, 5L)[c(1L, 2L, 5L) < n]) {
+
+        what <- sprintf("w = %d on %d daemons", w, n)
+        got  <- run_window(slots = rep(w, 12), dur = rep(4L, 12), width = n)
+
+        expect_false(anyNA(got$start), label = what)
+        expect_lte(max(got$busy), n, label = what)
+        expect_identical(max(got$busy), min(n %/% w, 12L) * w, label = what)
+
+      }
+    }
 
   })
 
@@ -800,8 +902,8 @@ describe("death_cause_lines()", {
 
     for (kills in list(2L, NA_integer_)) {
       expect_identical(death_cause_lines(kills, split = TRUE)[[2]],
-                       "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons.")
-      expect_no_match(death_cause_lines(kills)[[2]], "inner_daemons", fixed = TRUE)
+                       "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(workers_per_config = 1)} starts no inner daemons.")
+      expect_no_match(death_cause_lines(kills)[[2]], "workers_per_config", fixed = TRUE)
     }
 
     expect_identical(death_cause_lines(2L, "process", split = TRUE), death_cause_lines(2L, "process"))
@@ -1027,7 +1129,7 @@ describe("dispatch_configs() and inner daemons", {
     finished      <- new.env(parent = emptyenv())
     finished$rows <- list()
 
-    dispatch_configs(configs, c(1, 1), "payload.rds", finished, function() NULL, finish = function(i, row) NULL,
+    dispatch_configs(configs, 1:2, "payload.rds", finished, function() NULL, finish = function(i, row) NULL,
                      inner = c(1L, 2L))
 
     expect_identical(unlist(sent), c(1L, 2L))
@@ -1043,7 +1145,7 @@ describe("dispatch_configs() and inner daemons", {
 
     local_mocked_bindings(dispatch_units = function(..., slots, call) seen <<- vapply(1:2, slots, integer(1)))
 
-    dispatch_configs(configs, c(1, 1), "payload.rds", new.env(), function() NULL, finish = function(i, row) NULL,
+    dispatch_configs(configs, 1:2, "payload.rds", new.env(), function() NULL, finish = function(i, row) NULL,
                      inner = c(1L, 2L))
 
     expect_identical(seen, c(1L, 2L))
@@ -1052,78 +1154,45 @@ describe("dispatch_configs() and inner daemons", {
 
 })
 
-describe("inner_daemons_tree_line() and log_inner_daemons()", {
+describe("log_inner_daemons()", {
 
-  it("words the tree's line for one configuration and several, and for the setting off", {
-
-    expect_identical(inner_daemons_tree_line(c(5L, 2L, 2L, 1L), c(5L, 2L, 2L, 1L), TRUE, TRUE),
-                     "Inner daemons: 3 long configurations run their folds on 5, 2 and 2 (control_horizons(inner_daemons = FALSE) turns it off)")
-    expect_identical(inner_daemons_tree_line(c(1L, 2L), c(1L, 2L), TRUE, TRUE),
-                     "Inner daemons: 1 long configuration runs its folds on 2 (control_horizons(inner_daemons = FALSE) turns it off)")
-    expect_identical(inner_daemons_tree_line(c(2L, 2L), c(1L, 1L), FALSE, TRUE),
-                     "Inner daemons: off, as asked; 2 long configurations run each on one daemon")
-    expect_identical(inner_daemons_tree_line(c(2L, 1L), c(1L, 1L), FALSE, TRUE),
-                     "Inner daemons: off, as asked; 1 long configuration runs on one daemon")
-    expect_null(inner_daemons_tree_line(c(1L, 1L), c(1L, 1L), TRUE, TRUE))
-
-  })
-
-  it("adds a line saying BLAS is not pinned, and how to pin it, when some are split and it cannot be", {
-
-    lines <- inner_daemons_tree_line(c(1L, 2L), c(1L, 2L), TRUE, FALSE)
-
-    expect_length(lines, 2L)
-    expect_identical(lines[[2]], paste0(
-      "BLAS threads: not pinned, so a configuration on inner daemons can differ from an unsplit run in rounding ",
-      "(install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())"
-    ))
-
-    ## Nothing split, nothing to say of it
-    expect_null(inner_daemons_tree_line(c(1L, 1L), c(1L, 1L), TRUE, FALSE))
-    expect_length(inner_daemons_tree_line(c(2L, 1L), c(1L, 1L), FALSE, FALSE), 1L)
-
-  })
-
-  ## Four configurations, the first three split on 2: the first's inner
-  ## daemons connected, the second's and third's did not, the fourth ran
-  ## whole
+  ## Four configurations on 2 inner daemons each: the first's connected,
+  ## the second's and third's did not, the fourth's connected
   records <- list(
     cfg_001 = list(daemons = 2L, started = TRUE, completed = 6L, died = 0L, oom_kills = NA_integer_),
     cfg_002 = list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_),
     cfg_003 = list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_),
-    cfg_004 = list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_)
+    cfg_004 = list(daemons = 2L, started = TRUE, completed = 6L, died = 0L, oom_kills = NA_integer_)
   )
-  ids  <- names(records)
-  plan <- c(2L, 2L, 2L, 1L)
+  ids   <- names(records)
+  width <- rep(2L, 4)
 
-  notes <- function(setting = TRUE, pinned = TRUE, inner = plan, recs = records) {
+  notes <- function(pinned = TRUE, inner = width, recs = records) {
     collector <- log_open("evaluate")
-    log_inner_daemons(collector, ids, plan, inner, setting, pinned, recs)
+    log_inner_daemons(collector, ids, inner, pinned, recs)
     rows <- log_close(collector)
     rows$message <- gsub("\\s+", " ", rows$message)
     rows
   }
 
-  it("notes, from what each task says, the configurations that ran on inner daemons and those whose inner daemons did not connect", {
+  it("notes, from what each task says, the configurations whose inner daemons did not connect, and says nothing of those that ran on them, which the plan said", {
 
     rows <- notes()
 
-    expect_identical(rows$type, c("note", "note"))
-    expect_identical(rows$ids, list("cfg_001", c("cfg_002", "cfg_003")))
+    expect_identical(rows$type, "note")
+    expect_identical(rows$ids, list(c("cfg_002", "cfg_003")))
     expect_match(rows$message[[1]],
-                 "ran the folds of 1 long configuration on inner daemons it started on its daemon, within the daemons set: cfg_001 on 2.",
-                 fixed = TRUE)
-    expect_match(rows$message[[2]],
                  "for 2 configurations did not connect within 60 seconds, so they ran their folds on their own daemons",
                  fixed = TRUE)
+    expect_false(any(grepl("ran the folds of", rows$message, fixed = TRUE)))
 
     ## One that did not connect, alone
     one <- notes(recs = records[c("cfg_001", "cfg_002")], inner = c(2L, 2L, 1L, 1L))
-    expect_match(one$message[[2]], "for 1 configuration did not connect within 60 seconds, so it ran its folds on its own daemon:",
+    expect_match(one$message[[1]], "for 1 configuration did not connect within 60 seconds, so it ran its folds on its own daemon:",
                  fixed = TRUE)
 
-    ## None split by the plan's end: nothing to say
-    expect_identical(nrow(notes(inner = c(1L, 1L, 1L, 1L))), 0L)
+    ## None on inner daemons: nothing to say
+    expect_identical(nrow(notes(inner = rep(1L, 4))), 0L)
 
   })
 
@@ -1132,9 +1201,9 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
     rows <- notes(pinned = FALSE)
     blas <- rows[grepl("could not pin BLAS", rows$message, fixed = TRUE), ]
 
-    expect_identical(blas$ids, list("cfg_001"))
+    expect_identical(blas$ids, list(c("cfg_001", "cfg_004")))
     expect_match(blas$message,
-                 "since RhpcBLASctl is not installed, so the 1 configuration run on inner daemons can differ in floating-point rounding from the same run without them",
+                 "since RhpcBLASctl is not installed, so the 2 configurations run on inner daemons can differ in floating-point rounding from the same run without them",
                  fixed = TRUE)
     expect_match(blas$message, "or set `Sys.setenv(OPENBLAS_NUM_THREADS = 1)` before `mirai::daemons()`", fixed = TRUE)
 
@@ -1142,16 +1211,6 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
     expect_false(any(grepl("could not pin BLAS", notes()$message, fixed = TRUE)))
     started_none <- lapply(records, function(r) { r$started <- FALSE; r })
     expect_false(any(grepl("could not pin BLAS", notes(pinned = FALSE, recs = started_none)$message, fixed = TRUE)))
-
-  })
-
-  it("with the setting off, notes from the plan the configurations that would have had inner daemons", {
-
-    rows <- notes(setting = FALSE, inner = c(1L, 1L, 1L, 1L), recs = list())
-
-    expect_identical(rows$ids, list(c("cfg_001", "cfg_002", "cfg_003")))
-    expect_match(rows$message, "as `control_horizons(inner_daemons = FALSE)` asked; it would have run the folds of 3 long configurations on inner daemons.",
-                 fixed = TRUE)
 
   })
 
@@ -1172,12 +1231,11 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
                  fixed = TRUE)
     expect_match(again$message, "Memory ran out while it ran: the system's out-of-memory killer ended 1 process.",
                  fixed = TRUE)
-    expect_match(again$message, "`control_horizons(inner_daemons = FALSE)` starts no inner daemons.", fixed = TRUE)
+    expect_match(again$message, "`control_horizons(workers_per_config = 1)` starts no inner daemons.", fixed = TRUE)
 
-    ## Not also among those that ran on inner daemons, nor among those that
-    ## can differ in rounding: it ran unsplit
-    expect_false(any(grepl("ran the folds of", rows$message, fixed = TRUE)))
-    expect_false(any(grepl("could not pin BLAS", rows$message, fixed = TRUE)))
+    ## Not also among those that can differ in rounding: it ran unsplit
+    blas <- rows[grepl("could not pin BLAS", rows$message, fixed = TRUE), ]
+    expect_identical(blas$ids, list("cfg_004"))
 
     ## Two: the largest count is said, not their sum, since two units on
     ## one machine can both have seen the same kill; one with no count is
@@ -1216,24 +1274,16 @@ describe("inner_daemons_tree_line() and log_inner_daemons()", {
 
   })
 
-  it("says member for fit()'s members, in the tree's line and on the log", {
-
-    expect_identical(inner_daemons_tree_line(c(5L, 2L, 2L, 1L), c(5L, 2L, 2L, 1L), TRUE, TRUE, unit = "member"),
-                     "Inner daemons: 3 long members run their folds on 5, 2 and 2 (control_horizons(inner_daemons = FALSE) turns it off)")
-    expect_identical(inner_daemons_tree_line(c(2L, 1L), c(1L, 1L), FALSE, TRUE, unit = "member"),
-                     "Inner daemons: off, as asked; 1 long member runs on one daemon")
+  it("says member for fit()'s members on the log", {
 
     collector <- log_open("fit")
-    log_inner_daemons(collector, ids, plan, plan, TRUE, FALSE, records, verb = "fit", unit = "member")
+    log_inner_daemons(collector, ids, width, FALSE, records, verb = "fit", unit = "member")
     rows <- log_close(collector)
     msg  <- gsub("\\s+", " ", rows$message)
 
-    expect_match(msg[[1]], "`fit()` ran the folds of 1 long member on inner daemons it started on its daemon, within the daemons set: cfg_001 on 2.",
+    expect_match(msg[[1]], "started for 2 members did not connect within 60 seconds, so they ran their folds on their own daemons",
                  fixed = TRUE)
-    expect_match(msg[[1]], "runs each member on one daemon.", fixed = TRUE)
-    expect_match(msg[[2]], "started for 2 members did not connect within 60 seconds, so they ran their folds on their own daemons",
-                 fixed = TRUE)
-    expect_match(msg[[3]], "so the 1 member run on inner daemons can differ in floating-point rounding", fixed = TRUE)
+    expect_match(msg[[2]], "so the 2 members run on inner daemons can differ in floating-point rounding", fixed = TRUE)
 
   })
 
@@ -1534,7 +1584,7 @@ describe("abort_no_daemons()", {
       err <- expect_error(abort_no_daemons(NULL, verb = verb), class = "horizons_error_no_daemons")
       msg <- gsub("\\s+", " ", conditionMessage(err))
       expect_match(msg, paste0("`", verb, "()` spends one task on each daemon checking it before the run, ",
-                               "and, on the resamples axis, two more for each Bayesian search of a model ",
+                               "and, when tune's folds run on the daemons, two more for each Bayesian search of a model ",
                                "whose fits are isolated, one before the search and one after."),
                    fixed = TRUE, info = verb)
 

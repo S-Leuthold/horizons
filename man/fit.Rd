@@ -55,9 +55,9 @@ recorded as \code{models$seed}, which \code{\link[=ensemble]{ensemble()}} takes.
 
 \item{control}{A \code{\link[=control_horizons]{control_horizons()}} object: how the run goes, and,
 through \code{isolate} and \code{no_improve}, part of what it computes (see
-\code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par}, \code{parallelize_over},
-\code{verbose}, \code{debug}, \code{breaker}, \code{keep_traces}, \code{isolate},
-\code{inner_daemons}, \code{threads}, \code{no_improve}, \code{min_calib_rows},
+\code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par}, \code{workers_per_config},
+\code{optimize_order}, \code{verbose}, \code{debug}, \code{breaker}, \code{keep_traces},
+\code{isolate}, \code{threads}, \code{no_improve}, \code{min_calib_rows},
 \code{min_ad_rows} and \code{min_degradation_rows}, and refuses any other field
 that is set. The control it ran with, defaults filled in, is recorded
 as \code{models$control}.}
@@ -273,8 +273,8 @@ daemons that load another version of horizons
 folds and tune's tasks fit the members' engines, horizons' own PLS engine
 among them, or cannot load a package the members need, their engines' or
 their feature selections' (\code{horizons_error_missing_package}). A daemon set
-with \code{maxtasks} spends one task on the check, and, on the resamples axis,
-two more for each Bayesian search of a model whose fits are isolated, one
+with \code{maxtasks} spends one task on the check, and, when tune's folds run
+on the daemons, two more for each Bayesian search of a model whose fits are isolated, one
 before the search and one after. A feature selection that fails while a
 fold is prepared fails every member that reads that preparation, with the
 step's own class and words.
@@ -335,44 +335,47 @@ there); the preparations are held in this session and dropped when the
 call returns. With \code{control_horizons(allow_par = TRUE)} they are prepared
 on the daemons, one task each, longest first, each carrying its rows, and
 those still running are cancelled when the call stops, as the members'
-tasks are on the members axis (below); both need mirai's dispatcher, so
+tasks are when each member is a task (below); both need mirai's dispatcher, so
 on daemons set with \code{dispatcher = FALSE} \code{fit()} warns of it once, with class \code{horizons_warning_input}, as \code{\link[=evaluate]{evaluate()}} does, the
 warning a row of the object's \code{log} and "no dispatcher" on the progress
 tree's parallel line. A pool left with no daemon while they run stops the
 call with \code{horizons_error_no_daemons}, every member still to fit. Then
 the members run on the \href{https://mirai.r-lib.org}{mirai} daemons the
-caller has set (\code{mirai::daemons(4)} before the call), on one of two axes,
-\code{control_horizons(parallelize_over = )}, by the rule \code{\link[=evaluate]{evaluate()}} applies
-to its configurations ("Parallelism" there):
+caller has set (\code{mirai::daemons(4)} before the call), laid out by
+\code{control_horizons(workers_per_config = , optimize_order = )} as
+\code{\link[=evaluate]{evaluate()}} lays out its configurations ("Parallelism" there), with the
+members in place of the configurations:
 \itemize{
-\item \code{"resamples"}: the members are fitted one after another in this
-session, and tune runs the CV folds of each member's re-tune, when it
-runs, and of its out-of-fold pass on the daemons.
-\item \code{"configs"}: each member is a task of its own on a daemon, its re-tune,
-out-of-fold pass, final fit, intervals and applicability domain all
-there, started longest first by an estimate of each one's time, at most
-one member per daemon connected; its result comes back to this session
-when it is done, and the members keep their rank whatever order they
-finish in. Each task carries its member's rows, as the fold
-preparations' tasks do, so this session holds a copy of the modelled
-rows for each member in flight. A member whose share of the work is
-large runs its folds on inner daemons its task starts on its daemon,
-within the daemons set, as \code{\link[=evaluate]{evaluate()}}'s configurations do ("Inner
-daemons" there; \code{control_horizons(inner_daemons = FALSE)} runs every
-member on one daemon); one whose inner daemon stops runs again on its
-own daemon without them, as a configuration does. The progress tree
-prints each member's block, in rank order, once every member is in.
-\item \code{"auto"} (default): \code{"configs"} when there are at least as many members
-as \code{cv_folds}, otherwise \code{"resamples"}, so the default five members on
-\code{\link[=configure]{configure()}}'s default five folds are fitted on the members axis, and
-on ten folds on the folds axis. \code{fit()} checkpoints nothing, so neither
-axis needs an \code{output_dir}.
+\item Below the daemons connected (the default width of 1 among them): each
+member is a task of its own on a daemon, its re-tune, out-of-fold pass,
+final fit, intervals and applicability domain all there, its folds on
+\code{workers_per_config} workers (inner daemons its task starts on its
+daemon's machine, when that is more than one), as many members at once
+as groups fit. Its result comes back to this session when it is done,
+and the members keep their rank whatever order they finish in. Each
+task carries its member's rows, as the fold preparations' tasks do, so
+this session holds a copy of the modelled rows for each member in
+flight. A member whose inner daemon stops runs again on its own daemon
+without them, as a configuration does. The progress tree prints each
+member's block, in rank order, once every member is in. At the default
+width a fit of fewer members than daemons, a cold start's one member
+among them, leaves the rest idle, which the tree's plan line says, with
+the width that would use them.
+\item At the daemons connected, or above them (clamped): the members are
+fitted one after another in this session, and tune runs the CV folds of
+each member's re-tune, when it runs, and of its out-of-fold pass on the
+daemons.
 }
 
-The results are the same on either axis and on any number of daemons:
-each member's draws are seeded from the run's seed and their own names,
-wherever they run. The run's axis and the daemons it began with are
-recorded as \code{models$parallelize_over} and \code{models$workers}. A
+Either way the members start longest first by an estimate of each one's
+time, or in rank order with \code{optimize_order = FALSE}. \code{fit()}
+checkpoints nothing, so it needs no \code{output_dir} at any width.
+
+The results are the same at any width, in either order and on any number
+of daemons: each member's draws are seeded from the run's seed and their
+own names, wherever they run. How the run was laid out and the daemons it
+began with are recorded as \code{models$layout} (as \code{evaluation$layout}, \code{NULL}
+in this session) and \code{models$workers}. A
 \code{future::plan()} is not used, and \code{fit()} never sets, resizes or resets
 the daemons. With fewer than two connected, \code{fit()} runs sequentially and
 warns, with class \code{horizons_warning_substitution}; the warning is also a
@@ -381,12 +384,12 @@ row of the object's \code{log}. A run in this session fits \code{rf}, \code{xgbo
 default, and the results are the same on any number; on the daemons each
 fits on one, and \code{threads} above one with \code{allow_par} is refused, as in
 \code{\link[=evaluate]{evaluate()}}. A daemon that dies during a member stops the call with
-\code{horizons_error_systemic} and the members so far, on either axis: on the
-folds axis read as fewer daemons connected after the member than before,
+\code{horizons_error_systemic} and the members so far, at any width: at the
+full width read as fewer daemons connected after the member than before,
 which a daemon exiting under \code{maxtasks}, \code{idletime} or \code{walltime} also
 gives and the count cannot tell apart, and with fewer than two connected
 as a member starts (tune would fit it sequentially) the call stops with
-\code{horizons_error_no_daemons}; on the members axis read from the member's
+\code{horizons_error_no_daemons}; below it read from the member's
 task, which ends in mirai's \code{errorValue} 19, and the members in flight are
 cancelled, as a pool left with no daemon stops the call with
 \code{horizons_error_no_daemons}. The finished members' rows are the error's
@@ -397,10 +400,10 @@ daemon whose library loses a package after the check before the run
 fails the member with tune's "Argument 1 must be a data frame or a named
 atomic vector". \code{fit()} does not check memory, and a run that needs more
 than the machine or its job allows goes as in \code{\link[=evaluate]{evaluate()}}
-("Parallelism" there). On the members axis a daemon's death says memory
+("Parallelism" there). Below the full width a daemon's death says memory
 ran out when the system counted an out-of-memory kill while the member
-ran, and otherwise names the usual causes and claims neither; on the
-folds axis it says memory ran out only when the count rose.
+ran, and otherwise names the usual causes and claims neither; at the
+full width it says memory ran out only when the count rose.
 
 Each \code{cubist} fit runs in a process of its own, wherever it runs, as in
 \code{\link[=evaluate]{evaluate()}} ("Isolated fits" there), so a member's results depend on the

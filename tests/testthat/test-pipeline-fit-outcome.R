@@ -313,7 +313,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
     ## A members-axis task rebuilds its rows from what it carries
     ## (member_payload(), rebuild_resamples()), run here as it is sent
     local_tasks_in_session(2L)
-    task <- rows_handed(control_horizons(min_calib_rows = 9, allow_par = TRUE, parallelize_over = "configs"))
+    task <- rows_handed(control_horizons(min_calib_rows = 9, allow_par = TRUE))
 
     expect_true(any(trimmed %in% session$calib$sample_id))
 

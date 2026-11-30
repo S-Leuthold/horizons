@@ -5,7 +5,7 @@
     Output
       ──────────────────────────────────────────────────
         evaluate() monitor — <time>
-        Parallel:  over configs on mirai (4 daemons)
+        Parallel:  4 configurations at a time, one worker each (4 daemons); longest first.
         Data:      120 training rows of SOC, hash 0123456789ab
         Settings:  grid_size = 10, outcome_range = -Inf, Inf
       ──────────────────────────────────────────────────

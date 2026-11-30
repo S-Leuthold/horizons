@@ -646,7 +646,7 @@ describe("build_fold_stage()", {
   ## The case's three PCA preps through the stage, with the store in
   ## `dir`'s tmp/
   stage_of <- function(case, dir) {
-    build_fold_stage(case$units$folds, open_fold_store(dir, results_so_far(list())), case$train, case$folds,
+    build_fold_stage(case$units$folds, open_fold_store(run_files_dir(dir), results_so_far(list())), case$train, case$folds,
                      case$role_map, 8L, DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD,
                      debug = FALSE, keep_traces = FALSE, collector = log_open("evaluate"),
                      output_dir = dir, results = results_so_far(list()))
@@ -1018,7 +1018,7 @@ describe("open_fold_store()", {
     rows <- results_so_far(list())
     writeLines("the user's", file.path(dir, "tmp"))
 
-    err <- expect_error(open_fold_store(dir, rows), class = "horizons_error_systemic")
+    err <- expect_error(open_fold_store(run_files_dir(dir), rows), class = "horizons_error_systemic")
     msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
 
     expect_match(msg, "could not write to", fixed = TRUE)
@@ -1028,7 +1028,7 @@ describe("open_fold_store()", {
 
     ## Where it can be made, the store is that directory
     ok    <- withr::local_tempdir()
-    store <- open_fold_store(ok, rows)
+    store <- open_fold_store(run_files_dir(ok), rows)
     expect_identical(store$dir, normalizePath(file.path(ok, "tmp"), winslash = "/"))
 
   })

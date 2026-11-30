@@ -550,9 +550,9 @@ DISPATCH_POLL_SECONDS <- 0.1
 # in well under a second.
 INNER_START_SECONDS <- 60
 
-# What one configuration is expected to take, from which the configs axis
-# starts the longest configurations first (dispatch_order(),
-# R/utils-parallel.R), gives the long ones inner daemons (split_plan()) and
+# What one configuration is expected to take, from which a parallel run
+# starts the longest configurations first when control_horizons(
+# optimize_order = TRUE) asks it (dispatch_order(), R/utils-parallel.R) and
 # monitor_evaluate() weights its ETA (config_costs(), recorded in the
 # manifest):
 #
@@ -621,19 +621,6 @@ CONFIG_ROW_EXPONENT <- c(
   svm_rbf = 1.44, mlp = 1, lightgbm = 0.86, mars = 1
 )
 
-# The share of a run's work over its daemons above which a configuration
-# runs its folds on inner daemons (split_plan(), R/utils-parallel.R): split
-# when its expected time is more than SPLIT_SHARE x total / n. Chosen by
-# replaying measured grids' configuration times at 5 and 10 folds and 2 to
-# 30 daemons, with estimates off by up to a factor of two: below 1, so a
-# configuration near its fair share is split, since leaving the longest one
-# whole costs more than splitting one that did not need it.
-SPLIT_SHARE <- 0.75
-
-# Vocabulary of control_horizons(parallelize_over = ). "both" is deliberately
-# absent for v1; control_horizons() refuses it with a hint.
-PARALLELIZE_OVER_VALUES <- c("auto", "configs", "resamples")
-
 # Scoring schema stamped into every evaluate() result row and checked when
 # checkpoints are resumed. Bump it whenever anything that moves the cv_*
 # panel changes, so rows scored under different regimes are never ranked
@@ -683,10 +670,13 @@ SCORING_SCHEMA <- 11L
 # expected cost (config_costs()) in `config_ids`' order, which weights the
 # monitor's ETA. Schema 6 adds `pending_ids`, the configurations the run set
 # out to evaluate (those it did not resume from checkpoints), so the
-# monitor's rate and ETA count this run's work alone. Bump it when a field
-# the monitor reads changes; the monitor refuses a manifest of any other
-# schema.
-EVAL_MANIFEST_SCHEMA <- 6L
+# monitor's rate and ETA count this run's work alone. Schema 7 records
+# `layout`, how the run was laid out across the daemons (parallel_layout(),
+# NULL when sequential), and `no_dispatcher`, from which the monitor prints
+# the run's plan line as the tree did, and drops the axis, `plan` and the
+# requested axes, which nothing reads now. Bump it when a field the monitor
+# reads changes; the monitor refuses a manifest of any other schema.
+EVAL_MANIFEST_SCHEMA <- 7L
 
 # The smallest cross-validation assessment fold, in rows, below which
 # evaluate(), fit() and ensemble()'s meta-learner warn (quality) that the

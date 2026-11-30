@@ -1,17 +1,18 @@
 ## ---------------------------------------------------------------------------
-## Parallelism helpers: axis resolution, the daemons, the configs axis's
-## dispatch, thread pinning
+## Parallelism helpers: the width rule, the daemons, the window that
+## dispatches configurations, thread pinning
 ## ---------------------------------------------------------------------------
 ##
-## The rule these implement: the user owns the mirai daemons; the package owns
-## which axis of its work they are applied to, and how the work is arranged
-## across them. horizons never sets, resizes or resets the user's daemons. It
-## calls mirai::daemons() in one bracket only, inside a configuration's or a
+## The rule these implement: the user owns the mirai daemons and sets how a
+## run is laid out across them (control_horizons(workers_per_config = ,
+## optimize_order = )); the package arranges the work as asked. horizons
+## never sets, resizes or resets the user's daemons. It calls
+## mirai::daemons() in one bracket only, inside a configuration's or a
 ## member's task on one of them: start_inner_daemons() sets the inner daemons
-## a long configuration or member runs its folds on, on that daemon's own
-## default profile, which no other process sees (and resets them itself when
-## they do not connect), and run_on_inner_daemons() resets them as the task
-## ends. It never uses
+## its folds run on when the width is more than one and less than the
+## daemons, on that daemon's own default profile, which no other process
+## sees (and resets them itself when they do not connect), and
+## run_on_inner_daemons() resets them as the task ends. It never uses
 ## with(daemons()), with_daemons() or local_daemons(), whose scope would send
 ## tune's own tasks to another profile. It reads the pool with mirai::info()
 ## by name, never status(), and every call on the pool names
@@ -21,94 +22,119 @@
 ## resolve_parallel_axis
 ## ---------------------------------------------------------------------------
 
-#' Resolve the parallel axis for a run
+#' Resolve how a run is laid out across the daemons
 #'
 #' @description
-#' Pure function from the caller's request and the object's shape to the
+#' Pure function from the width asked for and the daemons connected to the
 #' concrete dispatch decision. It never reads the daemons, so it is
 #' unit-testable with no backend and no installed build.
 #'
-#' `"auto"` picks by the measured cost model (2026-09-15): one config run
-#' sequentially costs about T; on the configs axis wall time is roughly
-#' ceiling(n_configs / workers) * T, on the resamples axis roughly
-#' n_configs * T / k with k the effective inner speedup, which is capped at
-#' `cv_folds`. Configs wins whenever `n_configs >= k`, and always once
-#' `n_configs` exceeds the worker count, so the worker count cancels and the
-#' rule is `n_configs >= cv_folds`. It is the rule for `evaluate()`'s
-#' configurations and for `fit()`'s members alike. `evaluate()`'s configs
-#' axis checkpoints each configuration, so it needs a directory, and `"auto"`
-#' chooses it only when there is one (#233); `fit()` checkpoints nothing, so
-#' its members axis can always run.
+#' The width is `workers_per_config` clamped to the daemons, `n`. Below `n`
+#' each configuration (or `fit()` member) is one task on a daemon, the
+#' configs axis, and its folds run on that many workers: tune runs them in
+#' the task when the width is 1, and on that many inner daemons its task
+#' starts on its own daemon otherwise (`run_on_inner_daemons()`). At `n`
+#' configurations run one at a time in the session, the resamples axis, and
+#' tune sends each one's folds to the daemons directly, so no extra process
+#' starts and nothing is packed onto one machine. The internal names
+#' `"configs"` and `"resamples"` are the two code paths'.
 #'
-#' On the configs axis the worker runs tune sequentially, unless the run's
-#' plan gives its configuration inner daemons (`split_plan()`), which it
-#' starts on its own daemon. `control_horizons()` refuses `"both"`.
-#'
-#' @param parallelize_over One of `"auto"`, `"configs"`, `"resamples"`, as
+#' @param workers_per_config A whole number of at least 1, as
 #'   `control_horizons()` checked it.
 #' @param allow_par Logical. `FALSE` short-circuits to sequential.
-#' @param n_configs Integer. Number of configs to evaluate, or members to
-#'   fit.
-#' @param cv_folds Integer. CV folds per config.
-#' @param configs_runnable Logical. Whether the configs axis can run:
-#'   `evaluate()`'s when it has an `output_dir` to checkpoint into, `fit()`'s
-#'   always.
+#' @param n_daemons Integer. The daemons connected when the run starts, at
+#'   least 2 when `allow_par` is `TRUE` ([check_parallel_backend()]).
 #'
 #' @return A list: `axis` (`"sequential"`, `"configs"` or `"resamples"`),
 #'   `dispatch_configs` (logical; dispatch the configurations to the
-#'   daemons), `tune_allow_par`
-#'   (logical; what the single-config functions pass to tune's control), and
-#'   `tune_parallel_over` (`"resamples"` or `NULL`; the value *requested* of
-#'   tune, which may rewrite it, see the note on `tune:::.update_parallel_over`
-#'   in the spec).
+#'   daemons), `tune_allow_par` (logical; what the single-config functions
+#'   pass to tune's control) and `width` (the workers each configuration's
+#'   folds run on, `NULL` when sequential).
 #' @keywords internal
-resolve_parallel_axis <- function(parallelize_over, allow_par, n_configs, cv_folds,
-                                  configs_runnable) {
+resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
 
-  ### control_horizons() checked parallelize_over and allow_par; n_configs is
-  ### the configured grid's row count, and cv_folds config$tuning's, both of
-  ### which the door validator checks.
+  ### control_horizons() checked workers_per_config and allow_par;
+  ### check_parallel_backend() let allow_par through only with two daemons
 
   if (!allow_par) {
 
     return(list(
-      axis               = "sequential",
-      dispatch_configs   = FALSE,
-      tune_allow_par     = FALSE,
-      tune_parallel_over = NULL
+      axis             = "sequential",
+      dispatch_configs = FALSE,
+      tune_allow_par   = FALSE,
+      width            = NULL
     ))
 
   }
 
-  axis <- if (parallelize_over == "auto") {
+  width <- min(as.integer(workers_per_config), as.integer(n_daemons))
 
-    if (n_configs >= cv_folds && configs_runnable) "configs" else "resamples"
-
-  } else {
-
-    parallelize_over
-
-  }
-
-  if (axis == "configs") {
+  if (width < n_daemons) {
 
     list(
-      axis               = "configs",
-      dispatch_configs   = TRUE,
-      tune_allow_par     = FALSE,
-      tune_parallel_over = NULL
+      axis             = "configs",
+      dispatch_configs = TRUE,
+      tune_allow_par   = FALSE,
+      width            = width
     )
 
   } else {
 
     list(
-      axis               = "resamples",
-      dispatch_configs   = FALSE,
-      tune_allow_par     = TRUE,
-      tune_parallel_over = "resamples"
+      axis             = "resamples",
+      dispatch_configs = FALSE,
+      tune_allow_par   = TRUE,
+      width            = width
     )
 
   }
+
+}
+
+#' The layout a parallel run is given, as its plan line and its record say it
+#'
+#' @description
+#' The one place the layout's numbers are computed, from the run's resolved
+#' axis ([resolve_parallel_axis()], which holds the width and the route) and
+#' the daemons, units and folds the run starts with. Below the daemons as
+#' many groups of the width run at once as fit (`n %/% w`), and at the full
+#' width one. `unused` is the workers the layout leaves without work by
+#' construction, never a reading of the run: the remainder `n %% w`, the
+#' empty groups when there are fewer units than groups, and the workers past
+#' the fold count in each group, `w - k`, when `w > k`. Read before the run;
+#' `reruns` is filled in after it ([inner_reruns()]).
+#'
+#' @param axis The run's axis, from [resolve_parallel_axis()].
+#' @param workers_per_config A whole number of at least 1:
+#'   `control_horizons(workers_per_config = )`, recorded as asked.
+#' @param n_daemons Integer(1). The daemons connected when the run starts,
+#'   at least 2.
+#' @param units Integer(1). The configurations (or members) the run sets out
+#'   to run.
+#' @param folds Integer(1). The cross-validation folds.
+#' @param longest_first Logical(1). `control_horizons(optimize_order = )`.
+#' @return A list, the record `evaluation$layout` and `models$layout` hold:
+#'   `workers_per_config` (asked), `width` (effective), `groups` (at once),
+#'   `unused`, `order` (`"longest first"` or `"grid"`) and `reruns` (0);
+#'   `NULL` for a run in this session, and for one with no unit left to run
+#'   (every one resumed), which lays nothing out.
+#' @keywords internal
+#' @noRd
+parallel_layout <- function(axis, workers_per_config, n_daemons, units, folds, longest_first) {
+
+  if (axis$axis == "sequential" || units == 0L) return(NULL)
+
+  width  <- axis$width
+  groups <- if (axis$dispatch_configs) as.integer(n_daemons %/% width) else 1L
+
+  list(
+    workers_per_config = as.integer(workers_per_config),
+    width              = width,
+    groups             = groups,
+    unused             = as.integer(n_daemons - min(groups, units) * min(width, folds)),
+    order              = if (isTRUE(longest_first)) "longest first" else "grid",
+    reruns             = 0L
+  )
 
 }
 
@@ -122,10 +148,11 @@ resolve_parallel_axis <- function(parallelize_over, allow_par, n_configs, cv_fol
 #' Each configuration's cell of `CONFIG_COST_SECONDS` (the seconds a
 #' configuration of its model and feature selection took on the measured
 #' local grid), times the run's rows over the grid's (`CONFIG_ROWS_REF`)
-#' raised to its model's `CONFIG_ROW_EXPONENT`. The configs axis starts the
-#' longest first by it ([dispatch_order()]) and gives the long ones inner
-#' daemons by it ([split_plan()]), and `monitor_evaluate()` weights its ETA
-#' by it, from the run's manifest. Only each configuration's share of the
+#' raised to its model's `CONFIG_ROW_EXPONENT`. A parallel run starts the
+#' longest first by it when `control_horizons(optimize_order = TRUE)` asks
+#' it ([dispatch_order()]), and `monitor_evaluate()` weights its ETA by it,
+#' from the run's manifest. It never decides how many workers a
+#' configuration gets. Only each configuration's share of the
 #' run is read, so the scale of the seconds does not matter. One
 #' configuration's estimate can be off by a factor of two either way, from
 #' when its Bayesian search stops, which nothing knows before it runs.
@@ -159,97 +186,30 @@ config_costs <- function(configs, n_rows) {
 
 }
 
-#' The order the configs axis starts its configurations in
+#' The order a parallel run starts its configurations in
 #'
 #' @description
-#' Longest first: by their costs ([config_costs()]), so the longest start
-#' first and the short ones fill the daemons at the end. Ties keep grid
-#' order, so the order is deterministic. The results do not depend on it:
-#' every draw is seeded from the run's seed and its own name, each fit of an
-#' engine that carries state from one fit to the next (`cubist`) runs in a
-#' process of its own, and the rows are put back in configuration order
-#' before they are bound.
+#' Longest first by their costs ([config_costs()]), so the longest start
+#' first and the short ones fill the daemons at the end, when
+#' `control_horizons(optimize_order = TRUE)` asks it; otherwise grid order.
+#' Ties keep grid order, so the order is deterministic. The one order for
+#' every width: the window's ([dispatch_units()]) and the session's loop at
+#' the full width. The results do not depend on it: every draw is seeded
+#' from the run's seed and its own name, each fit of an engine that carries
+#' state from one fit to the next (`cubist`) runs in a process of its own,
+#' and the rows are put back in configuration order before they are bound.
 #'
 #' @param costs Numeric: each configuration's cost, in grid order.
+#' @param longest_first Logical(1). `control_horizons(optimize_order = )`.
 #' @return Integer: the positions of `costs`, in the order to start them.
 #' @keywords internal
 #' @noRd
-dispatch_order <- function(costs) {
+dispatch_order <- function(costs, longest_first = TRUE) {
+
+  if (!isTRUE(longest_first)) return(seq_along(costs))
 
   ### order() leaves ties in their original order, which is grid order
   order(-costs)
-
-}
-
-#' How many daemons each configuration's folds run on
-#'
-#' @description
-#' With one configuration a daemon, a run finishes no sooner than its
-#' longest configuration. A configuration whose share of the run's work is
-#' more than `SPLIT_SHARE / n` therefore runs its folds on inner daemons
-#' started on its own daemon, taking that many of the window's `n` slots
-#' ([dispatch_units()]), so no more than `n` cores are busy. It gets the
-#' smallest divisor of the fold count, at most `n`, that brings its cost
-#' under `SPLIT_SHARE` times the run's work over `n`, else the largest such
-#' divisor: tune sends a call's folds out at once, so a count that divides
-#' them leaves no daemon idle in the last round. With no divisor between 1
-#' and `n` (the default 5 folds on fewer than 5 daemons) nothing is split.
-#' The plan is made once, from the configurations still to run, and holds
-#' for the run: a daemon that joins or leaves changes the window, not the
-#' plan.
-#'
-#' @param costs Numeric: the configurations' costs ([config_costs()]).
-#' @param n Integer(1). The daemons connected.
-#' @param folds Integer(1). The cross-validation folds.
-#' @return Integer, one per cost: the daemons each configuration's folds
-#'   run on, 1 for a configuration that runs as one task.
-#' @keywords internal
-#' @noRd
-split_plan <- function(costs, n, folds) {
-
-  share    <- SPLIT_SHARE * sum(costs) / n
-  divisors <- seq_len(folds)[folds %% seq_len(folds) == 0L]
-  divisors <- divisors[divisors > 1L & divisors <= n]
-
-  vapply(costs, function(cost) {
-
-    if (length(divisors) == 0L || cost <= share) return(1L)
-
-    under <- divisors[cost / divisors <= share]
-
-    as.integer(if (length(under) > 0L) min(under) else max(divisors))
-
-  }, integer(1), USE.NAMES = FALSE)
-
-}
-
-#' The daemons each unit's folds run on, under the run's settings
-#'
-#' @description
-#' The one place both verbs' windows plan their inner daemons: `evaluate()`'s
-#' configurations on its configs axis and `fit()`'s members on its members
-#' axis. The plan [split_plan()] makes from the daemons connected now, or
-#' every unit on one daemon when `control_horizons(inner_daemons = FALSE)`
-#' asks it. Memory is not read: the split never uses more cores than the
-#' daemons set, and how many daemons a machine can hold is the user's to
-#' say. The plan holds for the run.
-#'
-#' @param costs Numeric: the units' costs ([config_costs()]), in their order.
-#' @param folds Integer(1). The cross-validation folds.
-#' @param control The run's `horizons_control`: `inner_daemons`.
-#' @return List: `planned` (the daemons [split_plan()] gave each unit),
-#'   `inner` (the daemons each runs on) and `pinned` (whether BLAS and
-#'   OpenMP can be pinned on the daemons, [blas_pinnable()]).
-#' @keywords internal
-#' @noRd
-inner_daemon_plan <- function(costs, folds, control) {
-
-  planned <- split_plan(costs, connected_daemons(), folds)
-  inner   <- planned
-
-  if (!isTRUE(control$inner_daemons)) inner[] <- 1L
-
-  list(planned = planned, inner = inner, pinned = blas_pinnable())
 
 }
 
@@ -430,7 +390,7 @@ abort_no_daemons <- function(results, n_left = NULL, output_dir = NULL, verb = "
     ### and two more for each Bayesian search of an isolated model
     ### whose folds ran on the daemons: isolated_deaths() before the search,
     ### to clear the record, and after it, to read it
-    "i" = if (verb %in% c("evaluate", "fit")) "{.fn {verb}} spends one task on each daemon checking it before the run, and, on the resamples axis, two more for each Bayesian search of a model whose fits are isolated, one before the search and one after.",
+    "i" = if (verb %in% c("evaluate", "fit")) "{.fn {verb}} spends one task on each daemon checking it before the run, and, when tune's folds run on the daemons, two more for each Bayesian search of a model whose fits are isolated, one before the search and one after.",
     resume_hint(results, output_dir)
   ), kind = "run", class = c("horizons_error_no_daemons", "horizons_error_systemic"),
   results = results, call = call)
@@ -628,8 +588,8 @@ oom_kills <- function() {
 #'   could not be read.
 #' @param what Character(1). `"daemon"` or `"process"`: what stopped.
 #' @param split Logical(1). Whether the run started inner daemons, so
-#'   `control_horizons(inner_daemons = FALSE)` is a remedy: only the configs
-#'   and members axes split a unit ([inner_daemon_plan()]).
+#'   `control_horizons(workers_per_config = 1)` is a remedy: only a width
+#'   between 1 and the daemons starts them.
 #' @return A named character vector of cli lines.
 #' @keywords internal
 #' @noRd
@@ -646,7 +606,7 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
   }
 
   remedy <- if (what == "daemon" && isTRUE(split)) {
-    c("i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(inner_daemons = FALSE)} starts no inner daemons.")
+    c("i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}), and {.code control_horizons(workers_per_config = 1)} starts no inner daemons.")
   } else if (what == "daemon") {
     c("i" = "Fewer daemons need less memory (set a smaller count with {.code mirai::daemons()}).")
   } else {
@@ -657,80 +617,121 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
 
 }
 
-#' The progress tree's lines on how a run goes: its parallel axis and its
-#' isolated fits
+#' The progress tree's lines on how a run goes: its layout and its isolated
+#' fits
 #'
 #' @description
 #' The one place `evaluate()`'s and `fit()`'s trees say it, so the two verbs
-#' say it alike: the Parallel line for a parallel axis (its daemons, and
-#' whether they have no dispatcher), or that debug turned it off; then
-#' [isolation_tree_line()].
+#' say it alike, and `monitor_evaluate()` prints the same line from the
+#' manifest. For a parallel run, the plan line from its layout
+#' ([parallel_layout()]): how many units run at once on how many workers,
+#' the daemons, the workers the layout leaves unused, a width clamped to the
+#' daemons, whether the daemons have no dispatcher, and the order; then, as
+#' sentences of their own, the rounds of a tune call when the width does not
+#' divide the folds, and the width that would use the empty groups when
+#' there are fewer units than groups, capped at the folds and offered only
+#' when it is above the width. With no unit left to run (every one resumed)
+#' there is no layout, so it has nothing to say. When units run on inner
+#' daemons and BLAS cannot be pinned ([blas_pinnable()]), a line saying so.
+#' Or, for a parallel run asked for and run in this session under debug,
+#' that line. Then [isolation_tree_line()].
 #'
-#' @param axis Character(1). `"configs"`, `"resamples"` or `"sequential"`.
+#' @param layout The run's layout ([parallel_layout()]), or `NULL` when it
+#'   runs in this session or has no unit left to run.
 #' @param n_daemons Integer(1). The daemons the run began with.
+#' @param units Integer(1). The configurations (or members) it sets out to
+#'   run.
+#' @param folds Integer(1). The cross-validation folds.
 #' @param models Character. The models the run fits.
 #' @param isolate Logical(1). `control_horizons(isolate = )`.
 #' @param no_dispatcher Logical(1). The daemons have no dispatcher
 #'   ([daemons_dispatch()]).
 #' @param debug_off Logical(1). A parallel run asked for, run sequentially
 #'   since debug runs in this session.
+#' @param unit Character(1). The verb's word for a unit: `"configuration"`
+#'   for `evaluate()`, `"member"` for `fit()`.
+#' @param pinned Logical(1). Whether BLAS and OpenMP can be pinned at run
+#'   time ([blas_pinnable()]).
 #' @return Character: the lines, without the tree's prefix.
 #' @keywords internal
 #' @noRd
-parallel_tree_lines <- function(axis, n_daemons, models, isolate, no_dispatcher = FALSE,
-                                debug_off = FALSE) {
+parallel_tree_lines <- function(layout, n_daemons, units, folds, models, isolate, no_dispatcher = FALSE,
+                                debug_off = FALSE, unit = "configuration", pinned = TRUE) {
 
-  parallel <- if (axis != "sequential") {
-    paste0("Parallel: over ", axis, " on mirai (", n_daemons, " daemons",
-           if (no_dispatcher) ", no dispatcher", ")")
-  } else if (debug_off) {
+  parallel <- if (!is.null(layout)) {
+    parallel_plan_line(layout, n_daemons, units, folds, no_dispatcher, unit)
+  } else if (is.null(layout) && debug_off) {
     "Parallel: off, since debug runs in this session"
   }
 
-  c(parallel, isolation_tree_line(models, isolate))
+  blas <- if (!is.null(layout) && layout$width > 1L && layout$width < n_daemons && !isTRUE(pinned)) {
+    paste0("BLAS threads: not pinned, so a ", unit, " on inner daemons can differ from an unsplit run in ",
+           "rounding (install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())")
+  }
+
+  c(parallel, blas, isolation_tree_line(models, isolate))
 
 }
 
-#' The progress tree's lines on the configurations run on inner daemons
+#' The plan line of a parallel run
 #'
-#' @description
-#' How many long configurations run their folds on inner daemons, and on how
-#' many each, with the setting that turns it off; or, when the plan would
-#' have split some, that the setting turned it off. When some are split and
-#' BLAS cannot be pinned ([blas_pinnable()]), a second line says so, with
-#' how to pin it. No line when the plan splits nothing. Read from the plan,
-#' before any configuration runs.
-#'
-#' @param planned Integer: the daemons [split_plan()] gave each
-#'   configuration.
-#' @param inner Integer: the daemons each runs on.
-#' @param setting Logical(1). `control_horizons(inner_daemons = )`.
-#' @param pinned Logical(1). Whether BLAS and OpenMP can be pinned at run
-#'   time ([blas_pinnable()]).
-#' @param unit Character(1). The verb's word for a unit: `"configuration"`
-#'   for `evaluate()`, `"member"` for `fit()`.
-#' @return Character: the lines, without the tree's prefix, or `NULL`.
+#' @param layout,n_daemons,units,folds,no_dispatcher,unit As
+#'   [parallel_tree_lines()]'s.
+#' @return Character(1).
 #' @keywords internal
 #' @noRd
-inner_daemons_tree_line <- function(planned, inner, setting, pinned, unit = "configuration") {
+parallel_plan_line <- function(layout, n_daemons, units, folds, no_dispatcher, unit) {
 
-  n_planned <- sum(planned > 1L)
-  n_split   <- sum(inner > 1L)
+  w      <- layout$width
+  plural <- paste0(unit, "s")
+  full   <- w >= n_daemons
+  busy   <- min(layout$groups, units)
 
-  if (n_split > 0L) {
-    counts <- inner[inner > 1L]
-    c(paste0("Inner daemons: ", n_split, " long ", unit, if (n_split != 1L) "s",
-             " run", if (n_split == 1L) "s", " ", if (n_split == 1L) "its" else "their", " folds on ",
-             if (n_split == 1L) counts else paste0(paste(counts[-n_split], collapse = ", "), " and ", counts[n_split]),
-             " (control_horizons(inner_daemons = FALSE) turns it off)"),
-      if (!isTRUE(pinned)) {
-        paste0("BLAS threads: not pinned, so a ", unit, " on inner daemons can differ from an unsplit run in ",
-               "rounding (install RhpcBLASctl, or Sys.setenv(OPENBLAS_NUM_THREADS = 1) before mirai::daemons())")
-      })
-  } else if (n_planned > 0L && !isTRUE(setting)) {
-    paste0("Inner daemons: off, as asked; ", n_planned, " long ", unit, if (n_planned != 1L) "s",
-           " run", if (n_planned == 1L) "s on one daemon" else " each on one daemon")
+  at_once <- if (full) {
+    paste0("one ", unit, " at a time on all ", n_daemons, " daemons")
+  } else {
+    paste0(if (busy == 1L) paste("one", unit) else paste(busy, plural), " at a time",
+           if (w == 1L) paste0(", one worker", if (busy > 1L) " each") else paste0(" on ", w, " workers", if (busy > 1L) " each"))
   }
+
+  aside <- c(
+    if (!full) paste(n_daemons, "daemons"),
+    if (layout$workers_per_config > w) paste0("workers_per_config = ", layout$workers_per_config, ", clamped to ", w),
+    if (layout$unused > 0L) paste(layout$unused, "unused"),
+    if (no_dispatcher) "no dispatcher"
+  )
+
+  order <- if (identical(layout$order, "longest first")) {
+    "longest first"
+  } else {
+    paste0(if (unit == "member") "rank" else "grid", " order (optimize_order = FALSE)")
+  }
+
+  rounds <- if (w < folds && folds %% w != 0L) {
+    paste0(" ", folds, " folds on ", w, " workers run in ", ceiling(folds / w), " rounds per tune call.")
+  }
+
+  ### The width that would put the empty groups to work, capped at the folds
+  hint_w <- min(n_daemons %/% max(units, 1L), folds)
+  hint   <- if (!full && units < layout$groups && hint_w > w) {
+    paste0(" workers_per_config = ", hint_w, " would use ", units * hint_w, ".")
+  }
+
+  paste0("Parallel: ", at_once, if (length(aside) > 0L) paste0(" (", paste(aside, collapse = ", "), ")"),
+         "; ", order, ".", rounds, hint)
+
+}
+
+#' How many units ran again without their inner daemons
+#'
+#' @param records Named list: each unit's record of its inner daemons, as
+#'   [log_inner_daemons()]'s.
+#' @return Integer(1).
+#' @keywords internal
+#' @noRd
+inner_reruns <- function(records) {
+
+  as.integer(sum(vapply(records, function(r) isTRUE(r$died > 0L), logical(1))))
 
 }
 
@@ -753,7 +754,7 @@ inner_daemons_tree_line <- function(planned, inner, setting, pinned, unit = "con
 #' @noRd
 inner_retry_tree_line <- function(records, unit = "configuration") {
 
-  n <- sum(vapply(records, function(r) isTRUE(r$died > 0L), logical(1)))
+  n <- inner_reruns(records)
 
   if (n == 0L) return(NULL)
 
@@ -762,72 +763,42 @@ inner_retry_tree_line <- function(records, unit = "configuration") {
 
 }
 
-#' Say on the log which configurations ran their folds on inner daemons
+#' Say on the log what the inner daemons did that the plan could not know
 #'
 #' @description
 #' Written once the window has run, from what each configuration's or
 #' member's task says of its inner daemons ([evaluate_config_worker()],
-#' [fit_member_worker()]): a note naming
-#' each configuration whose inner daemons connected and ran its folds, and
-#' on how many, with the setting that turns it off; a note naming each the
-#' plan split whose inner daemons did not connect, so it ran its folds on
-#' its own daemon; a note naming each whose inner daemons stopped while it
-#' ran, so it ran again on its own daemon without them
-#' ([run_on_inner_daemons()]), with what the out-of-memory count says of the
-#' cause ([death_cause_lines()], the largest count among them) and the
-#' remedies; and, when BLAS could not be pinned ([blas_pinnable()])
-#' and some ran split, a note saying they can differ from an unsplit run in
-#' rounding, with how to pin it. A unit that ran again is said in that note
-#' alone. With the setting off, read from the plan
-#' alone: a note when it would have split some, as the run notes isolation
-#' turned off.
+#' [fit_member_worker()]): a note naming each whose inner daemons did not
+#' connect, so it ran its folds on its own daemon; a note naming each whose
+#' inner daemons stopped while it ran, so it ran again on its own daemon
+#' without them ([run_on_inner_daemons()]), with what the out-of-memory
+#' count says of the cause ([death_cause_lines()], the largest count among
+#' them) and the remedies; and, when BLAS could not be pinned
+#' ([blas_pinnable()]) and some ran on inner daemons, a note saying they can
+#' differ from an unsplit run in rounding, with how to pin it. A unit that
+#' ran again is said in that note alone. Which units run on inner daemons,
+#' and on how many, is the plan's, which the tree says before the run.
 #'
 #' @param collector The verb's collector, from `log_open()`.
-#' @param ids Character: the configurations, in the plan's order.
-#' @param planned,inner,setting,pinned As [inner_daemons_tree_line()]'s.
+#' @param ids Character: the configurations, in the order of `inner`.
+#' @param inner Integer: the daemons each unit's folds run on.
+#' @param pinned Logical(1). Whether BLAS and OpenMP can be pinned at run
+#'   time ([blas_pinnable()]).
 #' @param records Named list: each configuration's record of its inner
 #'   daemons, from its row, by configuration (`finished$inner`).
 #' @param verb Character(1). The verb that ran them.
-#' @param unit Character(1). Its word for a unit, as
-#'   [inner_daemons_tree_line()]'s.
+#' @param unit Character(1). Its word for a unit: `"configuration"` or
+#'   `"member"`.
 #' @return `NULL`, invisibly.
 #' @keywords internal
 #' @noRd
-log_inner_daemons <- function(collector, ids, planned, inner, setting, pinned, records, verb = "evaluate",
-                              unit = "configuration") {
-
-  if (!isTRUE(setting)) {
-
-    would <- ids[planned > 1L]
-    n     <- length(would)
-
-    if (n > 0L) {
-      log_note(collector,
-        "{.fn {verb}} ran each {unit} on one daemon, as {.code control_horizons(inner_daemons = FALSE)} asked; it would have run the folds of {n} long {unit}{cli::qty(n)}{?s} on inner daemons.",
-        ids = would)
-    }
-
-    return(invisible(NULL))
-
-  }
+log_inner_daemons <- function(collector, ids, inner, pinned, records, verb = "evaluate", unit = "configuration") {
 
   started   <- vapply(ids, function(id) isTRUE(records[[id]]$started), logical(1), USE.NAMES = FALSE)
   again     <- vapply(ids, function(id) isTRUE(records[[id]]$died > 0L), logical(1), USE.NAMES = FALSE)
   split     <- ids[inner > 1L & started & !again]
   unstarted <- ids[inner > 1L & !started]
   retried   <- ids[again]
-
-  if (length(split) > 0L) {
-
-    n       <- length(split)
-    details <- paste0(split, " on ", inner[match(split, ids)])
-
-    log_note(collector, c(
-      "{.fn {verb}} ran the folds of {n} long {unit}{cli::qty(n)}{?s} on inner daemons it started on {?its/their} daemon{?s}, within the daemons set: {details}.",
-      "i" = "{.code control_horizons(inner_daemons = FALSE)} runs each {unit} on one daemon."
-    ), ids = split)
-
-  }
 
   if (length(unstarted) > 0L) {
 
@@ -1296,8 +1267,8 @@ isolated_deaths <- function(on_daemons) {
 #' cost estimate): with mirai's dispatcher a task starts in the order it was
 #' submitted, so the short ones fill the daemons at the end. Each unit takes
 #' `slots(i)` of the window's slots, one for a unit that is one task and
-#' more for a configuration or a member that runs its folds on inner daemons
-#' ([split_plan()]), and the slots in flight are at most the daemons
+#' the width for a configuration or a member that runs its folds on inner
+#' daemons ([resolve_parallel_axis()]), and the slots in flight are at most the daemons
 #' connected, read again each round, so the window narrows when a daemon
 #' leaves and widens when one joins. A unit whose slots are not free is
 #' passed over for the next in `order` that fits, and stays first in line;
@@ -1467,27 +1438,27 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 #'
 #' @description
 #' The configs axis's configurations through the window ([dispatch_units()]),
-#' longest first ([dispatch_order()]), each taking as many of the window's
-#' slots as the daemons its folds run on (`inner`). Each task carries its
-#' configuration's index and the path of the file `evaluate()` wrote the
-#' payload to, which its daemon reads, so this session holds the
+#' in the order the run starts them ([dispatch_order()]), each taking as many
+#' of the window's slots as the daemons its folds run on (`inner`). Each task
+#' carries its configuration's index and the path of the file `evaluate()`
+#' wrote the payload to, which its daemon reads, so this session holds the
 #' configurations and the path, and none of the data a running configuration
 #' was given. A row is appended to `finished$rows` as it is collected, and
 #' what it says of its inner daemons ([evaluate_config_worker()]) to
 #' `finished$inner`, by configuration. Once a pass has collected every row
 #' that came in, each is handed to `finish`, which writes its checkpoint
-#' here, in this session, and may stop the run, the window cancelling what
-#' is in flight as it exits: so a stop carries every row of the pass. Those
-#' that did not fail are handed first, so a success that came in with
-#' failures disarms the circuit breaker before they can trip it, and what
-#' the breaker reads does not depend on the order within a pass.
+#' here, in this session, and may stop the run, the window cancelling what is
+#' in flight as it exits: so a stop carries every row of the pass. Those that
+#' did not fail are handed first, so a success that came in with failures
+#' disarms the circuit breaker before they can trip it, and what the breaker
+#' reads does not depend on the order within a pass.
 #'
 #' @param configs The configurations still to run, the payload's `configs`.
-#' @param costs Numeric: each configuration's cost ([config_costs()]), in
-#'   the order of `configs`.
-#' @param inner Integer: the daemons each configuration's folds run on
-#'   ([split_plan()]), in the order of `configs`, which are the window's
-#'   slots it takes.
+#' @param order Integer: the positions of `configs` in the order to start
+#'   them ([dispatch_order()]).
+#' @param inner Integer: the daemons each configuration's folds run on (the
+#'   run's width), in the order of `configs`, which are the window's slots
+#'   it takes.
 #' @param payload_path Character(1). The absolute path of the file holding
 #'   the payload every task reads ([evaluate_config_worker()]).
 #' @param finished An environment whose `rows` the window appends each row
@@ -1504,7 +1475,7 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 #'   `finished$rows`.
 #' @keywords internal
 #' @noRd
-dispatch_configs <- function(configs, costs, payload_path, finished, rows_so_far, finish, output_dir = NULL,
+dispatch_configs <- function(configs, order, payload_path, finished, rows_so_far, finish, output_dir = NULL,
                              inner = rep(1L, nrow(configs)), call = rlang::caller_env()) {
 
   ### The task's call, quoted here: its names are the task's arguments
@@ -1512,7 +1483,7 @@ dispatch_configs <- function(configs, costs, payload_path, finished, rows_so_far
 
   dispatch_units(
     n       = nrow(configs),
-    order   = dispatch_order(costs),
+    order   = order,
     task    = function(i) {
       list(call = task_call,
            args = list(worker = evaluate_config_worker, config_i = i, payload_path = payload_path,
@@ -1615,15 +1586,17 @@ abort_task_ended <- function(value, unit, results, output_dir = NULL, verb = "ev
 #'
 #' @description
 #' On the configs axis each task reads the configurations' data from the
-#' file `evaluate()` wrote under `output_dir`, and each configuration's
-#' daemon its fold preparations from the same directory. A daemon that
+#' file `evaluate()` wrote in the run's directory (under `output_dir`, or
+#' the session's `tempdir()` without one), and each configuration's daemon
+#' its fold preparations from the same directory. A daemon that
 #' cannot read one returns what went wrong instead of a value
 #' ([evaluate_config_worker()], [fold_prep_worker()]). Every unit after it
 #' would fail the same way, so the window stops the run here, as systemic,
 #' with the rows so far, as it stops on a daemon's death
 #' ([abort_task_ended()]). The message says what the axis needs: each daemon
-#' reads the files at the paths this session gives it, and no other run is
-#' started into the same `output_dir`, which would remove them.
+#' reads the files at the paths this session gives it, so daemons on another
+#' machine need an `output_dir` they share, and no other run is started into
+#' the same `output_dir`, which would remove them.
 #'
 #' @param unread The daemon's value: a list of class
 #'   `horizons_run_file_unread` with `path` (the file it was given),
@@ -1650,7 +1623,7 @@ abort_run_file_unread <- function(unread, unit, results, output_dir = NULL, verb
   abort_horizons(c(
     "The mirai daemon running {what} {.val {id}} could not read {file} from {.path {path}}, so {.fn {verb}} cannot go on.",
     "x" = "{reason}",
-    "i" = "On the configs axis each daemon reads the configurations' data and their fold preparations from {.arg output_dir}, at the paths this session gives it, so daemons on another machine need {.arg output_dir} on a file system they share with it, at that path. {.code parallelize_over = \"resamples\"} runs without it. One {.arg output_dir} serves one run at a time, and a run started into it removes an earlier run's files.",
+    "i" = "Each daemon reads the configurations' data and their fold preparations at the paths this session gives it, in {.arg output_dir} or, without one, in this session's temporary directory, so daemons on another machine need an {.arg output_dir} on a file system they share with it, at that path. One {.arg output_dir} serves one run at a time, and a run started into it removes an earlier run's files.",
     resume_hint(results, output_dir)
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 
@@ -1659,8 +1632,8 @@ abort_run_file_unread <- function(unread, unit, results, output_dir = NULL, verb
 ## ---------------------------------------------------------------------------
 ## Inner daemons: a long configuration's folds on daemons of its own
 ## ---------------------------------------------------------------------------
-## A configuration the plan splits (split_plan()) starts its inner daemons
-## inside its task, on its daemon's default profile, which tune reads and no
+## At a width between 1 and the daemons, each configuration starts that many
+## inner daemons inside its task, on its daemon's default profile, which tune reads and no
 ## other process sees (a daemon has no daemons of its own), and the window
 ## holds that many of its slots, so the cores busy stay within the user's
 ## daemons: the configuration's daemon waits in tune while its inner daemons
@@ -1765,8 +1738,8 @@ watch_inner_daemons <- function(expr, n, id) {
 
 }
 
-#' Run a unit's work in its task, its folds on inner daemons when the plan
-#' splits it
+#' Run a unit's work in its task, its folds on inner daemons when the width
+#' asks for them
 #'
 #' @description
 #' The bracket both verbs' workers put around their unit
@@ -1790,8 +1763,8 @@ watch_inner_daemons <- function(expr, n, id) {
 #' session.
 #'
 #' @param run A function of one logical, `on_inner`: the unit's work.
-#' @param inner Integer(1). The daemons the unit's folds run on
-#'   ([split_plan()]).
+#' @param inner Integer(1). The daemons the unit's folds run on (the run's
+#'   width).
 #' @param config_row The unit's configuration, a one-row data frame: its
 #'   `model`, `feature_selection` and `config_id`.
 #' @return The value of `run()`, with the attribute `"inner_daemons"`:

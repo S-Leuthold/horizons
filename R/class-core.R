@@ -178,7 +178,7 @@ new_horizons_data <- function(analysis = NULL,
                       n_test           = NULL,  ## integer
                       response_trim    = NULL,  ## list: the training-partition response trim and its fences, or NULL when none was requested (#77)
                       workers          = NULL,  ## integer: the daemons connected when the run began, 1 when sequential
-                      parallelize_over = NULL,  ## character: axis actually parallelized
+                      layout           = NULL,  ## list: how the run was laid out across the daemons (workers_per_config, width, groups, unused, order, reruns), NULL when sequential or nothing was left to run
                       recipe           = NULL,  ## list: sg_window, sg_window_cm, pca_threshold the configs ran with
                       seed             = NULL,  ## integer: the run's root seed, which every draw is seeded from with its name; fit() takes it unless given one
                       seed_rule        = NULL,  ## integer: SEED_RULE, the version of the rule that turned the root into each draw's seed
@@ -205,7 +205,7 @@ new_horizons_data <- function(analysis = NULL,
                   seed              = NULL,  ## integer: the run's root seed; ensemble() and a re-fit take it unless given one
                   seed_rule         = NULL,  ## integer: SEED_RULE
                   workers           = NULL,  ## integer: the daemons connected when the run began, 1 when sequential
-                  parallelize_over  = NULL,  ## character: axis actually parallelized
+                  layout            = NULL,  ## list: how the run was laid out across the daemons, as evaluation's, NULL when sequential
                   control           = NULL,  ## horizons_control fit() ran with, or NULL
                   timestamp         = NULL,  ## POSIXct
                   runtime_secs      = NULL), ## numeric
@@ -1662,7 +1662,7 @@ CONTRACT_KEYS_OPTIONAL <- list(
 
   ## evaluate()'s run provenance, which fit()'s cold start leaves out
   ## because no evaluate() ran
-  evaluation = c("workers", "parallelize_over"),
+  evaluation = c("workers", "layout"),
 
   ## fit() writes every key
   models     = character(),
@@ -1695,18 +1695,22 @@ contract_keys <- function(slot) {
 }
 
 ## ---------------------------------------------------------------------------
-## run_provenance_findings() — How a run went: its daemons and its axis
+## run_provenance_findings() — How a run went: its daemons and its layout
 ## ---------------------------------------------------------------------------
 
 #' Findings on a slot's record of how its run went
 #'
 #' @description
 #' `evaluation` and `models` record the daemons connected when their verb's
-#' run began (`workers`, 1 when it ran in the session) and the axis they were
-#' applied to (`parallelize_over`). Each key is checked on its own presence:
-#' when present, `parallelize_over` is one of `"sequential"`, `"configs"`
-#' and `"resamples"`, and `workers` a single positive whole number; a key
-#' present but `NULL` fails.
+#' run began (`workers`, 1 when it ran in the session) and how the run was
+#' laid out across them (`layout`, [parallel_layout()], `NULL` when it ran
+#' in the session). Each key is checked on its own presence: when present,
+#' `workers` is a single positive whole number, and `layout` is `NULL` or a
+#' list of exactly `workers_per_config`, `width`, `groups`, `unused`,
+#' `order` and `reruns`, the four counts and `workers_per_config` single
+#' whole numbers (`workers_per_config`, `width` and `groups` at least 1,
+#' `width` at most `workers_per_config`, `unused` and `reruns` at least 0)
+#' and `order` `"longest first"` or `"grid"`.
 #'
 #' @param slot The slot: `x$evaluation` or `x$models`.
 #' @return Character, empty when both are absent or valid.
@@ -1716,19 +1720,8 @@ run_provenance_findings <- function(slot) {
 
   errors <- character()
 
-  if ("parallelize_over" %in% names(slot)) {
-
-    po <- slot$parallelize_over
-
-    if (!is.character(po) || length(po) != 1 || is.na(po) ||
-        !po %in% c("sequential", "configs", "resamples")) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field parallelize_over} must be one of {.val {c('sequential', 'configs', 'resamples')}}"
-      ))
-
-    }
-
+  if ("layout" %in% names(slot) && !is.null(slot$layout)) {
+    errors <- c(errors, layout_findings(slot$layout))
   }
 
   ## `workers` is the daemons connected when the run began (observed), 1
@@ -1752,6 +1745,66 @@ run_provenance_findings <- function(slot) {
 
 }
 
+#' Whether a value is a single whole number within bounds
+#'
+#' @description
+#' The one test the validators use for a whole number on a record: the run's
+#' seed and its rule ([seed_record_findings()]) and the layout's counts
+#' ([layout_findings()]). Compared with `trunc()`, so a double beyond R's
+#' integer range is read as the number it is, not coerced to `NA`.
+#'
+#' @param x The value.
+#' @param min,max Numeric(1). The bounds, inclusive.
+#' @return Logical(1).
+#' @keywords internal
+#' @noRd
+is_whole_number <- function(x, min, max = Inf) {
+
+  is.numeric(x) && length(x) == 1 && !is.na(x) && x == trunc(x) && x >= min && x <= max
+
+}
+
+#' Findings on a run's layout record
+#'
+#' @param layout A slot's `layout`, not `NULL`.
+#' @return Character, empty when it is valid.
+#' @keywords internal
+#' @noRd
+layout_findings <- function(layout) {
+
+  fields <- c("workers_per_config", "width", "groups", "unused", "order", "reruns")
+
+  if (!is.list(layout) || is.object(layout) || !setequal(names(layout), fields) || length(layout) != length(fields)) {
+    return(cli::format_inline("{.field layout} must be {.code NULL} or a list of {.field {fields}}"))
+  }
+
+  errors <- character()
+
+  for (f in c("workers_per_config", "width", "groups")) {
+    if (!is_whole_number(layout[[f]], 1)) {
+      errors <- c(errors, cli::format_inline("{.field layout${f}} must be a single whole number of at least 1"))
+    }
+  }
+
+  for (f in c("unused", "reruns")) {
+    if (!is_whole_number(layout[[f]], 0)) {
+      errors <- c(errors, cli::format_inline("{.field layout${f}} must be a single whole number of at least 0"))
+    }
+  }
+
+  if (is_whole_number(layout$width, 1) && is_whole_number(layout$workers_per_config, 1) &&
+      layout$width > layout$workers_per_config) {
+    errors <- c(errors, cli::format_inline("{.field layout$width} must be at most {.field layout$workers_per_config}"))
+  }
+
+  if (!rlang::is_string(layout$order) || !layout$order %in% c("longest first", "grid")) {
+    errors <- c(errors, cli::format_inline("{.field layout$order} must be one of {.val {c('longest first', 'grid')}}"))
+  }
+
+  errors
+
+}
+
 
 #' The findings on a slot's seed record
 #'
@@ -1768,15 +1821,11 @@ run_provenance_findings <- function(slot) {
 #' @noRd
 seed_record_findings <- function(record, where) {
 
-  whole <- function(v, min, max) {
-    is.numeric(v) && length(v) == 1 && !is.na(v) && v == trunc(v) && v >= min && v <= max
-  }
-
   c(
-    if ("seed" %in% names(record) && !whole(record$seed, -SEED_MAX, SEED_MAX)) {
+    if ("seed" %in% names(record) && !is_whole_number(record$seed, -SEED_MAX, SEED_MAX)) {
       cli::format_inline("{.field {where}$seed} must be a single whole number, the run's seed")
     },
-    if ("seed_rule" %in% names(record) && !whole(record$seed_rule, 1, Inf)) {
+    if ("seed_rule" %in% names(record) && !is_whole_number(record$seed_rule, 1, Inf)) {
       cli::format_inline("{.field {where}$seed_rule} must be a single whole number of at least 1")
     }
   ) %||% character()
@@ -2195,10 +2244,11 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    `runtime_secs`, `timestamp`. `seed` must be a single whole number and
 #'    `seed_rule` one of at least 1 ([seed_record_findings()]); an
 #'    evaluation made before they were recorded is refused. The
-#'    run-provenance keys `parallelize_over` and `workers` are tolerated when
-#'    absent ([fit()]'s cold start writes neither, since no [evaluate()] ran)
-#'    and validated when present: `parallelize_over` one of `"sequential"`,
-#'    `"configs"`, `"resamples"`; `workers` a single positive whole number.
+#'    run-provenance keys `layout` and `workers` are tolerated when absent
+#'    ([fit()]'s cold start writes neither, since no [evaluate()] ran) and
+#'    validated when present: `layout` `NULL` (a run in the session, or one
+#'    with nothing left to run) or the list of the run's layout, its six
+#'    fields each of its kind; `workers` a single positive whole number.
 #'    `recipe` (the recipe settings the configs ran with, #62) must be a
 #'    list whose `sg_window` is a single whole number and whose
 #'    `pca_threshold` is a single number. `screened` (#45) must be `TRUE` or
@@ -2299,11 +2349,10 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   }
 
-  ## parallelize_over / workers (run provenance) --------------------------------
+  ## layout / workers (run provenance) ------------------------------------------
   ## Tolerated when ABSENT, because fit()'s cold start runs no evaluate() and
-  ## writes neither. When a key is present it must be valid: a
-  ## present-but-NULL parallelize_over fails. Each key is checked on its own
-  ## presence.
+  ## writes neither. When a key is present it must be valid; a NULL layout is
+  ## a run in the session. Each key is checked on its own presence.
 
   errors <- c(errors, run_provenance_findings(ev))
 
@@ -2659,10 +2708,10 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #'    `workflows`, `n_models`, `best_config`, `rank_metric`,
 #'    `predictor_schema`, `response_bound`, `cv_predictions`, `results`,
 #'    `uq`, `ad`, `selection_present`, `seed`, `seed_rule`, `workers`,
-#'    `parallelize_over`, `control`, `timestamp`, `runtime_secs`. [fit()]
+#'    `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
 #'    writes every one, so a fit made before the seed was recorded is
 #'    refused. Extra keys are tolerated. The run-provenance keys `workers`
-#'    and `parallelize_over` are checked as `evaluation`'s are.
+#'    and `layout` are checked as `evaluation`'s are.
 #' 2. **workflows**: a non-empty named list; `n_models` equals its length.
 #' 3. **best_config**: a length-1 character that is one of the workflow keys.
 #' 4. **rank_metric**: a length-1 character naming one of the six metrics.
@@ -2781,7 +2830,7 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   errors <- c(errors, control_finding(md$control, "models"))
 
-  ## parallelize_over / workers (run provenance) ----------------------------------
+  ## layout / workers (run provenance) --------------------------------------------
   ## As evaluation's, by the one check both validators call
 
   errors <- c(errors, run_provenance_findings(md))

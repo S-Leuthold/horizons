@@ -178,8 +178,8 @@
 #' folds and tune's tasks fit the members' engines, horizons' own PLS engine
 #' among them, or cannot load a package the members need, their engines' or
 #' their feature selections' (`horizons_error_missing_package`). A daemon set
-#' with `maxtasks` spends one task on the check, and, on the resamples axis,
-#' two more for each Bayesian search of a model whose fits are isolated, one
+#' with `maxtasks` spends one task on the check, and, when tune's folds run
+#' on the daemons, two more for each Bayesian search of a model whose fits are isolated, one
 #' before the search and one after. A feature selection that fails while a
 #' fold is prepared fails every member that reads that preparation, with the
 #' step's own class and words.
@@ -261,9 +261,9 @@
 #'   recorded as `models$seed`, which [ensemble()] takes.
 #' @param control A [control_horizons()] object: how the run goes, and,
 #'   through `isolate` and `no_improve`, part of what it computes (see
-#'   [control_horizons()]). `fit()` reads `allow_par`, `parallelize_over`,
-#'   `verbose`, `debug`, `breaker`, `keep_traces`, `isolate`,
-#'   `inner_daemons`, `threads`, `no_improve`, `min_calib_rows`,
+#'   [control_horizons()]). `fit()` reads `allow_par`, `workers_per_config`,
+#'   `optimize_order`, `verbose`, `debug`, `breaker`, `keep_traces`,
+#'   `isolate`, `threads`, `no_improve`, `min_calib_rows`,
 #'   `min_ad_rows` and `min_degradation_rows`, and refuses any other field
 #'   that is set. The control it ran with, defaults filled in, is recorded
 #'   as `models$control`.
@@ -277,43 +277,46 @@
 #' call returns. With `control_horizons(allow_par = TRUE)` they are prepared
 #' on the daemons, one task each, longest first, each carrying its rows, and
 #' those still running are cancelled when the call stops, as the members'
-#' tasks are on the members axis (below); both need mirai's dispatcher, so
+#' tasks are when each member is a task (below); both need mirai's dispatcher, so
 #' on daemons set with `dispatcher = FALSE` `fit()` warns of it once, with class `horizons_warning_input`, as [evaluate()] does, the
 #' warning a row of the object's `log` and "no dispatcher" on the progress
 #' tree's parallel line. A pool left with no daemon while they run stops the
 #' call with `horizons_error_no_daemons`, every member still to fit. Then
 #' the members run on the [mirai](https://mirai.r-lib.org) daemons the
-#' caller has set (`mirai::daemons(4)` before the call), on one of two axes,
-#' `control_horizons(parallelize_over = )`, by the rule [evaluate()] applies
-#' to its configurations ("Parallelism" there):
+#' caller has set (`mirai::daemons(4)` before the call), laid out by
+#' `control_horizons(workers_per_config = , optimize_order = )` as
+#' [evaluate()] lays out its configurations ("Parallelism" there), with the
+#' members in place of the configurations:
 #'
-#' * `"resamples"`: the members are fitted one after another in this
-#'   session, and tune runs the CV folds of each member's re-tune, when it
-#'   runs, and of its out-of-fold pass on the daemons.
-#' * `"configs"`: each member is a task of its own on a daemon, its re-tune,
-#'   out-of-fold pass, final fit, intervals and applicability domain all
-#'   there, started longest first by an estimate of each one's time, at most
-#'   one member per daemon connected; its result comes back to this session
-#'   when it is done, and the members keep their rank whatever order they
-#'   finish in. Each task carries its member's rows, as the fold
-#'   preparations' tasks do, so this session holds a copy of the modelled
-#'   rows for each member in flight. A member whose share of the work is
-#'   large runs its folds on inner daemons its task starts on its daemon,
-#'   within the daemons set, as [evaluate()]'s configurations do ("Inner
-#'   daemons" there; `control_horizons(inner_daemons = FALSE)` runs every
-#'   member on one daemon); one whose inner daemon stops runs again on its
-#'   own daemon without them, as a configuration does. The progress tree
-#'   prints each member's block, in rank order, once every member is in.
-#' * `"auto"` (default): `"configs"` when there are at least as many members
-#'   as `cv_folds`, otherwise `"resamples"`, so the default five members on
-#'   [configure()]'s default five folds are fitted on the members axis, and
-#'   on ten folds on the folds axis. `fit()` checkpoints nothing, so neither
-#'   axis needs an `output_dir`.
+#' * Below the daemons connected (the default width of 1 among them): each
+#'   member is a task of its own on a daemon, its re-tune, out-of-fold pass,
+#'   final fit, intervals and applicability domain all there, its folds on
+#'   `workers_per_config` workers (inner daemons its task starts on its
+#'   daemon's machine, when that is more than one), as many members at once
+#'   as groups fit. Its result comes back to this session when it is done,
+#'   and the members keep their rank whatever order they finish in. Each
+#'   task carries its member's rows, as the fold preparations' tasks do, so
+#'   this session holds a copy of the modelled rows for each member in
+#'   flight. A member whose inner daemon stops runs again on its own daemon
+#'   without them, as a configuration does. The progress tree prints each
+#'   member's block, in rank order, once every member is in. At the default
+#'   width a fit of fewer members than daemons, a cold start's one member
+#'   among them, leaves the rest idle, which the tree's plan line says, with
+#'   the width that would use them.
+#' * At the daemons connected, or above them (clamped): the members are
+#'   fitted one after another in this session, and tune runs the CV folds of
+#'   each member's re-tune, when it runs, and of its out-of-fold pass on the
+#'   daemons.
 #'
-#' The results are the same on either axis and on any number of daemons:
-#' each member's draws are seeded from the run's seed and their own names,
-#' wherever they run. The run's axis and the daemons it began with are
-#' recorded as `models$parallelize_over` and `models$workers`. A
+#' Either way the members start longest first by an estimate of each one's
+#' time, or in rank order with `optimize_order = FALSE`. `fit()`
+#' checkpoints nothing, so it needs no `output_dir` at any width.
+#'
+#' The results are the same at any width, in either order and on any number
+#' of daemons: each member's draws are seeded from the run's seed and their
+#' own names, wherever they run. How the run was laid out and the daemons it
+#' began with are recorded as `models$layout` (as `evaluation$layout`, `NULL`
+#' in this session) and `models$workers`. A
 #' `future::plan()` is not used, and `fit()` never sets, resizes or resets
 #' the daemons. With fewer than two connected, `fit()` runs sequentially and
 #' warns, with class `horizons_warning_substitution`; the warning is also a
@@ -322,12 +325,12 @@
 #' default, and the results are the same on any number; on the daemons each
 #' fits on one, and `threads` above one with `allow_par` is refused, as in
 #' [evaluate()]. A daemon that dies during a member stops the call with
-#' `horizons_error_systemic` and the members so far, on either axis: on the
-#' folds axis read as fewer daemons connected after the member than before,
+#' `horizons_error_systemic` and the members so far, at any width: at the
+#' full width read as fewer daemons connected after the member than before,
 #' which a daemon exiting under `maxtasks`, `idletime` or `walltime` also
 #' gives and the count cannot tell apart, and with fewer than two connected
 #' as a member starts (tune would fit it sequentially) the call stops with
-#' `horizons_error_no_daemons`; on the members axis read from the member's
+#' `horizons_error_no_daemons`; below it read from the member's
 #' task, which ends in mirai's `errorValue` 19, and the members in flight are
 #' cancelled, as a pool left with no daemon stops the call with
 #' `horizons_error_no_daemons`. The finished members' rows are the error's
@@ -338,10 +341,10 @@
 #' fails the member with tune's "Argument 1 must be a data frame or a named
 #' atomic vector". `fit()` does not check memory, and a run that needs more
 #' than the machine or its job allows goes as in [evaluate()]
-#' ("Parallelism" there). On the members axis a daemon's death says memory
+#' ("Parallelism" there). Below the full width a daemon's death says memory
 #' ran out when the system counted an out-of-memory kill while the member
-#' ran, and otherwise names the usual causes and claims neither; on the
-#' folds axis it says memory ran out only when the count rose.
+#' ran, and otherwise names the usual causes and claims neither; at the
+#' full width it says memory ran out only when the count rose.
 #'
 #' Each `cubist` fit runs in a process of its own, wherever it runs, as in
 #' [evaluate()] ("Isolated fits" there), so a member's results depend on the
@@ -649,25 +652,30 @@ fit <- function(x,
   ## session when isolation is turned off, which the log notes
   log_isolation_off(collector, member_configs$model, control$isolate)
 
-  ## The axis the daemons are applied to, by evaluate()'s rule with the
-  ## members in place of the configurations (#60): the members, each a task
-  ## of its own, or tune's folds inside each member. fit() checkpoints
-  ## nothing, so its members axis needs no directory.
-  axis         <- resolve_parallel_axis(control$parallelize_over, allow_par, n_configs = n_best,
-                                        cv_folds = cv_folds, configs_runnable = TRUE)
+  ## The daemons the run began with, read once, before the check below,
+  ## which spends a task on each daemon and so can end a pool set with
+  ## `maxtasks`
+  n_daemons <- if (allow_par) connected_daemons() else NA_integer_
+
+  ## How the members are laid out across the daemons, by evaluate()'s rule
+  ## with the members in place of the configurations (#60): each member a
+  ## task of its own, its folds on `workers_per_config` workers, or at the
+  ## full width tune's folds inside each member on the daemons. fit()
+  ## checkpoints nothing, so it needs no directory.
+  axis         <- resolve_parallel_axis(control$workers_per_config, allow_par, n_daemons)
   members_axis <- axis$dispatch_configs
+
+  ## How the members are laid out across the daemons, which the tree's plan
+  ## line says before anything runs and the models slot records; none for a
+  ## run in this session
+  layout <- parallel_layout(axis, control$workers_per_config, n_daemons, n_best, cv_folds, control$optimize_order)
 
   ## The daemons prepare the members' folds (their feature selections'
   ## steps), and fit the members or tune's tasks on their folds, horizons'
   ## PLS engine among them, so every daemon must run this session's
   ## horizons; and it must load the members' packages, their engines' and
   ## their feature selections': checked before anything is drawn
-  n_daemons <- NA_integer_
-
   if (allow_par) {
-    ### Read before the check, which spends a task on each daemon and so can
-    ### end a pool set with `maxtasks`
-    n_daemons <- connected_daemons()
     check_parallel_workers("fit", needed_packages(member_configs$model, member_configs$feature_selection),
                            collector, results = member_results(list()))
   }
@@ -1012,9 +1020,9 @@ fit <- function(x,
     }, "\n"))
 
     ## A parallel fit runs its members, or the members' folds, on the daemons
-    for (line in parallel_tree_lines(axis$axis, n_daemons,
-                                     member_configs$model, control$isolate,
-                                     no_dispatcher = no_dispatcher, debug_off = par_by_user && debug)) {
+    for (line in parallel_tree_lines(layout, n_daemons, n_best, cv_folds, member_configs$model, control$isolate,
+                                     no_dispatcher = no_dispatcher, debug_off = par_by_user && debug,
+                                     unit = "member", pinned = blas_pinnable())) {
       cat(paste0("\u2502  ", line, "\n"))
     }
 
@@ -1123,6 +1131,11 @@ fit <- function(x,
   ## daemons, which only it can have
   retry_line <- NULL
 
+  ## Each member in its rank's place, whatever order they run or finish in,
+  ## so a stop carries the members so far in rank order
+  results_list <- vector("list", n_best)
+  collected    <- function() Filter(Negate(is.null), results_list)
+
   if (!members_axis) {
 
     ## -------------------------------------------------------------------
@@ -1130,21 +1143,30 @@ fit <- function(x,
     ## tune runs each member's folds on the daemons
     ## -------------------------------------------------------------------
 
-    results_list <- list()
+    ## When tune runs the folds on the daemons, the members run in the order
+    ## every width starts them in (dispatch_order(),
+    ## control_horizons(optimize_order = )); in this session alone, in rank
+    ## order. Each is kept, and printed, by its rank.
+    loop_order <- if (axis$axis == "resamples") {
+      dispatch_order(config_costs(member_rows, nrow(train_Fit)), control$optimize_order)
+    } else {
+      seq_len(n_best)
+    }
 
-    for (i in seq_len(n_best)) {
+    for (step in seq_along(loop_order)) {
 
+      i   <- loop_order[[step]]
       cfg <- member_rows[i, ]
 
       ## Render config start
-      if (verbose) render_member_start(i, n_best, cfg)
+      if (verbose) render_member_start(i, n_best, cfg, last = step == n_best)
 
       ## Extract best_params from evaluate. NULL on a cold start, so the
       ## re-tune starts from build_warmstart_grid()'s space-filling fallback.
       best_params_eval <- top_configs$best_params[[i]]
 
       ## The member's fold preps, from the call's stage
-      fold_entries <- fold_entries_of(cfg, member_results(results_list))
+      fold_entries <- fold_entries_of(cfg, member_results(collected()))
 
       ## Call capture layer, with the settings every member shares
       config_result <- stop_on_worker_death(fit_member(
@@ -1152,18 +1174,18 @@ fit <- function(x,
         allow_par = axis$tune_allow_par,
         threads   = if (allow_par) ENGINE_THREADS else control$threads,
         debug     = debug
-      ), member_results(results_list), verb = "fit", daemons = axis$tune_allow_par)
+      ), member_results(collected()), verb = "fit", daemons = axis$tune_allow_par)
 
       results_list[[i]] <- config_result
 
       ## Render result
-      if (verbose) render_member_block(config_result, i == n_best, cold_start, final_bayesian_iter)
+      if (verbose) render_member_block(config_result, step == n_best, cold_start, final_bayesian_iter)
 
       ## A run of identical failures across the members' models,
       ## transformations, preprocessing methods and feature selections stops
       ## the call while members remain; with none left they are ordinary
       ## failures
-      finish_member(config_result, cfg, breaker, n_left = n_best - i, results = member_results(results_list))
+      finish_member(config_result, cfg, breaker, n_left = n_best - step, results = member_results(collected()))
 
       ## Memory cleanup after each config
       gc(verbose = FALSE)
@@ -1176,9 +1198,10 @@ fit <- function(x,
     ## The members axis: each member a task of its own on the daemons (#60)
     ## -------------------------------------------------------------------
     ## Through the window evaluate()'s configs axis runs through
-    ## (dispatch_units()): longest first by the cost table, a long member's
-    ## folds on inner daemons its task starts, within the daemons set
-    ## (split_plan()), each member's result collected into its rank's place
+    ## (dispatch_units()): in dispatch_order()'s order, each member's folds on
+    ## the run's width, on inner daemons its task starts when that is more
+    ## than one, within the daemons set, each member's result collected into
+    ## its rank's place
     ## as it finishes, and those in flight cancelled when the call stops. A
     ## daemon that dies, or a pool left with none, stops the call as systemic
     ## with the members so far, as on every axis; a member whose inner daemon
@@ -1191,24 +1214,11 @@ fit <- function(x,
     ## other axes; their rows are on the error.
 
     member_costs <- config_costs(member_rows, nrow(train_Fit))
-    plan         <- inner_daemon_plan(member_costs, cv_folds, control)
-    planned      <- plan$planned
-    inner_plan   <- plan$inner
-    blas_pinned  <- plan$pinned
+    inner_plan   <- rep(axis$width, n_best)
+    blas_pinned  <- blas_pinnable()
 
-    ## Which members run their folds on inner daemons, said in the tree from
-    ## the plan, and on the log once the window has run, from what started
-    inner_lines <- inner_daemons_tree_line(planned, inner_plan, control$inner_daemons, blas_pinned, unit = "member")
-
-    if (verbose && length(inner_lines) > 0) {
-      for (line in inner_lines) cat(paste0("\u2502  ", line, "\n"))
-      cat("\u2502\n")
-    }
-
-    results_list  <- vector("list", n_best)
     inner_records <- list()
     fit_env       <- rlang::current_env()
-    collected     <- function() Filter(Negate(is.null), results_list)
     rows_so_far   <- function() member_results(collected())
 
     ## What every task carries, built once; each task adds its member's own
@@ -1218,7 +1228,7 @@ fit <- function(x,
 
     stop_on_worker_death(dispatch_units(
       n       = n_best,
-      order   = dispatch_order(member_costs),
+      order   = dispatch_order(member_costs, control$optimize_order),
       task    = function(i) {
         cfg <- member_rows[i, ]
         list(call = task_call,
@@ -1262,15 +1272,16 @@ fit <- function(x,
       }
     }
 
-    ## Which members ran their folds on inner daemons, from what each task
-    ## says; one whose inner daemons did not connect ran its folds on its
-    ## own daemon, which costs time only
-    log_inner_daemons(collector, member_rows$config_id, planned, inner_plan, control$inner_daemons,
-                      blas_pinned, inner_records, verb = "fit", unit = "member")
+    ## What the inner daemons did, from what each task says; one whose
+    ## inner daemons did not connect ran its folds on its own daemon, which
+    ## costs time only
+    log_inner_daemons(collector, member_rows$config_id, inner_plan, blas_pinned, inner_records,
+                      verb = "fit", unit = "member")
 
     ## The members that ran again without their inner daemons, a line in the
-    ## summary
-    retry_line <- inner_retry_tree_line(inner_records, "member")
+    ## summary and a count on the layout
+    retry_line    <- inner_retry_tree_line(inner_records, "member")
+    layout$reruns <- inner_reruns(inner_records)
 
   }
 
@@ -1431,10 +1442,10 @@ fit <- function(x,
     seed              = seed,
     seed_rule         = SEED_RULE,
     ## How the run went, as evaluate() records it: the daemons connected
-    ## when it began (1 in this session) and the axis they were applied to.
-    ## The results do not depend on either.
+    ## when it began (1 in this session) and how the members were laid out
+    ## across them (NULL in this session). The results depend on neither.
     workers           = if (axis$axis == "sequential") 1L else n_daemons,
-    parallelize_over  = axis$axis,
+    layout            = layout,
     control           = control,
     timestamp         = Sys.time(),
     runtime_secs      = total_runtime
@@ -1776,8 +1787,8 @@ member_task_payload <- function(shared, config_row, best_params, fold_entries) {
 #'   `member_settings`), `config_row`, `best_params` (`evaluate()`'s, or
 #'   `NULL`), `fold_entries` and `pkg_version`. No `debug`, since a debug run
 #'   never dispatches.
-#' @param inner Integer(1). The daemons the member's folds run on
-#'   ([split_plan()]). With 1, tune runs them sequentially in this task.
+#' @param inner Integer(1). The daemons the member's folds run on (the
+#'   run's width). With 1, tune runs them sequentially in this task.
 #' @return What [fit_single_config()] returns, its unit's records on it for
 #'   `fit()` to lift, and its inner daemons as the attribute
 #'   `"inner_daemons"` ([run_on_inner_daemons()]'s record: `daemons`,
@@ -1897,14 +1908,17 @@ finish_member <- function(result, config, breaker, n_left, results, call = rlang
 #'
 #' @param i,n_best Integer(1). The member's rank and the members fitted.
 #' @param config_row The member's configuration, a one-row data frame.
+#' @param last Logical(1). Whether it is the last printed, whose line closes
+#'   the tree's branch: the last by rank, or the last to run when members
+#'   run in another order.
 #' @return `NULL`, invisibly.
 #' @keywords internal
 #' @noRd
-render_member_start <- function(i, n_best, config_row) {
+render_member_start <- function(i, n_best, config_row, last = i == n_best) {
 
   config_desc <- paste(model_label(config_row$model), config_row$transformation, config_row$preprocessing,
                        config_row$feature_selection, sep = " + ")
-  branch      <- if (i == n_best) "\u2514\u2500" else "\u251C\u2500"
+  branch      <- if (last) "\u2514\u2500" else "\u251C\u2500"
 
   cat(paste0("\u2502  ", branch, " [", i, "/", n_best, "] ", config_desc, "\n"))
 
@@ -2241,7 +2255,7 @@ retune_kept_line <- function(moved) {
 #' `evaluate()`'s. The record carries every key [validate_horizons_eval()]
 #' requires, with `screened = FALSE`, and `recipe` and `response_trim` as
 #' `evaluate()` records them (the split is trimmed by the same helper, #77);
-#' it leaves out the run provenance (`workers`, `parallelize_over`),
+#' it leaves out the run provenance (`workers`, `layout`),
 #' since no `evaluate()` ran. Its one
 #' results row has status `"not_evaluated"`, `NA` metrics and `cv_*`
 #' columns, and `NULL` `best_params`, which sends the re-tune to

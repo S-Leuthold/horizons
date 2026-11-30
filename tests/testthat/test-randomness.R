@@ -395,7 +395,7 @@ describe("the parallel backend", {
 
       ev <- with_deadline(rng_evaluate(rng_object(), control = control(withr::local_tempdir())), 600)
 
-      expect_identical(ev$evaluation$parallelize_over, axis, info = label)
+      expect_identical(ev$evaluation$layout$width, if (axis == "configs") 1L else setting$n, info = label)
       expect_identical(eval_rows(ev), eval_rows(base$ev), info = label)
       expect_identical(.Random.seed, before, info = label)
 
@@ -415,7 +415,7 @@ describe("the parallel backend", {
     skip_if_dev_package()
 
     for_each_setting("configs", function(dir) control_horizons(
-      verbose = FALSE, allow_par = TRUE, parallelize_over = "configs", output_dir = dir
+      verbose = FALSE, allow_par = TRUE, output_dir = dir
     ))
 
   })
@@ -427,7 +427,7 @@ describe("the parallel backend", {
     skip_if_dev_package()
 
     for_each_setting("resamples", function(dir) control_horizons(
-      verbose = FALSE, allow_par = TRUE, parallelize_over = "resamples"
+      verbose = FALSE, allow_par = TRUE, workers_per_config = 3L
     ))
 
   })

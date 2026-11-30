@@ -20,11 +20,10 @@
 ---
 
     Code
-      control_horizons(parallelize_over = "both")
+      control_horizons(workers_per_config = 2.5)
     Condition
       Error in `control_horizons()`:
-      ! `parallelize_over` = "both" is not supported.
-      i Use "configs" or "resamples".
+      ! `workers_per_config` must be a whole number, not the number 2.5.
 
 ---
 
@@ -56,11 +55,10 @@
 # control_horizons() / prints the fields that are set, and returns the control invisibly
 
     Code
-      print(control_horizons(allow_par = TRUE, parallelize_over = "resamples",
-        chunk_size = 10L))
+      print(control_horizons(allow_par = TRUE, workers_per_config = 4L, chunk_size = 10L))
     Output
       <horizons_control>
         allow_par: TRUE
-        parallelize_over: resamples
+        workers_per_config: 4
         chunk_size: 10
 

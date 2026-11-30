@@ -85,9 +85,9 @@ in \code{evaluate()}.}
 
 \item{allow_par}{Logical. Passed to \code{tune::control_grid()} and
 \code{tune::control_bayes()} to run the CV folds on the user's mirai
-daemons. \code{evaluate()} sets this from the resolved axis: \code{FALSE}
-on the configs axis (tune ships nothing inward), \code{TRUE} on the
-resamples axis.}
+daemons. \code{evaluate()} sets this from the run's layout: \code{TRUE} when
+tune's folds run on daemons (the user's at the full width, or a
+configuration's inner daemons), \code{FALSE} otherwise.}
 
 \item{parallel_over}{Character. tune's \code{parallel_over}, passed through to
 the control objects. \code{"resamples"} (default) ships one rsplit per task;

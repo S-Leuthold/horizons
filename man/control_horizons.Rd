@@ -7,7 +7,8 @@
 control_horizons(
   ...,
   allow_par = NULL,
-  parallelize_over = NULL,
+  workers_per_config = NULL,
+  optimize_order = NULL,
   verbose = NULL,
   output_dir = NULL,
   debug = NULL,
@@ -18,7 +19,6 @@ control_horizons(
   min_ad_rows = NULL,
   min_degradation_rows = NULL,
   isolate = NULL,
-  inner_daemons = NULL,
   threads = NULL,
   no_improve = NULL,
   min_resemblance_rows = NULL
@@ -32,15 +32,24 @@ with \code{mirai::daemons(4)} before the call; the verb never sets, resizes or
 resets them, and a \code{future::plan()} is not used. Default \code{FALSE}.
 \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}, \code{\link[=ensemble]{ensemble()}}.}
 
-\item{parallelize_over}{\code{character(1)}. The axis of the work the daemons
-are applied to: \code{"auto"} (the default), \code{"configs"} or \code{"resamples"}.
-\code{\link[=evaluate]{evaluate()}}: its configurations, one task each, or tune's folds inside
-each; \code{"auto"} takes \code{"configs"} when there are at least as many
-configurations as folds and an \code{output_dir} to checkpoint them into,
-and \code{"configs"} asked for explicitly needs one. \code{\link[=fit]{fit()}}: its members,
-one task each, or tune's folds inside each, by the same rule with the
-members in place of the configurations; \code{fit()} checkpoints nothing, so
-it needs no \code{output_dir}.}
+\item{workers_per_config}{A whole number of at least 1. The daemons each
+configuration's cross-validation folds run on, in \code{\link[=evaluate]{evaluate()}}, and each
+member's in \code{\link[=fit]{fit()}}: each runs its folds on a group of that many, and as
+many groups as fit in the daemons connected run at once. Default 1, one
+configuration a daemon. A width above the daemons connected is clamped
+to them, and the run says so. At the full width configurations run one
+at a time and tune sends each one's folds to the daemons; between 1 and
+the daemons, each configuration's task starts that many daemons of its
+own on its daemon's machine for its folds (see \code{\link[=evaluate]{evaluate()}}'s
+"Parallelism"). The results are the same at any width. \code{\link[=evaluate]{evaluate()}},
+\code{\link[=fit]{fit()}}.}
+
+\item{optimize_order}{\code{logical(1)}. Start the configurations, or
+\code{\link[=fit]{fit()}}'s members, longest first, by an estimate of each one's time from
+its model and feature selection, so the short ones fill the daemons at
+the end; \code{FALSE} starts them in the grid's order (the members in rank
+order). The results are the same either way. Default \code{TRUE}.
+\code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}.}
 
 \item{verbose}{\code{logical(1)}. Print the verb's progress tree. Default
 \code{getOption("horizons.verbose", TRUE)}, which is also the default of
@@ -49,10 +58,11 @@ All four verbs.}
 
 \item{output_dir}{\code{character(1)}. A directory where \code{\link[=evaluate]{evaluate()}} writes
 each configuration's result as it finishes, and from which it resumes;
-it keeps its fold preparations there too until the run completes. On
-the configs axis the daemons read the configurations' data and their
-fold preparations from it, so they must reach it (see \code{\link[=evaluate]{evaluate()}}).
-Default none.}
+it keeps its fold preparations there too until the run completes. When
+configurations go to the daemons, the daemons read the configurations'
+data and their fold preparations from it, so they must reach it;
+without one those files go in a directory under the session's
+\code{tempdir()}, which local daemons reach (see \code{\link[=evaluate]{evaluate()}}). Default none.}
 
 \item{debug}{\code{logical(1)}. Stop at the first failure with its full
 backtrace, instead of recording the failed unit and going on. Warnings
@@ -99,24 +109,6 @@ wherever the fit runs, and \code{\link[=select_training]{select_training()}}'s d
 never holds the library. \code{FALSE} runs both in the process that calls
 them, and the run says so. Default \code{getOption("horizons.isolate", TRUE)}.
 \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}, \code{\link[=select_training]{select_training()}}.}
-
-\item{inner_daemons}{\code{logical(1)}. On \code{\link[=evaluate]{evaluate()}}'s configs axis, let a
-configuration whose share of the run's work is large run its folds on
-inner daemons that \code{evaluate()} starts on that configuration's daemon,
-taking as many of the daemons set, so the run does not wait on its
-longest configurations; on \code{\link[=fit]{fit()}}'s members axis, a member the same
-way. The results are the same either way where
-BLAS runs on one thread, which the verb sets on its daemons through
-\code{RhpcBLASctl} when it is installed; without it they can differ in
-floating-point rounding, which the run says (see \code{\link[=evaluate]{evaluate()}}'s
-"Inner daemons"). A split never uses more cores than the daemons set,
-but uses more memory: each inner daemon is a process holding about one
-fold's data, and the configuration's daemon holds the folds' data while
-they run. An inner daemon that stops (killed for memory, say) does not
-stop the run: its configuration or member runs again on its own daemon
-without them, once, and the log notes it. \code{FALSE} runs every
-configuration or member on one daemon. Default
-\code{getOption("horizons.inner_daemons", TRUE)}. \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}.}
 
 \item{threads}{A whole number. The threads \code{rf}, \code{xgboost} and \code{lightgbm}
 fit and predict on when the verb runs in this session; the results are

@@ -81,7 +81,7 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
     best_config = "cfg_001",
     rank_metric = "rpd",
     screened    = TRUE,
-    parallelize_over = "sequential",
+    layout       = NULL,
     workers      = 1L,
     ## Stored as evaluate() stores it: positions, the id and the outcome
     split        = slim_split(rsample::initial_split(df, prop = 0.8), obj$data$role_map),
