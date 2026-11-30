@@ -57,7 +57,15 @@ describe("walk_frames()", {
     })
 
     expect_length(reported_frames(made$formula), 1)
-    expect_no_warning(found <- reported_frames(made$recipe))
+
+    ## Read without the class's methods, so with no deprecation warning,
+    ## which expect_no_warning() would let pass
+    warned <- character(0)
+    found  <- withCallingHandlers(reported_frames(made$recipe), warning = function(w) {
+      warned <<- c(warned, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    expect_identical(warned, character(0))
     expect_gt(length(found), 0)
 
   })
