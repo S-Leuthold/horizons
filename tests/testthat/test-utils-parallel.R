@@ -18,7 +18,6 @@ describe("resolve_parallel_axis()", {
       expect_equal(r$axis, "sequential", info = w)
       expect_false(r$dispatch_configs)
       expect_false(r$tune_allow_par)
-      expect_null(r$tune_parallel_over)
       expect_null(r$width)
     }
 
@@ -49,7 +48,6 @@ describe("resolve_parallel_axis()", {
       expect_identical(r$width, cases$width[k], label = what)
       expect_identical(r$dispatch_configs, cases$axis[k] == "configs", label = what)
       expect_identical(r$tune_allow_par, cases$axis[k] == "resamples", label = what)
-      expect_identical(r$tune_parallel_over, if (cases$axis[k] == "resamples") "resamples", label = what)
 
     }
 

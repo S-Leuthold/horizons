@@ -48,10 +48,8 @@
 #' @return A list: `axis` (`"sequential"`, `"configs"` or `"resamples"`),
 #'   `dispatch_configs` (logical; dispatch the configurations to the
 #'   daemons), `tune_allow_par` (logical; what the single-config functions
-#'   pass to tune's control), `tune_parallel_over` (`"resamples"` or `NULL`;
-#'   the value *requested* of tune, which may rewrite it, see the note on
-#'   `tune:::.update_parallel_over` in the spec) and `width` (the workers
-#'   each configuration's folds run on, `NULL` when sequential).
+#'   pass to tune's control) and `width` (the workers each configuration's
+#'   folds run on, `NULL` when sequential).
 #' @keywords internal
 resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
 
@@ -61,11 +59,10 @@ resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
   if (!allow_par) {
 
     return(list(
-      axis               = "sequential",
-      dispatch_configs   = FALSE,
-      tune_allow_par     = FALSE,
-      tune_parallel_over = NULL,
-      width              = NULL
+      axis             = "sequential",
+      dispatch_configs = FALSE,
+      tune_allow_par   = FALSE,
+      width            = NULL
     ))
 
   }
@@ -75,21 +72,19 @@ resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
   if (width < n_daemons) {
 
     list(
-      axis               = "configs",
-      dispatch_configs   = TRUE,
-      tune_allow_par     = FALSE,
-      tune_parallel_over = NULL,
-      width              = width
+      axis             = "configs",
+      dispatch_configs = TRUE,
+      tune_allow_par   = FALSE,
+      width            = width
     )
 
   } else {
 
     list(
-      axis               = "resamples",
-      dispatch_configs   = FALSE,
-      tune_allow_par     = TRUE,
-      tune_parallel_over = "resamples",
-      width              = width
+      axis             = "resamples",
+      dispatch_configs = FALSE,
+      tune_allow_par   = TRUE,
+      width            = width
     )
 
   }

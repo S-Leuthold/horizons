@@ -19,10 +19,8 @@ least 2 when \code{allow_par} is \code{TRUE} (\code{\link[=check_parallel_backen
 A list: \code{axis} (\code{"sequential"}, \code{"configs"} or \code{"resamples"}),
 \code{dispatch_configs} (logical; dispatch the configurations to the
 daemons), \code{tune_allow_par} (logical; what the single-config functions
-pass to tune's control), \code{tune_parallel_over} (\code{"resamples"} or \code{NULL};
-the value \emph{requested} of tune, which may rewrite it, see the note on
-\code{tune:::.update_parallel_over} in the spec) and \code{width} (the workers
-each configuration's folds run on, \code{NULL} when sequential).
+pass to tune's control) and \code{width} (the workers each configuration's
+folds run on, \code{NULL} when sequential).
 }
 \description{
 Pure function from the width asked for and the daemons connected to the
