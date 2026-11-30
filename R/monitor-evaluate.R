@@ -266,10 +266,10 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   units <- length(manifest$pending_ids)
 
   cat(paste0("  Parallel:  ",
-             if (is.null(manifest$layout)) {
-               "none (sequential)"
-             } else if (units == 0L) {
+             if (units == 0L) {
                "none left to run"
+             } else if (is.null(manifest$layout)) {
+               "none (sequential)"
              } else {
                sub("^Parallel: ", "", parallel_plan_line(manifest$layout, manifest$workers, units, manifest$cv_folds,
                                                          no_dispatcher = FALSE, unit = "configuration"))

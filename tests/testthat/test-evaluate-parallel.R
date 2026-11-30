@@ -2929,7 +2929,7 @@ describe("evaluate() - cross-mode checkpoint resume", {
 
   })
 
-  it("lays a resumed run out by the configurations left to run", {
+  it("lays a resumed run out by the configurations left to run, and one with none left not at all", {
 
     ## Four daemons, one worker each; each task runs here, its configuration
     ## scored by a stand-in
@@ -2970,6 +2970,16 @@ describe("evaluate() - cross-mode checkpoint resume", {
                           reruns = 0L))
     expect_identical(half$line, paste0("│  Parallel: 2 configurations at a time, one worker each (4 daemons, ",
                                        "2 unused); longest first. workers_per_config = 2 would use 4."))
+
+    ## Every one resumed: nothing laid out, and nothing said of it
+    none <- resume()
+
+    expect_s3_class(none$ev, "horizons_eval")
+    expect_identical(nrow(none$ev$evaluation$results), 4L)
+    expect_null(none$ev$evaluation$layout)
+    expect_identical(none$line, character())
+    expect_true(any(grepl("Parallel:  none left to run", utils::capture.output(monitor_evaluate(run$dir)),
+                          fixed = TRUE)))
 
   })
 

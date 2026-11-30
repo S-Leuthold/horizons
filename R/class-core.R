@@ -178,7 +178,7 @@ new_horizons_data <- function(analysis = NULL,
                       n_test           = NULL,  ## integer
                       response_trim    = NULL,  ## list: the training-partition response trim and its fences, or NULL when none was requested (#77)
                       workers          = NULL,  ## integer: the daemons connected when the run began, 1 when sequential
-                      layout           = NULL,  ## list: how the run was laid out across the daemons (workers_per_config, width, groups, unused, order, reruns), NULL when sequential
+                      layout           = NULL,  ## list: how the run was laid out across the daemons (workers_per_config, width, groups, unused, order, reruns), NULL when sequential or nothing was left to run
                       recipe           = NULL,  ## list: sg_window, sg_window_cm, pca_threshold the configs ran with
                       seed             = NULL,  ## integer: the run's root seed, which every draw is seeded from with its name; fit() takes it unless given one
                       seed_rule        = NULL,  ## integer: SEED_RULE, the version of the rule that turned the root into each draw's seed
@@ -2234,9 +2234,9 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    evaluation made before they were recorded is refused. The
 #'    run-provenance keys `layout` and `workers` are tolerated when absent
 #'    ([fit()]'s cold start writes neither, since no [evaluate()] ran) and
-#'    validated when present: `layout` `NULL` (a run in the session) or the
-#'    list of the run's layout, its six fields each of its kind; `workers` a
-#'    single positive whole number.
+#'    validated when present: `layout` `NULL` (a run in the session, or one
+#'    with nothing left to run) or the list of the run's layout, its six
+#'    fields each of its kind; `workers` a single positive whole number.
 #'    `recipe` (the recipe settings the configs ran with, #62) must be a
 #'    list whose `sg_window` is a single whole number and whose
 #'    `pca_threshold` is a single number. `screened` (#45) must be `TRUE` or

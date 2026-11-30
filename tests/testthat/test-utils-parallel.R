@@ -94,9 +94,7 @@ describe("parallel_layout()", {
       list(what = "groups wider than the folds", args = list(8L, 16L, 40L, 5L),
            want = layout_of(8L, 8L, 2L, 6L)),
       list(what = "the full width with more folds than daemons", args = list(2L, 2L, 4L, 3L),
-           want = layout_of(2L, 2L, 1L, 0L)),
-      list(what = "no units left to run", args = list(1L, 4L, 0L, 5L),
-           want = layout_of(1L, 1L, 4L, 4L))
+           want = layout_of(2L, 2L, 1L, 0L))
     )
 
     for (case in cases) {
@@ -108,9 +106,11 @@ describe("parallel_layout()", {
 
   })
 
-  it("is NULL for a run in this session", {
+  it("is NULL for a run in this session, and for one with no unit left to run, which lays nothing out", {
 
     expect_null(parallel_layout(resolve_parallel_axis(2L, FALSE, 0L), 2L, 0L, 4L, 5L, TRUE))
+
+    for (w in c(1L, 2L, 4L)) expect_null(layout_for(w, 4L, 0L, 5L), label = w)
 
   })
 
@@ -154,6 +154,7 @@ describe("parallel_tree_lines()", {
   it("says nothing of the plan with no unit left to run, and under debug that the run is in this session", {
 
     expect_null(plan(1L, 4L, 0L))
+    expect_null(plan(2L, 4L, 0L, pinned = FALSE))
     expect_identical(parallel_tree_lines(NULL, 0L, 4L, 5L, "plsr", TRUE, debug_off = TRUE),
                      "Parallel: off, since debug runs in this session")
     expect_null(parallel_tree_lines(NULL, 0L, 4L, 5L, "plsr", TRUE))

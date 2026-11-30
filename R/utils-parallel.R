@@ -121,12 +121,13 @@ resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
 #' @return A list, the record `evaluation$layout` and `models$layout` hold:
 #'   `workers_per_config` (asked), `width` (effective), `groups` (at once),
 #'   `unused`, `order` (`"longest first"` or `"grid"`) and `reruns` (0);
-#'   `NULL` for a run in this session.
+#'   `NULL` for a run in this session, and for one with no unit left to run
+#'   (every one resumed), which lays nothing out.
 #' @keywords internal
 #' @noRd
 parallel_layout <- function(axis, workers_per_config, n_daemons, units, folds, longest_first) {
 
-  if (axis$axis == "sequential") return(NULL)
+  if (axis$axis == "sequential" || units == 0L) return(NULL)
 
   width  <- axis$width
   groups <- if (axis$dispatch_configs) as.integer(n_daemons %/% width) else 1L
@@ -635,13 +636,13 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
 #' divide the folds, and the width that would use the empty groups when
 #' there are fewer units than groups, capped at the folds and offered only
 #' when it is above the width. With no unit left to run (every one resumed)
-#' it has nothing to say. When units run on inner daemons and BLAS cannot be
-#' pinned ([blas_pinnable()]), a line saying so. Or, for a parallel run asked
-#' for and run in this session under debug, that line. Then
-#' [isolation_tree_line()].
+#' there is no layout, so it has nothing to say. When units run on inner
+#' daemons and BLAS cannot be pinned ([blas_pinnable()]), a line saying so.
+#' Or, for a parallel run asked for and run in this session under debug,
+#' that line. Then [isolation_tree_line()].
 #'
 #' @param layout The run's layout ([parallel_layout()]), or `NULL` when it
-#'   runs in this session.
+#'   runs in this session or has no unit left to run.
 #' @param n_daemons Integer(1). The daemons the run began with.
 #' @param units Integer(1). The configurations (or members) it sets out to
 #'   run.
@@ -662,7 +663,7 @@ death_cause_lines <- function(kills, what = c("daemon", "process"), split = FALS
 parallel_tree_lines <- function(layout, n_daemons, units, folds, models, isolate, no_dispatcher = FALSE,
                                 debug_off = FALSE, unit = "configuration", pinned = TRUE) {
 
-  parallel <- if (!is.null(layout) && units > 0L) {
+  parallel <- if (!is.null(layout)) {
     parallel_plan_line(layout, n_daemons, units, folds, no_dispatcher, unit)
   } else if (is.null(layout) && debug_off) {
     "Parallel: off, since debug runs in this session"

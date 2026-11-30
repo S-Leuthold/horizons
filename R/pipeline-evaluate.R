@@ -195,7 +195,8 @@
 #' empty ones. `evaluation$layout` records it: `workers_per_config` (asked),
 #' `width` (run), `groups`, `unused`, `order` and `reruns` (configurations
 #' run again without their inner daemons, below); `NULL` for a run in this
-#' session.
+#' session, and for one whose every configuration was resumed from
+#' checkpoints, which runs none.
 #'
 #' Before any configuration runs, each fold's recipe is prepared once for
 #' every configuration that shares its preprocessing and feature selection
@@ -510,7 +511,8 @@
 #' @return A `horizons_eval` object (inherits from `horizons_data`) with
 #'   `evaluation$results`, `evaluation$best_config`, `evaluation$split`, and
 #'   associated metadata populated, including `evaluation$layout` (how the
-#'   run was laid out across the daemons, `NULL` when sequential; see
+#'   run was laid out across the daemons, `NULL` when sequential or every
+#'   configuration was resumed; see
 #'   "Parallelism"), `evaluation$workers` (the daemons connected when the
 #'   run began; 1 when sequential) and `evaluation$recipe` (the
 #'   `sg_window`, its width in cm-1 on the evaluated axis as `sg_window_cm`,
@@ -1555,8 +1557,9 @@ evaluate <- function(x,
 
     ## The configurations that ran again without their inner daemons, a line
     ## in the summary and a count on the layout
-    retry_line    <- inner_retry_tree_line(finished$inner, "configuration")
-    layout$reruns <- inner_reruns(finished$inner)
+    retry_line <- inner_retry_tree_line(finished$inner, "configuration")
+
+    if (!is.null(layout)) layout$reruns <- inner_reruns(finished$inner)
 
   }
 
