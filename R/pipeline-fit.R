@@ -668,9 +668,7 @@ fit <- function(x,
   ## How the members are laid out across the daemons, which the tree's plan
   ## line says before anything runs and the models slot records; none for a
   ## run in this session
-  layout <- if (allow_par) {
-    parallel_layout(control$workers_per_config, n_daemons, n_best, cv_folds, control$optimize_order)
-  }
+  layout <- parallel_layout(axis, control$workers_per_config, n_daemons, n_best, cv_folds, control$optimize_order)
 
   ## The daemons prepare the members' folds (their feature selections'
   ## steps), and fit the members or tune's tasks on their folds, horizons'

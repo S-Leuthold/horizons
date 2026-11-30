@@ -65,6 +65,11 @@ describe("resolve_parallel_axis()", {
 ## parallel_layout() and the plan line
 ## =========================================================================
 
+## A parallel run's layout, from the axis the resolver gives it
+layout_for <- function(asked, n, units, folds, longest_first = TRUE) {
+  parallel_layout(resolve_parallel_axis(asked, TRUE, n), asked, n, units, folds, longest_first)
+}
+
 describe("parallel_layout()", {
 
   ## A layout's numbers, as the record holds them
@@ -95,11 +100,17 @@ describe("parallel_layout()", {
     )
 
     for (case in cases) {
-      got <- do.call(parallel_layout, c(case$args, list(longest_first = TRUE)))
+      got <- do.call(layout_for, case$args)
       expect_identical(got, case$want, label = case$what)
     }
 
-    expect_identical(parallel_layout(1L, 4L, 8L, 5L, longest_first = FALSE)$order, "grid")
+    expect_identical(layout_for(1L, 4L, 8L, 5L, longest_first = FALSE)$order, "grid")
+
+  })
+
+  it("is NULL for a run in this session", {
+
+    expect_null(parallel_layout(resolve_parallel_axis(2L, FALSE, 0L), 2L, 0L, 4L, 5L, TRUE))
 
   })
 
@@ -108,7 +119,7 @@ describe("parallel_layout()", {
 describe("parallel_tree_lines()", {
 
   plan <- function(asked, n, n_units, folds = 5L, longest_first = TRUE, ...) {
-    parallel_tree_lines(parallel_layout(asked, n, n_units, folds, longest_first), n, n_units, folds,
+    parallel_tree_lines(layout_for(asked, n, n_units, folds, longest_first), n, n_units, folds,
                         models = "plsr", isolate = TRUE, ...)
   }
 
@@ -170,7 +181,7 @@ describe("parallel_tree_lines()", {
 
   it("ends with the isolated fits' line", {
 
-    lines <- parallel_tree_lines(parallel_layout(1L, 4L, 8L, 5L, TRUE), 4L, 8L, 5L, models = "cubist", isolate = TRUE)
+    lines <- parallel_tree_lines(layout_for(1L, 4L, 8L, 5L), 4L, 8L, 5L, models = "cubist", isolate = TRUE)
 
     expect_length(lines, 2L)
     expect_match(lines[[2]], "^Isolated fits: cubist")

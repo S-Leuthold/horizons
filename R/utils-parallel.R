@@ -99,18 +99,19 @@ resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
 #' The layout a parallel run is given, as its plan line and its record say it
 #'
 #' @description
-#' The one place the layout's numbers are computed, from the width asked
-#' for and the daemons, units and folds the run starts with. The width is
-#' `workers_per_config` clamped to the daemons; below them as many groups of
-#' that width run at once as fit (`n %/% w`), and at the full width one.
-#' `unused` is the workers the layout leaves without work by construction,
-#' never a reading of the run: the remainder `n %% w`, the empty groups when
-#' there are fewer units than groups, and the workers past the fold count in
-#' each group, `w - k`, when `w > k`. Read before the run; `reruns` is filled
-#' in after it ([inner_reruns()]).
+#' The one place the layout's numbers are computed, from the run's resolved
+#' axis ([resolve_parallel_axis()], which holds the width and the route) and
+#' the daemons, units and folds the run starts with. Below the daemons as
+#' many groups of the width run at once as fit (`n %/% w`), and at the full
+#' width one. `unused` is the workers the layout leaves without work by
+#' construction, never a reading of the run: the remainder `n %% w`, the
+#' empty groups when there are fewer units than groups, and the workers past
+#' the fold count in each group, `w - k`, when `w > k`. Read before the run;
+#' `reruns` is filled in after it ([inner_reruns()]).
 #'
+#' @param axis The run's axis, from [resolve_parallel_axis()].
 #' @param workers_per_config A whole number of at least 1:
-#'   `control_horizons(workers_per_config = )`.
+#'   `control_horizons(workers_per_config = )`, recorded as asked.
 #' @param n_daemons Integer(1). The daemons connected when the run starts,
 #'   at least 2.
 #' @param units Integer(1). The configurations (or members) the run sets out
@@ -119,13 +120,16 @@ resolve_parallel_axis <- function(workers_per_config, allow_par, n_daemons) {
 #' @param longest_first Logical(1). `control_horizons(optimize_order = )`.
 #' @return A list, the record `evaluation$layout` and `models$layout` hold:
 #'   `workers_per_config` (asked), `width` (effective), `groups` (at once),
-#'   `unused`, `order` (`"longest first"` or `"grid"`) and `reruns` (0).
+#'   `unused`, `order` (`"longest first"` or `"grid"`) and `reruns` (0);
+#'   `NULL` for a run in this session.
 #' @keywords internal
 #' @noRd
-parallel_layout <- function(workers_per_config, n_daemons, units, folds, longest_first) {
+parallel_layout <- function(axis, workers_per_config, n_daemons, units, folds, longest_first) {
 
-  width  <- min(as.integer(workers_per_config), as.integer(n_daemons))
-  groups <- if (width < n_daemons) as.integer(n_daemons %/% width) else 1L
+  if (axis$axis == "sequential") return(NULL)
+
+  width  <- axis$width
+  groups <- if (axis$dispatch_configs) as.integer(n_daemons %/% width) else 1L
 
   list(
     workers_per_config = as.integer(workers_per_config),

@@ -953,9 +953,7 @@ evaluate <- function(x,
   ## How the run is laid out across the daemons, which the tree's plan line
   ## and the monitor say before anything runs and the evaluation records;
   ## none for a run in this session
-  layout <- if (axis$axis != "sequential") {
-    parallel_layout(control$workers_per_config, n_daemons, n_pending, cv_folds, control$optimize_order)
-  }
+  layout <- parallel_layout(axis, control$workers_per_config, n_daemons, n_pending, cv_folds, control$optimize_order)
 
   ## -----------------------------------------------------------------------
   ## Step 6b: The fold preps the pending configurations need
