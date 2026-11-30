@@ -2929,6 +2929,50 @@ describe("evaluate() - cross-mode checkpoint resume", {
 
   })
 
+  it("lays a resumed run out by the configurations left to run", {
+
+    ## Four daemons, one worker each; each task runs here, its configuration
+    ## scored by a stand-in
+    run      <- seq_checkpoints()
+    template <- run$value$result$evaluation$results[1, ]
+
+    local_mocked_bindings(
+      running_under_load_all = function() FALSE,
+      daemon_reports         = function(...) daemons_on(pids = 1:4),
+      check_parallel_backend = function(...) TRUE,
+      connected_daemons      = function() 4L,
+      daemons_dispatch       = function() TRUE,
+      evaluate_single_config = function(config_row, ...) {
+        row <- template
+        row$config_id <- config_row$config_id
+        row
+      }
+    )
+    local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
+      list(data = eval(.expr, .args))
+    }, .package = "mirai")
+
+    resume <- function() {
+      out <- utils::capture.output(ev <- suppressWarnings(evaluate(run$value$obj, seed = 42L, control = control_horizons(
+        allow_par = TRUE, output_dir = run$dir, verbose = TRUE))))
+      list(ev = ev, line = grep("Parallel:", out, value = TRUE, fixed = TRUE))
+    }
+
+    ## Two of the four left to run: two daemons busy, two unused, and the
+    ## width that would use them named
+    files <- sort(list.files(file.path(run$dir, "checkpoints"), full.names = TRUE))
+    unlink(files[3:4])
+
+    half <- resume()
+
+    expect_identical(half$ev$evaluation$layout,
+                     list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 2L, order = "longest first",
+                          reruns = 0L))
+    expect_identical(half$line, paste0("│  Parallel: 2 configurations at a time, one worker each (4 daemons, ",
+                                       "2 unused); longest first. workers_per_config = 2 would use 4."))
+
+  })
+
 })
 
 
