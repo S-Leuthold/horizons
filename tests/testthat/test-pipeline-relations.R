@@ -325,15 +325,17 @@ describe("relations - relabelled sample ids", {
     expect_identical(new, unname(relab$ids[old]))
     expect_false(identical(order(new), order(old)))
 
-    a <- base$evaluated$evaluation
-    b <- relab$evaluated$evaluation
-    expect_identical(metric_columns(b$results), metric_columns(a$results))
-    expect_identical(b$results$best_params, a$results$best_params)
-    expect_identical(b$best_config, a$best_config)
+    base_eval  <- base$evaluated$evaluation
+    relab_eval <- relab$evaluated$evaluation
+    expect_identical(metric_columns(relab_eval$results), metric_columns(base_eval$results))
+    expect_identical(relab_eval$results$best_params, base_eval$results$best_params)
+    expect_identical(relab_eval$best_config, base_eval$best_config)
 
     fa <- base$fitted$models
     fb <- relab$fitted$models
-    numeric_columns <- function(r) r[, vapply(r, is.numeric, logical(1)) & names(r) != "runtime_secs"]
+    numeric_columns <- function(results) {
+      results[, vapply(results, is.numeric, logical(1)) & names(results) != "runtime_secs"]
+    }
     expect_identical(numeric_columns(fb$results), numeric_columns(fa$results))
     expect_identical(fb$cv_predictions$sample_id, unname(relab$ids[fa$cv_predictions$sample_id]))
     expect_identical(fb$cv_predictions$.pred, fa$cv_predictions$.pred)
@@ -440,25 +442,25 @@ describe("relations - outcome units", {
 
     expect_fits_nontrivial(base$evaluated)
 
-    b <- scaled$evaluation$results
-    a <- base$evaluated$evaluation$results
-    a <- a[match(b$config_id, a$config_id), ]
+    scaled_results <- scaled$evaluation$results
+    base_results   <- base$evaluated$evaluation$results
+    base_results   <- base_results[match(scaled_results$config_id, base_results$config_id), ]
 
-    expect_setequal(sub("_.*", "", b$config_id), c("plsr", "rf"))
-    expect_false(anyNA(a$config_id))
+    expect_setequal(sub("_.*", "", scaled_results$config_id), c("plsr", "rf"))
+    expect_false(anyNA(base_results$config_id))
 
     for (m in c("rmse", "mae", "cv_rmse", "cv_mae")) {
-      expect_identical(b[[m]], 8 * a[[m]], label = m)
+      expect_identical(scaled_results[[m]], 8 * base_results[[m]], label = m)
     }
     for (m in c("rrmse", "rpd", "rsq", "ccc", "cv_rrmse", "cv_rpd", "cv_rsq", "cv_ccc")) {
-      expect_identical(b[[m]], a[[m]], label = m)
+      expect_identical(scaled_results[[m]], base_results[[m]], label = m)
     }
 
-    expect_identical(b$best_params, a$best_params)
+    expect_identical(scaled_results$best_params, base_results$best_params)
 
     ## The base's best configuration is one of the two, and it is still
     ## chosen
-    expect_true(base$evaluated$evaluation$best_config %in% b$config_id)
+    expect_true(base$evaluated$evaluation$best_config %in% scaled_results$config_id)
     expect_identical(scaled$evaluation$best_config, base$evaluated$evaluation$best_config)
 
   })
@@ -472,21 +474,21 @@ describe("relations - outcome units", {
 
     expect_fits_nontrivial(base$evaluated)
 
-    b <- scaled$evaluation$results
-    a <- base$evaluated$evaluation$results
-    a <- a[match(b$config_id, a$config_id), ]
+    scaled_results <- scaled$evaluation$results
+    base_results   <- base$evaluated$evaluation$results
+    base_results   <- base_results[match(scaled_results$config_id, base_results$config_id), ]
 
-    expect_identical(nrow(b), 1L)
-    expect_false(anyNA(a$config_id))
+    expect_identical(nrow(scaled_results), 1L)
+    expect_false(anyNA(base_results$config_id))
 
     for (m in c("rmse", "mae", "cv_rmse", "cv_mae")) {
-      expect_lt(abs(b[[m]] / (10 * a[[m]]) - 1), 1e-10, label = m)
+      expect_lt(abs(scaled_results[[m]] / (10 * base_results[[m]]) - 1), 1e-10, label = m)
     }
     for (m in c("rrmse", "rpd", "rsq", "ccc", "cv_rrmse", "cv_rpd", "cv_rsq", "cv_ccc")) {
-      expect_lt(abs(b[[m]] / a[[m]] - 1), 1e-10, label = m)
+      expect_lt(abs(scaled_results[[m]] / base_results[[m]] - 1), 1e-10, label = m)
     }
 
-    expect_identical(b$best_params, a$best_params)
+    expect_identical(scaled_results$best_params, base_results$best_params)
 
   })
 
@@ -567,8 +569,9 @@ describe("relations - recovery on a noiseless outcome", {
     rec <- recovery()
 
     ## The outcome is the bands' function, in the table the models read
-    a <- rec$pool$data$analysis
-    expect_equal(a$SOC, 2 + 30 * a$wn_1600 + 20 * a$wn_1030 - 10 * a$wn_2400, tolerance = 1e-12)
+    analysis <- rec$pool$data$analysis
+    expect_equal(analysis$SOC, 2 + 30 * analysis$wn_1600 + 20 * analysis$wn_1030 - 10 * analysis$wn_2400,
+                 tolerance = 1e-12)
 
     ev <- rec$evaluated$evaluation$results
     ft <- rec$fitted$models$results
@@ -582,15 +585,15 @@ describe("relations - recovery on a noiseless outcome", {
 
     for (model in names(floors)) {
 
-      e <- ev[startsWith(ev$config_id, paste0(model, "_raw_")), ]
-      f <- ft[startsWith(ft$config_id, paste0(model, "_raw_")), ]
-      expect_identical(c(nrow(e), nrow(f)), c(1L, 1L))
+      eval_row <- ev[startsWith(ev$config_id, paste0(model, "_raw_")), ]
+      fit_row  <- ft[startsWith(ft$config_id, paste0(model, "_raw_")), ]
+      expect_identical(c(nrow(eval_row), nrow(fit_row)), c(1L, 1L))
 
-      expect_gt(e$cv_rsq, floors[[model]][["rsq"]], label = paste(model, "CV R²"))
-      expect_gt(e$rsq,    floors[[model]][["rsq"]], label = paste(model, "test R²"))
-      expect_gt(f$rsq,    floors[[model]][["rsq"]], label = paste(model, "fit() test R²"))
-      expect_gt(e$cv_rpd, floors[[model]][["rpd"]], label = paste(model, "CV RPD"))
-      expect_gt(e$rpd,    floors[[model]][["rpd"]], label = paste(model, "test RPD"))
+      expect_gt(eval_row$cv_rsq, floors[[model]][["rsq"]], label = paste(model, "CV R²"))
+      expect_gt(eval_row$rsq,    floors[[model]][["rsq"]], label = paste(model, "test R²"))
+      expect_gt(fit_row$rsq,     floors[[model]][["rsq"]], label = paste(model, "fit() test R²"))
+      expect_gt(eval_row$cv_rpd, floors[[model]][["rpd"]], label = paste(model, "CV RPD"))
+      expect_gt(eval_row$rpd,    floors[[model]][["rpd"]], label = paste(model, "test RPD"))
 
     }
 
@@ -624,12 +627,12 @@ describe("relations - noise at rounding scale", {
     wn <- grep("^wn_", names(base$pool$data$analysis), value = TRUE)
     expect_false(identical(noisy$pool$data$analysis[wn], base$pool$data$analysis[wn]))
 
-    a <- metric_columns(base$evaluated$evaluation$results)
-    b <- metric_columns(noisy$evaluated$evaluation$results)
+    base_metrics  <- metric_columns(base$evaluated$evaluation$results)
+    noisy_metrics <- metric_columns(noisy$evaluated$evaluation$results)
 
-    expect_identical(b$config_id, a$config_id)
-    expect_setequal(sub("_.*", "", a$config_id), c("plsr", "rf"))
-    expect_lt(max(abs(as.matrix(b[, -1]) / as.matrix(a[, -1]) - 1)), 1e-8)
+    expect_identical(noisy_metrics$config_id, base_metrics$config_id)
+    expect_setequal(sub("_.*", "", base_metrics$config_id), c("plsr", "rf"))
+    expect_lt(max(abs(as.matrix(noisy_metrics[, -1]) / as.matrix(base_metrics[, -1]) - 1)), 1e-8)
     expect_identical(noisy$evaluated$evaluation$results$best_params,
                      base$evaluated$evaluation$results$best_params)
 
@@ -642,27 +645,27 @@ describe("relations - noise at rounding scale", {
     exact   <- exact_rank(FALSE)
     rounded <- exact_rank(TRUE)
 
-    x    <- exact$evaluation$results
-    y    <- rounded$evaluation$results
-    sd_y <- stats::sd(exact$data$analysis$SOC)
+    exact_results   <- exact$evaluation$results
+    rounded_results <- rounded$evaluation$results
+    sd_y            <- stats::sd(exact$data$analysis$SOC)
 
     ## Every fit asked for 5 or more components stopped at the 2 the spectra
     ## hold, and recovered the outcome to rounding
-    for (r in list(x, y)) {
-      expect_match(paste(unlist(r$warnings), collapse = "\n"), "PLS fitted 2 components", fixed = TRUE)
+    for (results in list(exact_results, rounded_results)) {
+      expect_match(paste(unlist(results$warnings), collapse = "\n"), "PLS fitted 2 components", fixed = TRUE)
     }
-    expect_lt(x$rmse, 1e-8 * sd_y)
+    expect_lt(exact_results$rmse, 1e-8 * sd_y)
 
     ## And the rounding-scale noise moved nothing past rounding: the errors by
     ## under 1e-8 of the outcome's sd (they moved by 1e-10 of it; a fit past
     ## the rank moves the CV RMSE by 5e-8), the rest by under 1e-8
     for (m in c("rmse", "mae", "cv_rmse", "cv_mae")) {
-      expect_lt(abs(y[[m]] - x[[m]]), 1e-8 * sd_y, label = m)
+      expect_lt(abs(rounded_results[[m]] - exact_results[[m]]), 1e-8 * sd_y, label = m)
     }
     for (m in c("rsq", "ccc", "cv_rsq", "cv_ccc")) {
-      expect_lt(abs(y[[m]] - x[[m]]), 1e-8, label = m)
+      expect_lt(abs(rounded_results[[m]] - exact_results[[m]]), 1e-8, label = m)
     }
-    expect_identical(y$best_params, x$best_params)
+    expect_identical(rounded_results$best_params, exact_results$best_params)
 
   })
 
@@ -685,9 +688,9 @@ describe("relations - seeds", {
     skip_unless_slow_tier()
 
     runs    <- seed_runs()
-    status  <- vapply(runs, function(r) r$status, character(1))
-    cv_rmse <- vapply(runs, function(r) r$cv_rmse, numeric(1))
-    cv_rpd  <- vapply(runs, function(r) r$cv_rpd, numeric(1))
+    status  <- vapply(runs, function(run) run$status, character(1))
+    cv_rmse <- vapply(runs, function(run) run$cv_rmse, numeric(1))
+    cv_rpd  <- vapply(runs, function(run) run$cv_rpd, numeric(1))
 
     expect_identical(unname(status), rep("success", 5))
 
@@ -726,13 +729,13 @@ describe("relations - exactly collinear predictors", {
       for (pkg in MODEL_SPECS[[model]]$packages) skip_if_not_installed(pkg)
 
       expect_no_error(run <- collinear(model, "collinear"))
-      a <- run$pool$data$analysis
-      expect_identical(a$wn_2000, a$wn_2010)
-      expect_identical(a$wn_1500, 2 * a$wn_1510)
+      analysis <- run$pool$data$analysis
+      expect_identical(analysis$wn_2000, analysis$wn_2010)
+      expect_identical(analysis$wn_1500, 2 * analysis$wn_1510)
 
-      r <- run$evaluated$evaluation$results
-      expect_identical(r$status, "success")
-      expect_true(all(is.finite(unlist(metric_columns(r)[, -1]))))
+      results <- run$evaluated$evaluation$results
+      expect_identical(results$status, "success")
+      expect_true(all(is.finite(unlist(metric_columns(results)[, -1]))))
 
     })
 
@@ -746,12 +749,12 @@ describe("relations - exactly collinear predictors", {
       for (pkg in MODEL_SPECS[[model]]$packages) skip_if_not_installed(pkg)
 
       expect_no_error(run <- collinear(model, "outcome"))
-      a <- run$pool$data$analysis
-      expect_identical(a$wn_2500, a$SOC)
+      analysis <- run$pool$data$analysis
+      expect_identical(analysis$wn_2500, analysis$SOC)
 
-      r <- run$evaluated$evaluation$results
-      expect_identical(r$status, "success")
-      expect_true(all(is.finite(unlist(r[, c("rmse", "mae", "rrmse", "cv_rmse", "cv_mae", "cv_rrmse")]))))
+      results <- run$evaluated$evaluation$results
+      expect_identical(results$status, "success")
+      expect_true(all(is.finite(unlist(results[, c("rmse", "mae", "rrmse", "cv_rmse", "cv_mae", "cv_rrmse")]))))
 
     })
 
