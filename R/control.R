@@ -70,11 +70,13 @@ control_check_off_or_count <- function(floor) {
 
 }
 
-### A count of at least one: the neighbour search's targets per chunk, the
-### threads a sequential run's engines fit on
+### A count of at least one, within R's integer range as a verb's own counts
+### are (fit()'s n_best): the neighbour search's targets per chunk, the
+### threads a sequential run's engines fit on, the workers each
+### configuration's folds run on
 control_check_count <- function(x, arg, call) {
 
-  check_arg(rlang::check_number_whole, x, min = 1, arg = arg, call = call)
+  check_arg(rlang::check_number_whole, x, min = 1, max = SEED_MAX, arg = arg, call = call)
 
 }
 

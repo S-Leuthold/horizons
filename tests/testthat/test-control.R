@@ -132,7 +132,8 @@ describe("control_horizons()", {
     expect_false(control_horizons(optimize_order = FALSE)$optimize_order)
 
     ## Each refusal is an input error naming the field and what it got
-    for (bad in list(0, -1, 2.5, NA, NA_integer_, "2", TRUE, c(2, 4))) {
+    ## 3e9 is a whole number past R's integer range, which no count can hold
+    for (bad in list(0, -1, 2.5, 3e9, NA, NA_integer_, "2", TRUE, c(2, 4))) {
       err <- expect_error(control_horizons(workers_per_config = bad), class = "horizons_error_input",
                           label = deparse1(bad))
       expect_match(conditionMessage(err), "`workers_per_config` must be a whole number", fixed = TRUE,

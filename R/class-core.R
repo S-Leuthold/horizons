@@ -1745,6 +1745,25 @@ run_provenance_findings <- function(slot) {
 
 }
 
+#' Whether a value is a single whole number within bounds
+#'
+#' @description
+#' The one test the validators use for a whole number on a record: the run's
+#' seed and its rule ([seed_record_findings()]) and the layout's counts
+#' ([layout_findings()]). Compared with `trunc()`, so a double beyond R's
+#' integer range is read as the number it is, not coerced to `NA`.
+#'
+#' @param x The value.
+#' @param min,max Numeric(1). The bounds, inclusive.
+#' @return Logical(1).
+#' @keywords internal
+#' @noRd
+is_whole_number <- function(x, min, max = Inf) {
+
+  is.numeric(x) && length(x) == 1 && !is.na(x) && x == trunc(x) && x >= min && x <= max
+
+}
+
 #' Findings on a run's layout record
 #'
 #' @param layout A slot's `layout`, not `NULL`.
@@ -1759,25 +1778,22 @@ layout_findings <- function(layout) {
     return(cli::format_inline("{.field layout} must be {.code NULL} or a list of {.field {fields}}"))
   }
 
-  whole <- function(x, floor) {
-    is.numeric(x) && length(x) == 1 && !is.na(x) && x >= floor && x == as.integer(x)
-  }
-
   errors <- character()
 
   for (f in c("workers_per_config", "width", "groups")) {
-    if (!whole(layout[[f]], 1)) {
+    if (!is_whole_number(layout[[f]], 1)) {
       errors <- c(errors, cli::format_inline("{.field layout${f}} must be a single whole number of at least 1"))
     }
   }
 
   for (f in c("unused", "reruns")) {
-    if (!whole(layout[[f]], 0)) {
+    if (!is_whole_number(layout[[f]], 0)) {
       errors <- c(errors, cli::format_inline("{.field layout${f}} must be a single whole number of at least 0"))
     }
   }
 
-  if (whole(layout$width, 1) && whole(layout$workers_per_config, 1) && layout$width > layout$workers_per_config) {
+  if (is_whole_number(layout$width, 1) && is_whole_number(layout$workers_per_config, 1) &&
+      layout$width > layout$workers_per_config) {
     errors <- c(errors, cli::format_inline("{.field layout$width} must be at most {.field layout$workers_per_config}"))
   }
 
@@ -1805,15 +1821,11 @@ layout_findings <- function(layout) {
 #' @noRd
 seed_record_findings <- function(record, where) {
 
-  whole <- function(v, min, max) {
-    is.numeric(v) && length(v) == 1 && !is.na(v) && v == trunc(v) && v >= min && v <= max
-  }
-
   c(
-    if ("seed" %in% names(record) && !whole(record$seed, -SEED_MAX, SEED_MAX)) {
+    if ("seed" %in% names(record) && !is_whole_number(record$seed, -SEED_MAX, SEED_MAX)) {
       cli::format_inline("{.field {where}$seed} must be a single whole number, the run's seed")
     },
-    if ("seed_rule" %in% names(record) && !whole(record$seed_rule, 1, Inf)) {
+    if ("seed_rule" %in% names(record) && !is_whole_number(record$seed_rule, 1, Inf)) {
       cli::format_inline("{.field {where}$seed_rule} must be a single whole number of at least 1")
     }
   ) %||% character()

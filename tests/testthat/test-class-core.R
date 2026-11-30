@@ -3011,6 +3011,12 @@ test_that("validate_horizons_eval takes a NULL layout, a run in this session, an
     expect_match(gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))), case$finding, fixed = TRUE, label = case$what)
   }
 
+  ## A count is read as the number it is, as the seed is, never coerced to an
+  ## integer it cannot be
+  obj <- make_valid_eval()
+  obj$evaluation$layout$workers_per_config <- 3e9
+  expect_no_error(validate_horizons_eval(obj))
+
 })
 
 test_that("validate_horizons_eval validates workers under the new meaning when layout is present", {
