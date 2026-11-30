@@ -204,6 +204,98 @@ build_reference_hand <- function() {
 reference_hand <- function() memo_fixture("reference_hand", build_reference_hand)
 
 
+## fit() of the two best configurations, with intervals and the domain, and
+## predict() of the 20 held-back spectra by each member
+build_reference_fit <- function() {
+
+  ref    <- reference()
+  fitted <- fit(ref$evaluated, n_best = 2L, control = control_horizons(allow_par = FALSE))
+  new    <- standardize(spectra(ref$sim$spectra[-ref$rows, ], id_col = "sample_id"))
+
+  predicted <- lapply(stats::setNames(nm = fitted$models$results$config_id),
+                      function(id) predict(fitted, new, config = id))
+
+  list(fitted = fitted, new = new, predicted = predicted)
+
+}
+
+reference_fit <- function() memo_fixture("reference_fit", build_reference_fit)
+
+## fit()'s calibration rows, fit rows and folds, redrawn as fit() draws them
+## from evaluate()'s training rows (the lean: the run's unit seeds for the
+## two stages, the strata settings)
+fit_partitions <- function(ref, fitted) {
+  parts <- eval_partitions(ref)
+  seed  <- fitted$models$seed
+  calib <- with_unit_seed(seed, "fit/calibration", rsample::initial_split(
+    parts$train, prop = CALIB_PROP, strata = "SOC", breaks = STRATA_BREAKS, pool = STRATA_POOL))
+  fit_rows <- rsample::training(calib)
+  c(parts, list(
+    fit_rows  = fit_rows,
+    cal_rows  = rsample::testing(calib),
+    fit_folds = with_unit_seed(seed, "fit/folds", rsample::vfold_cv(
+      fit_rows, v = 5L, strata = "SOC", breaks = STRATA_BREAKS, pool = STRATA_POOL))
+  ))
+}
+
+## One member rebuilt: its feature space (the model matrix, or PCA scores
+## estimated on the rows it is fitted on) and its model at evaluate()'s
+## chosen count, fitted on `ids`; `predict()` gives back-transformed,
+## clamped predictions and `features()` the space's columns for given ids,
+## or for a given model matrix
+hand_member <- function(ref, hand, id, ids) {
+
+  cfg   <- ref$configured$config$configs[ref$configured$config$configs$config_id == id, ]
+  k     <- hand$cv[[id]]$chosen
+  x_fit <- hand$matrix[ids, , drop = FALSE]
+  space <- if (cfg$feature_selection == "pca") {
+    pca_hand(x_fit, ref$evaluated$evaluation$recipe$pca_threshold)
+  } else {
+    identity
+  }
+  y     <- ref$pool$data$analysis$SOC[match(ids, ref$pool$data$analysis$sample_id)]
+  model <- plsr_hand_fit(space(x_fit), forward_of(cfg$transformation)(y), k)
+  back  <- back_of(cfg$transformation, ref$configured$config$outcome_range)
+
+  features <- function(x) space(if (is.character(x)) hand$matrix[x, , drop = FALSE] else x)
+
+  list(features = features,
+       predict  = function(x) as.numeric(back(plsr_hand_predict(model, features(x), k))))
+
+}
+
+## The stored quantile forest's two quantiles at the 0.90 level, on a member's
+## features named as the forest names them, in the order the recipe makes
+## them (the lean: the forest itself)
+forest_quantiles <- function(uq, features) {
+  names_used <- uq$quantile_model$forest$independent.variable.names
+  stopifnot(ncol(features) == length(names_used))
+  df <- as.data.frame(features)
+  names(df) <- names_used
+  q <- stats::predict(uq$quantile_model, data = df, type = "quantiles", quantiles = c(0.05, 0.95))$predictions
+  list(low = q[, 1], high = q[, 2])
+}
+
+## The conformal quantile by hand: with n scores sorted, k = ceiling(0.9 *
+## (n + 1)), and the k-th smallest plus 1 - k / n of the step to the next
+hand_c_alpha <- function(scores) {
+  s <- sort(scores)
+  n <- length(s)
+  k <- ceiling(0.9 * (n + 1))
+  stopifnot(k < n)
+  s[k] + (1 - k / n) * (s[k + 1] - s[k])
+}
+
+## A member's interval bounds by hand: the point plus each quantile, less
+## and plus the conformal quantile, ordered, then clamped to the range
+hand_bounds <- function(point, q, c_alpha, bound) {
+  lower <- point + q$low - c_alpha
+  upper <- point + q$high + c_alpha
+  clamp <- function(v) pmin(pmax(v, bound[1]), bound[2])
+  list(lower = clamp(pmin(lower, upper)), upper = clamp(pmax(lower, upper)))
+}
+
+
 ## ---------------------------------------------------------------------------
 ## evaluate()
 ## ---------------------------------------------------------------------------
@@ -364,6 +456,251 @@ describe("evaluate() rebuilt by hand", {
       got  <- unlist(res[, names(want)])
 
       expect_lt(max(abs(got - want)), 1e-8, label = id)
+
+    }
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## fit()
+## ---------------------------------------------------------------------------
+## What fit() computes that is worth rebuilding: the members the ranking
+## picks, its partitions, each member's out-of-fold predictions and CV
+## metrics, its final fit on the test rows, and the intervals' arithmetic.
+## Bookkeeping is not rebuilt: statuses, runtimes, the control and parallel
+## records, the slimmed workflows, and the applicability domain, which has
+## references of its own (test-ad.R). The re-tune is off by default, so each
+## member keeps evaluate()'s count, which the tests assert first.
+
+describe("fit() rebuilt by hand", {
+
+  it("takes as members the two best configurations by the CV RPD rebuilt by hand, best first", {
+
+    skip_unless_slow_tier()
+
+    hand   <- reference_hand()
+    fitted <- reference_fit()$fitted
+
+    cv_rpd <- vapply(hand$cv, `[[`, numeric(1), "cv_rpd")
+    best   <- names(sort(cv_rpd, decreasing = TRUE))[1:2]
+
+    ## Distinct, so the order is the ranking's
+    expect_false(anyDuplicated(sort(cv_rpd, decreasing = TRUE)[1:3]) > 0)
+    expect_identical(fitted$models$rank_metric, "rpd")
+    expect_identical(fitted$models$results$config_id, best)
+    expect_identical(fitted$models$best_config, best[1])
+
+  })
+
+  it("draws its calibration rows, fit rows and folds from the training rows alone, by id on every side", {
+
+    skip_unless_slow_tier()
+
+    ref    <- reference()
+    fitted <- reference_fit()$fitted
+    parts  <- fit_partitions(ref, fitted)
+    fit_id <- parts$fit_rows$sample_id
+    cal_id <- parts$cal_rows$sample_id
+    test   <- parts$test$sample_id
+
+    expect_length(intersect(fit_id, cal_id), 0)
+    expect_setequal(c(fit_id, cal_id), parts$train$sample_id)
+    expect_length(intersect(test, c(fit_id, cal_id)), 0)
+    expect_identical(vapply(fitted$models$uq, `[[`, integer(1), "n_calib"),
+                     stats::setNames(rep(length(cal_id), 2), fitted$models$results$config_id))
+
+    ## The out-of-fold predictions hold each fit row once per member, and no
+    ## calibration or test row
+    oof <- fitted$models$cv_predictions
+    expect_true("sample_id" %in% names(oof))
+    for (id in fitted$models$results$config_id) {
+      own <- oof$sample_id[oof$config_id == id]
+      expect_false(anyDuplicated(own) > 0, label = id)
+      expect_setequal(own, fit_id)
+    }
+    expect_length(intersect(oof$sample_id, c(cal_id, test)), 0)
+
+    ## The folds partition the fit rows
+    held <- lapply(parts$fit_folds$splits, function(s) rsample::assessment(s)$sample_id)
+    expect_false(anyDuplicated(unlist(held)) > 0)
+    expect_setequal(unlist(held), fit_id)
+
+  })
+
+  it("predicts each fit row out of fold as the rebuild does, and scores the folds so", {
+
+    skip_unless_slow_tier()
+
+    ref    <- reference()
+    hand   <- reference_hand()
+    fitted <- reference_fit()$fitted
+    parts  <- fit_partitions(ref, fitted)
+    res    <- fitted$models$results
+    oof    <- fitted$models$cv_predictions
+
+    ## No re-tune ran, so each member is fitted at evaluate()'s count
+    expect_identical(res$retune_moved, c(FALSE, FALSE))
+    expect_true(all(is.na(res$start_grid_size)))
+
+    for (id in res$config_id) {
+
+      folds <- lapply(parts$fit_folds$splits, function(s) {
+        a <- rsample::analysis(s)
+        h <- rsample::assessment(s)
+        m <- hand_member(ref, hand, id, a$sample_id)
+        pred <- m$predict(h$sample_id)
+        list(ids = h$sample_id, pred = pred, rmse = sqrt(mean((pred - h$SOC)^2)),
+             rpd = stats::sd(h$SOC) / sqrt(mean((pred - h$SOC)^2)))
+      })
+
+      ids  <- unlist(lapply(folds, `[[`, "ids"))
+      pred <- unlist(lapply(folds, `[[`, "pred"))
+      own  <- oof[oof$config_id == id, ]
+
+      expect_identical(nrow(own), length(ids))
+      expect_lt(max(abs(own$.pred[match(ids, own$sample_id)] - pred)), 1e-8, label = id)
+      expect_lt(abs(res$cv_rmse_mean[res$config_id == id] - mean(vapply(folds, `[[`, numeric(1), "rmse"))), 1e-8, label = id)
+      expect_lt(abs(res$cv_rpd_mean[res$config_id == id] - mean(vapply(folds, `[[`, numeric(1), "rpd"))), 1e-8, label = id)
+
+    }
+
+  })
+
+  it("fits each member on the fit rows and scores the test rows as their definitions give", {
+
+    skip_unless_slow_tier()
+
+    ref    <- reference()
+    hand   <- reference_hand()
+    fitted <- reference_fit()$fitted
+    parts  <- fit_partitions(ref, fitted)
+    res    <- fitted$models$results
+
+    for (id in res$config_id) {
+
+      m    <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+      want <- hand_metrics(parts$test$SOC, m$predict(parts$test$sample_id))
+      got  <- unlist(res[res$config_id == id, names(want)])
+
+      expect_lt(max(abs(got - want)), 1e-8, label = id)
+
+    }
+
+  })
+
+  it("builds the intervals' scores, conformal quantile and measured coverage as the rebuild does", {
+
+    skip_unless_slow_tier()
+
+    ref    <- reference()
+    hand   <- reference_hand()
+    fitted <- reference_fit()$fitted
+    parts  <- fit_partitions(ref, fitted)
+    bound  <- ref$configured$config$outcome_range
+
+    ## Both members have their intervals, one on the spectra and one on PCA
+    ## scores
+    expect_false(any(vapply(fitted$models$uq, is.null, logical(1))))
+    expect_setequal(ref$configured$config$configs$feature_selection[
+      match(fitted$models$results$config_id, ref$configured$config$configs$config_id)], c("none", "pca"))
+
+    for (id in fitted$models$results$config_id) {
+
+      uq <- fitted$models$uq[[id]]
+      m  <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+
+      ## The signed scores of the calibration residuals
+      cal    <- parts$cal_rows
+      resid  <- cal$SOC - m$predict(cal$sample_id)
+      q      <- forest_quantiles(uq, m$features(cal$sample_id))
+      scores <- pmax(q$low - resid, resid - q$high)
+      expect_lt(max(abs(uq$scores - scores)), 1e-8, label = id)
+
+      ## The bounds on the test rows from the conformal quantile, and how
+      ## many test outcomes they cover
+      test   <- parts$test
+      bounds <- hand_bounds(m$predict(test$sample_id), forest_quantiles(uq, m$features(test$sample_id)),
+                            hand_c_alpha(scores), bound)
+      expect_identical(uq$n_test, nrow(test))
+      expect_equal(uq$test_coverage, mean(test$SOC >= bounds$lower & test$SOC <= bounds$upper))
+      expect_lt(abs(uq$test_mean_width - mean(bounds$upper - bounds$lower)), 1e-8, label = id)
+
+    }
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## predict()
+## ---------------------------------------------------------------------------
+
+describe("predict() rebuilt by hand", {
+
+  ## The held-back spectra through the rebuild's preprocessing, from the
+  ## simulated table itself
+  new_model_matrix <- function(ref) {
+    sim <- ref$sim$spectra[-ref$rows, ]
+    wn  <- grep("^wn_", names(sim), value = TRUE)
+    X   <- as.matrix(sim[, wn])
+    rownames(X) <- sim$sample_id
+    hand_snv_deriv1(hand_resample(X, as.numeric(sub("^wn_", "", wn)))$x)
+  }
+
+  it("predicts new spectra by each member as the rebuild does", {
+
+    skip_unless_slow_tier()
+
+    ref     <- reference()
+    hand    <- reference_hand()
+    out     <- reference_fit()
+    fitted  <- out$fitted
+    parts   <- fit_partitions(ref, fitted)
+    x_new   <- new_model_matrix(ref)
+
+    for (id in fitted$models$results$config_id) {
+
+      m    <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+      pred <- m$predict(x_new)
+      got  <- out$predicted[[id]]
+
+      ## Every prediction is under the response bound, so the bound's
+      ## winsorizing is not what is compared
+      expect_lt(max(pred), fitted$models$response_bound, label = id)
+
+      expect_identical(got$sample_id, rownames(x_new))
+      expect_lt(max(abs(got$.pred - pred)), 1e-8, label = id)
+
+    }
+
+  })
+
+  it("gives new spectra the interval the rebuild builds from the stored forest", {
+
+    skip_unless_slow_tier()
+
+    ref    <- reference()
+    hand   <- reference_hand()
+    out    <- reference_fit()
+    fitted <- out$fitted
+    parts  <- fit_partitions(ref, fitted)
+    x_new  <- new_model_matrix(ref)
+
+    for (id in fitted$models$results$config_id) {
+
+      uq     <- fitted$models$uq[[id]]
+      m      <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
+      bounds <- hand_bounds(m$predict(x_new), forest_quantiles(uq, m$features(x_new)),
+                            hand_c_alpha(uq$scores), ref$configured$config$outcome_range)
+      got    <- out$predicted[[id]]
+
+      expect_false(anyNA(got$.pred_lower))
+      expect_lt(max(abs(got$.pred_lower - bounds$lower)), 1e-8, label = id)
+      expect_lt(max(abs(got$.pred_upper - bounds$upper)), 1e-8, label = id)
 
     }
 
