@@ -569,7 +569,7 @@ describe("evaluate() - allow_par without a usable backend", {
 
 describe("evaluate() - the parallel axis's setup", {
 
-  it("names the axis, the daemons and their count, records them, and pins the threads only while it runs", {
+  it("names the layout and the daemons, records them, and pins the threads only while it runs", {
 
     ## The backend and the runner mocked: the runner records the thread
     ## option it sees and stops the run once the header is out
@@ -598,7 +598,7 @@ describe("evaluate() - the parallel axis's setup", {
       manifest <- readRDS(file.path(dir, "eval_manifest.rds"))
 
       list(line     = grep("Parallel:", out, value = TRUE, fixed = TRUE),
-           manifest = manifest[c("plan", "workers", "axis")],
+           manifest = manifest[c("workers", "layout")],
            inside   = inside)
 
     }
@@ -613,9 +613,9 @@ describe("evaluate() - the parallel axis's setup", {
     expect_identical(sequential$line, character())
 
     ## allow_par = FALSE never reads the daemons
-    expect_identical(two$manifest, list(plan = "mirai", workers = 2L, axis = "resamples"))
-    expect_identical(sequential$manifest,
-                     list(plan = "sequential", workers = 1L, axis = "sequential"))
+    expect_identical(two$manifest$workers, 2L)
+    expect_identical(two$manifest$layout$width, 2L)
+    expect_identical(sequential$manifest, list(workers = 1L, layout = NULL))
 
     ## One thread a daemon on the resamples axis; a run in this session sets
     ## it to control_horizons(threads = ), one by default (#114). Either
@@ -684,8 +684,8 @@ describe("evaluate() - the parallel axis's setup", {
                      "│  Parallel: off, since debug runs in this session")
 
     manifest <- readRDS(file.path(dir, "eval_manifest.rds"))
-    expect_identical(manifest[c("allow_par", "axis", "plan", "workers")],
-                     list(allow_par = TRUE, axis = "sequential", plan = "sequential", workers = 1L))
+    expect_identical(manifest[c("allow_par", "workers", "layout")],
+                     list(allow_par = TRUE, workers = 1L, layout = NULL))
 
   })
 
@@ -990,8 +990,6 @@ describe("evaluate() - configs axis", {
     ## configs axis carry the same settings as the manifest.
     expect_true(all(vapply(result$evaluation$results$settings, identical,
                            logical(1), manifest$settings)))
-    expect_equal(manifest$axis, "configs")
-    expect_equal(manifest$plan, "mirai")
     expect_identical(manifest$workers, 2L)
     expect_null(manifest$outer)
     expect_null(manifest$inner)
@@ -3003,7 +3001,7 @@ describe("monitor_evaluate()", {
     ## rate, an ETA, the best config and recent completions. The clock and
     ## the screen-clearing form feed are scrubbed.
     manifest <- list(
-      axis = "configs", plan = "mirai", workers = 4L,
+      workers = 4L,
       layout = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L, order = "longest first",
                     reruns = 0L),
       pending_ids = sprintf("cfg_%03d", 1:4), cv_folds = 5L,
@@ -3059,8 +3057,6 @@ describe("monitor_evaluate()", {
     ## config still to finish.
     path     <- file.path(tmpdir, "eval_manifest.rds")
     manifest <- readRDS(path)
-    manifest$axis    <- "configs"
-    manifest$plan    <- "mirai"
     manifest$workers <- 10L
     manifest$layout  <- list(workers_per_config = 1L, width = 1L, groups = 10L, unused = 6L,
                              order = "longest first", reruns = 0L)

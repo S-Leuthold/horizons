@@ -717,7 +717,6 @@ evaluate <- function(x,
   n_daemons <- if (dispatch) connected_daemons() else 0L
   axis      <- resolve_parallel_axis(control$workers_per_config, dispatch, n_daemons)
 
-  plan_label   <- if (axis$axis == "sequential") "sequential" else "mirai"
   plan_workers <- if (axis$axis == "sequential") 1L else n_daemons
 
   ## On either axis the daemons run horizons code (the fold preparations'
@@ -1076,12 +1075,12 @@ evaluate <- function(x,
   ## -----------------------------------------------------------------------
   ## Written on EVERY run with an output_dir, whichever axis, and refreshed
   ## each time, so the monitor can watch a resamples-axis or sequential run
-  ## and never reports a stale axis from an earlier run in the same
-  ## directory. It records the axis and the user's daemons, and the training-data
-  ## fingerprint, so the monitor can say which rows the run in this directory
-  ## is scoring, with the data fields and the tuning settings. The monitor
-  ## gates checkpoint rows against them, as evaluate() does, and re-reads the
-  ## manifest on every poll, so it is written atomically. Each
+  ## and never reports a stale layout from an earlier run in the same
+  ## directory. It records the user's daemons and the layout, and the
+  ## training-data fingerprint, so the monitor can say which rows the run in
+  ## this directory is scoring, with the data fields and the tuning settings.
+  ## The monitor gates checkpoint rows against them, as evaluate() does, and
+  ## re-reads the manifest on every poll, so it is written atomically. Each
   ## configuration's expected cost weights the monitor's ETA, and the ids
   ## this run sets out to evaluate keep the ones it resumed out of its rate.
 
@@ -1097,8 +1096,6 @@ evaluate <- function(x,
       metric                       = metric,
       cv_folds                     = cv_folds,
       allow_par                    = allow_par,
-      axis                         = axis$axis,
-      plan                         = plan_label,
       workers                      = plan_workers,
       layout                       = layout,
       no_dispatcher                = no_dispatcher,
