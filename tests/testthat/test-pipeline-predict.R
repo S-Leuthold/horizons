@@ -167,6 +167,17 @@ describe("predict.horizons_fit() - point predictions", {
 
   })
 
+  it("keys the rows of a data frame with no sample_id by their row numbers", {
+
+    bare <- new_df[setdiff(names(new_df), "sample_id")]
+    p    <- NULL
+
+    expect_no_error(p <- predict(fitted_fixture, bare, interval = FALSE))
+    expect_identical(p$sample_id, as.character(seq_len(nrow(new_df))))
+    expect_true(all(is.finite(p$.pred)))
+
+  })
+
 })
 
 
@@ -1866,6 +1877,17 @@ describe("predict.horizons_fit() - each configuration is one unit", {
 
   it("aborts with the failure in results when the configuration asked for cannot predict", {
 
+    ## Its predictions cannot be back-transformed: the step is named
+    err <- testthat::with_mocked_bindings(
+      expect_error(predict(fitted_fixture, new_df, interval = FALSE),
+                   class = "horizons_error_prediction_failed"),
+      back_transform_predictions = function(...) stop("the inverse broke")
+    )
+
+    expect_identical(err$results$step, "back_transform")
+    expect_match(err$results$error_message, "^Back-transformation failed: the inverse broke")
+
+    ## Its engine cannot predict
     local_mocked_s3_method("predict", "workflow", function(object, new_data, ...) {
       stop("the engine broke")
     })
@@ -1917,6 +1939,23 @@ describe("predict.horizons_fit() - each configuration is one unit", {
     expect_true(all(is.finite(p$.pred)))
     expect_true(all(c(".ad_distance", ".ad_flag") %in% names(p)))
     expect_true(all(is.na(p$.ad_distance) & is.na(p$.ad_flag)))
+
+  })
+
+  it("raises a warning the applicability domain raised, as the configuration's, and keeps its distances", {
+
+    real_ad <- predict_ad
+    local_mocked_bindings(predict_ad = function(...) {
+      warning("the domain is thin")
+      real_ad(...)
+    })
+
+    got <- collect_warnings(predict(fitted_fixture, new_df, interval = FALSE))
+    p   <- got$value
+
+    expect_true(all(is.finite(p$.ad_distance)))
+    expect_true(any(grepl("the domain is thin", vapply(got$warnings, conditionMessage, character(1)),
+                          fixed = TRUE)))
 
   })
 
