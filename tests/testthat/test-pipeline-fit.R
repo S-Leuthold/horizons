@@ -2061,10 +2061,13 @@ describe("check_degradation()", {
   it("scores a bootstrap resample with no error as an infinite RPD", {
 
     ## Nine of ten predictions are exact, so about a third of the resamples
-    ## draw only those: their RMSE is 0 and their RPD infinite, which sets
-    ## the interval's upper bound, so the fit is not flagged
+    ## draw only those: their RMSE is 0 and their RPD infinite. The tenth is
+    ## off by 30, so every other resample's RMSE is at least 9.4 and no
+    ## resample's SD reaches 14.3: their RPDs are all below the CV mean of 4,
+    ## whatever the draws, and only the infinite ones set the interval's upper
+    ## bound above it, so the fit is not flagged
     t10 <- c(5, 8, 11, 14, 17, 20, 23, 26, 29, 32)
-    p10 <- t10 + c(rep(0, 9), 3)
+    p10 <- t10 + c(rep(0, 9), 30)
     out <- NULL
 
     expect_no_error(out <- withr::with_seed(1, check_degradation(cv_4, t10, p10)))

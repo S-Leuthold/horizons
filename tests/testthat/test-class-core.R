@@ -777,7 +777,7 @@ test_that("an unregistered analysis column is refused, naming it", {
 
 })
 
-test_that("a non-predictor role_map row with no analysis column is refused, naming it", {
+test_that("a role_map row with no analysis column is refused, naming it, a predictor or any other role", {
 
   ## Arrange — the reverse of the presence check above: role_map registers
   ## an outcome and a meta column the table does not have, and a predictor,

@@ -1535,10 +1535,12 @@ describe("fit_single_config() - the re-tune off", {
 
     skip_if_not_installed("Boruta")
 
-    ## The setup evaluate_single_config()'s test reads: 80 bands at run seed
-    ## 5, where a final fit drawing a selection of its own keeps other bands
-    ## under both selections (of seeds 1 to 5 and 7, the only one; at 3 and
-    ## 7 under Boruta alone)
+    ## The setup evaluate_single_config()'s test reads (80 bands), here at
+    ## run seed 5: of seeds 1 to 5 and 7, the only one where a final fit
+    ## drawing a selection of its own keeps other bands under both
+    ## selections (3 and 7 do under Boruta alone). The seed the final fit's
+    ## selection draws under is checked without the draws in the stages'
+    ## units, below
     real_prep <- prep_fold_entry
     real_rep  <- selection_reports
     seen      <- new.env()
@@ -2211,18 +2213,22 @@ describe("fit_single_config() - the stages' units", {
 
   })
 
-  it("starts each stage from its own seed, and gives the final fit's engine that stage's seed", {
+  it("starts each stage from its own seed, gives the final fit's engine that stage's seed, and its recipe the training part's selection seed", {
 
     shared         <- fsc()
     config         <- make_fit_config()
     real_grid      <- build_warmstart_grid
     real_check     <- check_degradation
+    real_recipe    <- build_recipe
     real_resamples <- tune::fit_resamples
     real_tune_grid <- tune::tune_grid
     at             <- list()
 
     ## The re-tune on, so its starting grid is drawn: one Bayesian iteration,
-    ## the budget rule held off
+    ## the budget rule held off. The configuration's own recipe is the one
+    ## built on untransformed rows (a fold's prep builds on transformed ones);
+    ## the selection seed it is given is recorded, whether or not its
+    ## selection draws
     local_mocked_bindings(
       BAYES_POINTS_PER_PARAM = 0L,
       build_warmstart_grid = function(...) {
@@ -2232,6 +2238,10 @@ describe("fit_single_config() - the stages' units", {
       check_degradation = function(...) {
         at$degradation <<- get(".Random.seed", envir = globalenv())
         real_check(...)
+      },
+      build_recipe = function(..., transformed = FALSE, selection_seed = NULL) {
+        if (!transformed) at$recipe_seed <<- c(at$recipe_seed, selection_seed)
+        real_recipe(..., transformed = transformed, selection_seed = selection_seed)
       }
     )
 
@@ -2280,6 +2290,11 @@ describe("fit_single_config() - the stages' units", {
 
     engine <- workflows::extract_spec_parsnip(result$fitted_workflow)$eng_args
     expect_identical(rlang::eval_tidy(engine$seed), unit_seed(42L, c("fit", config$config_id, "final-fit")))
+
+    ## The configuration's recipe is built once, with the seed the training
+    ## part's prep draws its selection under, so its final fit selects what
+    ## that prep selected
+    expect_identical(at$recipe_seed, selection_seed(42L, "fit", config, "training"))
 
   })
 

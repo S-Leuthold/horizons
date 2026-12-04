@@ -1026,6 +1026,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
 
     expect_s3_class(err, "horizons_error_run")
     expect_match(conditionMessage(err), "a fit failed inside tune", fixed = TRUE)
+    expect_match(conditionMessage(err), "the engine broke on one fold of a Bayesian candidate", fixed = TRUE)
 
   })
 
