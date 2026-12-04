@@ -771,6 +771,17 @@ describe("evaluate_single_config() chooses only among candidates scored on every
 
   setup <- make_failure_setup()
 
+  it("fails a configuration whose every fit failed, saying so before tune's own line", {
+
+    local_mocked_bindings(glmnet = function(...) stop("the engine always breaks"), .package = "glmnet")
+
+    result <- suppressWarnings(run_evaluate("elastic_net", setup))
+
+    expect_identical(result$status, "failed")
+    expect_match(result$error_message, "^Grid search failed: all models failed during CV \u2014 ")
+
+  })
+
   it("fails a configuration whose every candidate failed on a fold, rather than ranking it on the rest", {
 
     ## The engine fails on the one fold whose analysis rows lack the first

@@ -521,13 +521,31 @@ describe("set.seed()", {
     drawn <- as.integer(sub("^.*Seed: ([0-9]+),.*$", "\\1", line))
 
     expect_length(line, 1L)
-    expect_match(line, paste0("`seed = ", drawn, "` repeats this run"), fixed = TRUE)
+    expect_identical(line, paste0("\u2502  Seed: ", drawn, ", drawn from the session; `seed = ", drawn, "` repeats this run"))
     expect_identical(drawn, ev$evaluation$seed)
     expect_identical(eval_rows(rng_evaluate(cheap(), seed = drawn)), eval_rows(ev))
 
     ## A seed given is not printed
     given <- utils::capture.output(suppressWarnings(evaluate(cheap(), prune = FALSE, seed = 5L, control = loud)))
     expect_false(any(grepl("Seed:", given, fixed = TRUE)))
+
+  })
+
+  it("prints the seed fit() drew, started cold and unseeded, in the same line", {
+
+    obj <- make_eval_object(n = 60, n_configs = 1)
+    obj$config$tuning$final_bayesian_iter <- 0L
+
+    tree <- withr::with_seed(3, utils::capture.output(
+      fx <- suppressWarnings(fit(obj, compute_uq = FALSE, compute_ad = FALSE,
+                                 control = control_horizons(verbose = TRUE)))
+    ))
+
+    line  <- grep("Seed: [0-9]+, drawn from the session", tree, value = TRUE)
+    drawn <- fx$models$seed
+
+    expect_length(line, 1L)
+    expect_identical(line, paste0("\u2502  Seed: ", drawn, ", drawn from the session; `seed = ", drawn, "` repeats this run"))
 
   })
 

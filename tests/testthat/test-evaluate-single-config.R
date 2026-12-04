@@ -98,6 +98,8 @@ describe("evaluate_single_config() - success path", {
     expect_identical(result$error_message, NA_character_)
     expect_true(result$runtime_secs > 0)
     expect_equal(result$config_id, "test_cfg_001")
+    ## A clean run has no warning to record
+    expect_null(result$warnings[[1]])
 
   })
 
@@ -147,9 +149,11 @@ describe("evaluate_single_config() - success path", {
   it("writes nothing to the console, on either stream, leaving what it has to say on the row", {
 
     ## rf preps the recipe for its mtry bound, and collects that prep's
-    ## garbage before tuning: the collection must not report itself either.
-    ## R's own reports go to the message stream without a condition, so
-    ## the stream itself is captured.
+    ## garbage before tuning, and again after its Bayesian search: the
+    ## collections must not report themselves either. R's own reports go to
+    ## the message stream without a condition, so the stream itself is
+    ## captured. One Bayesian iteration, the budget rule held off.
+    local_mocked_bindings(BAYES_POINTS_PER_PARAM = 0L)
     setup  <- make_eval_setup()
     result <- NULL
 
@@ -161,7 +165,7 @@ describe("evaluate_single_config() - success path", {
           cv_folds      = setup$folds,
           role_map      = setup$role_map,
           grid_size     = 2,
-          bayesian_iter = 0,
+          bayesian_iter = 1,
           seed          = 42L
         )
       ),
@@ -169,6 +173,7 @@ describe("evaluate_single_config() - success path", {
     )
 
     expect_identical(result$status, "success")
+    expect_gt(result$bayes_iter, 0L)
     expect_identical(stdout_lines, character(0))
     expect_identical(stderr_lines, character(0))
 
@@ -983,6 +988,47 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
 
   })
 
+  it("stops under debug when a candidate the search proposed fails on one fold, with tune's error", {
+
+    skip_unless_slow_tier()
+
+    ## The engine fails, in the search only, on the one fold whose analysis
+    ## rows lack the first training row: tune keeps the candidate's other
+    ## folds and a note for that one. The search is the two iterations
+    ## asked for, the budget rule held off.
+    local_mocked_bindings(BAYES_POINTS_PER_PARAM = 0L)
+    in_search   <- FALSE
+    value       <- rsample::training(setup$split)$SOC[1]
+    real_glmnet <- glmnet::glmnet
+    real_bayes  <- tune::tune_bayes
+    local_mocked_bindings(glmnet = function(x, y, ...) {
+      if (in_search && length(y) > 15 && !any(y == value)) {
+        stop("the engine broke on one fold of a Bayesian candidate")
+      }
+      real_glmnet(x, y, ...)
+    }, .package = "glmnet")
+    local_mocked_bindings(tune_bayes = function(...) {
+      in_search <<- TRUE
+      on.exit(in_search <<- FALSE)
+      real_bayes(...)
+    }, .package = "tune")
+
+    err <- tryCatch(suppressWarnings(evaluate_single_config(
+      config_row    = make_eval_config(model = "elastic_net"),
+      split         = setup$split,
+      cv_folds      = setup$folds,
+      role_map      = setup$role_map,
+      grid_size     = 3,
+      bayesian_iter = 2,
+      seed          = 42L,
+      debug         = TRUE
+    )), error = function(e) e)
+
+    expect_s3_class(err, "horizons_error_run")
+    expect_match(conditionMessage(err), "a fit failed inside tune", fixed = TRUE)
+
+  })
+
   it("counts a candidate the search proposed that failed in every fold among the candidates left out", {
 
     ## As above: tune drops each Bayesian candidate, and its iteration log is
@@ -1268,6 +1314,14 @@ describe("evaluate_single_config() - each stage's failure exit", {
 
   })
 
+  it("names the parameter finalization when the configured ranges cannot be applied", {
+
+    local_mocked_bindings(apply_tune_ranges = function(...) stop("the ranges broke"))
+
+    expect_failed_at(run_on_shared(), "Parameter finalization", "the ranges broke")
+
+  })
+
   it("names the configuration's evaluation when a failure arises outside every stage", {
 
     ## The tuning metric set is built between the labelled stages
@@ -1404,6 +1458,14 @@ describe("evaluate_single_config() - each stage's failure exit", {
     })
 
     expect_failed_at(run_on_shared(), "Back-transformation", "the inverse broke")
+
+  })
+
+  it("names the test metrics when the test rows cannot be scored", {
+
+    local_mocked_bindings(compute_original_scale_metrics = function(...) stop("the test rows could not be scored"))
+
+    expect_failed_at(run_on_shared(), "Test metrics", "the test rows could not be scored")
 
   })
 
