@@ -10,6 +10,19 @@
       i Source IDs: "s001", "s002", "s003".
       i This looks like a case mismatch: try `mutate(source, sample_id = tolower(sample_id))`.
 
+# add_response() reports and records non-missing counts, not only key matches (#39)
+
+    Code
+      invisible(add_response(hd, lab, variable = c("clay", "oc"), verbose = TRUE))
+    Output
+      ├─ Adding response data...
+      │  ├─ Source: tibble
+      │  ├─ Matched: 4/4 samples
+      │  └─ Variables:
+      │     ├─ clay: 2/4 non-missing
+      │     └─ oc: 4/4 non-missing
+      │
+
 # add_response() refuses a variable of numbers carrying a class, naming the column and its class
 
     Code

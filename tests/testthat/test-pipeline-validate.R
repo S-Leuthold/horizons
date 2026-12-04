@@ -575,6 +575,9 @@ describe("validate() outcome checks", {
     p003 <- result$validation$checks[result$validation$checks$check_id == "P003", ]
     expect_equal(p003$status, "pass")
 
+    ## The variance, to four significant digits, as the tree prints it
+    expect_identical(p003$value, "26.61")
+
   })
 
   test_that("P003 fails with constant outcome -> passed=FALSE", {
@@ -1601,6 +1604,9 @@ describe("validate() passed logic and CLI output", {
 
     expect_true(result$validation$passed)
 
+    ## and the tree's status says it passed with warnings
+    expect_snapshot(validate(make_configured_hd(n_samples = 40, cv_folds = 2L), verbose = TRUE))
+
   })
 
   test_that("passed=TRUE with only INFOs (outliers detected)", {
@@ -1813,6 +1819,27 @@ describe("validate() and the structural validator", {
       capture.output(validate(hd)),
       class = "horizons_error_validation"
     )
+
+  })
+
+  test_that("validate() refuses to return an object its own removal broke (#24)", {
+
+    ## Arrange — the row helper that removes the outliers gives back an
+    ## object with one sample id twice. validate()'s own checks never read
+    ## the ids; the end-of-verb validate_horizons_data() call is what
+    ## catches it.
+    real <- subset_rows
+    local_mocked_bindings(subset_rows = function(...) {
+      out <- real(...)
+      out$data$analysis$sample_id[2] <- out$data$analysis$sample_id[1]
+      out
+    })
+
+    ## Act & Assert ------------------------------------------------------------
+
+    err <- expect_error(quiet_validate(make_configured_hd(), remove_outliers = "spectral"),
+                        class = "horizons_error_validation")
+    expect_true(any(grepl("Duplicate sample_id values: ", err$findings, fixed = TRUE)))
 
   })
 

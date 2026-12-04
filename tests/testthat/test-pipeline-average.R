@@ -789,6 +789,9 @@ test_that("average()'s QC sub-tree has a line for every group, a sample kept fla
     "│  │  └─ 3 samples retained"
   ))
 
+  ## The whole tree
+  expect_snapshot(invisible(average(hd, verbose = TRUE)))
+
 })
 
 test_that("average() leaves a flagged replicate out of QC and the mean, and flags a sample only when every replicate is (#226)", {
@@ -849,6 +852,13 @@ test_that("average() counts a dropped sample's flagged replicate once, as left o
   out <- capture.output(average(hd, on_all_outliers = "drop", verbose = TRUE))
   expect_true(any(grepl("dropped, 2 replicates removed", out, fixed = TRUE)))
   expect_true(any(grepl("Flagged (.flag): 1 replicate left out", out, fixed = TRUE)))
+
+  ## Kept to its best replicate instead, S1 is one of the two QC could
+  ## correlate, never the flagged one; of two, the first is kept (#109)
+  kept <- average(hd, on_all_outliers = "keep_best", verbose = FALSE)
+  wn   <- grep("^wn_", names(hd$data$analysis), value = TRUE)
+  expect_equal(unlist(kept$data$analysis[kept$data$analysis$sample_id == "S1", wn]),
+               unlist(hd$data$analysis[2, wn]))
 
 })
 

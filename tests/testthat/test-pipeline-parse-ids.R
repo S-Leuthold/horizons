@@ -326,6 +326,10 @@ test_that("parse_ids() patterns mode ignores unnamed patterns", {
   expect_identical(names(unnamed$data$analysis), names(hd$data$analysis))
   expect_identical(unnamed$data$analysis$sample_id, "prefix_VALUE_suffix")
 
+  ## and its note gives the patterns as they were typed, with no names
+  expect_match(log_rows_added(hd, unnamed)$message,
+               'the patterns `c("prefix_", "[A-Z]+", "_suffix")`:', fixed = TRUE)
+
 })
 
 
@@ -883,5 +887,9 @@ test_that("apply_patterns() returns NA for non-matches", {
 
   expect_equal(result$first[1], "A")
   expect_true(is.na(result$first[2]))
+
+  ## A match must reach the end of the filename
+  expect_identical(horizons:::apply_patterns(c("S12", "S12_extra"), c(sampleid = "S\\d+"))$sampleid,
+                   c("S12", NA))
 
 })

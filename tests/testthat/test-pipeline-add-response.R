@@ -443,6 +443,13 @@ test_that("add_response() refuses a source key of another type at its door, nami
                          variable = "SOC", by = "site", verbose = FALSE)
   expect_identical(joined$data$analysis$SOC, c(1.2, 3.4, 5.6))
 
+  ## A number key that carries names (as sapply() or setNames() give one)
+  ## is checked on its type alone, and joins
+  named <- tibble::tibble(site = c(a = 3, b = 1, c = 2), SOC = c(5.6, 1.2, 3.4))
+  expect_identical(names(named$site), c("a", "b", "c"))
+  expect_no_error(joined <- add_response(hd_int, named, variable = "SOC", by = "site", verbose = FALSE))
+  expect_identical(joined$data$analysis$SOC, c(1.2, 3.4, 5.6))
+
   joined <- add_response(make_test_hd(), tibble::tibble(sample_id = factor(c("S001", "S002", "S003")), SOC = c(1.2, 3.4, 5.6)),
                          variable = "SOC", verbose = FALSE)
   expect_identical(joined$data$analysis$SOC, c(1.2, 3.4, 5.6))
@@ -689,6 +696,9 @@ test_that("add_response() reports and records non-missing counts, not only key m
 
   ## Rows are kept; NA outcomes are dropped per outcome when modelled
   expect_equal(nrow(result$data$analysis), 4)
+
+  ## The whole tree, a line per variable
+  expect_snapshot(invisible(add_response(hd, lab, variable = c("clay", "oc"), verbose = TRUE)))
 
 })
 
