@@ -130,6 +130,19 @@ test_that("nearest_neighbours() chunked equals unchunked", {
   expect_identical(a$ids, b$ids)
   expect_equal(a$dist, b$dist, tolerance = 1e-12)
 
+  ## Each chunk's distances are released once they are read: its targets'
+  ## distances to every pool row, 8 bytes each
+  released <- numeric(0)
+  local_mocked_bindings(collect_released = function(bytes, at = SELECT_COLLECT_BYTES) {
+    released <<- c(released, bytes)
+    invisible(FALSE)
+  })
+
+  nearest_neighbours(s$St, s$Sp, k = 7L, metric = "euclidean", chunk_size = 3L)
+
+  sizes <- lengths(split(seq_len(nrow(s$St)), ceiling(seq_len(nrow(s$St)) / 3L)))
+  expect_identical(released, 8 * nrow(s$Sp) * as.numeric(sizes))
+
 })
 
 
@@ -137,6 +150,9 @@ test_that("collect_released() collects from its threshold and not below it", {
 
   expect_false(collect_released(1, at = 2))
   expect_true(collect_released(2, at = 2))
+
+  ## and collects silently
+  expect_identical(utils::capture.output(collect_released(2, at = 2), type = "message"), character(0))
 
   ## A small call's chunks are left to R
   expect_false(collect_released(SELECT_COLLECT_BYTES - 1))
@@ -859,6 +875,7 @@ test_that("cluster_targets() moves each target of a cluster under the floor to i
   expect_identical(out$k, 2L)
   expect_identical(out$k_chosen, 3L)
   expect_match(out$reason, "merg")
+  expect_identical(out$reason, "specified chose 3, 2 after merging clusters under 3")
   expect_true(all(table(out$assignment) >= 3L))
 
   ## The target left alone joins the rest of its family, the nearest

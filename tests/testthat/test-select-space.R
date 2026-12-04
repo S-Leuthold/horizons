@@ -185,9 +185,18 @@ test_that("build_similarity_space() default reproduces the experiment's PCA spac
   fx <- select_fixture(n_pool = 60)
   pm <- axis_matrix(fx$pool)
 
+  ## The raw spectra the transform read are released before the
+  ## decomposition: their rows by their wavenumbers, 8 bytes each
+  released <- numeric(0)
+  local_mocked_bindings(collect_released = function(bytes, at = SELECT_COLLECT_BYTES) {
+    released <<- c(released, bytes)
+    invisible(FALSE)
+  })
+
   sp  <- space_on(pm$matrix, pm$wavenumbers, sdev_floor = 0)
   ref <- reference_space(pm$matrix, pm$wavenumbers)
 
+  expect_identical(released, 8 * nrow(pm$matrix) * length(pm$wavenumbers))
   expect_s3_class(sp, "horizons_similarity_space")
   expect_identical(sp$ncomp, ref$ncomp)
   expect_identical(sp$wavenumbers, ref$wn)
