@@ -780,27 +780,30 @@ test_that("an unregistered analysis column is refused, naming it", {
 test_that("a non-predictor role_map row with no analysis column is refused, naming it", {
 
   ## Arrange — the reverse of the presence check above: role_map registers
-  ## an outcome and a meta column the table does not have. Predictors have
-  ## their own check; this is the one for every other role.
+  ## an outcome and a meta column the table does not have, and a predictor,
+  ## which has its own check. The validator collects both findings.
   test_analysis <- tibble::tibble(
     sample_id = c("A", "B"),
     `4000`    = c(0.1, 0.2)
   )
 
   test_role_map <- tibble::tibble(
-    variable = c("sample_id", "4000", "clay", "plot"),
-    role     = c("id", "predictor", "outcome", "meta")
+    variable = c("sample_id", "4000", "3998", "clay", "plot"),
+    role     = c("id", "predictor", "predictor", "outcome", "meta")
   )
 
   obj <- new_horizons_data(analysis = test_analysis, role_map = test_role_map)
 
   ## Act & Assert
-  expect_error(
-    validate_horizons_data(obj),
-    "Non-predictor columns in role_map missing from analysis: \"clay\", \"plot\"",
-    fixed = TRUE,
-    class = "horizons_error_validation"
-  )
+  err <- tryCatch(validate_horizons_data(obj), error = function(e) e)
+
+  expect_s3_class(err, "horizons_error_validation")
+  expect_match(conditionMessage(err),
+               "Non-predictor columns in role_map missing from analysis: \"clay\", \"plot\"",
+               fixed = TRUE)
+  expect_match(conditionMessage(err),
+               "Predictors in role_map missing from analysis: 3998",
+               fixed = TRUE)
 
 })
 
@@ -2099,6 +2102,13 @@ test_that("validate_horizons_ensemble rejects malformed data-frame slots", {
   no_row <- make_valid_ensemble()
   no_row$ensemble$oof_predictions <- tibble::tibble(.pred = 1, truth = 1)
   expect_error(validate_horizons_ensemble(no_row),
+               "oof_predictions must be NULL or a data frame with .row, .pred, truth",
+               fixed = TRUE, class = "horizons_error_validation")
+
+  ## oof_predictions missing truth
+  no_oof_truth <- make_valid_ensemble()
+  no_oof_truth$ensemble$oof_predictions <- tibble::tibble(.row = 1:2, .pred = c(1.2, 2.1))
+  expect_error(validate_horizons_ensemble(no_oof_truth),
                "oof_predictions must be NULL or a data frame with .row, .pred, truth",
                fixed = TRUE, class = "horizons_error_validation")
 
@@ -3522,6 +3532,14 @@ test_that("summary() gives the best configuration with its model, its CV and tes
 
   fx$models$results$status[3] <- "failed"
   expect_identical(results_line(fx), "   ├─ Results: 2 success, 1 failed")
+
+  ## No configuration succeeded: the evaluation names no best one, though
+  ## the object still carries the id
+  fx$evaluation$results$status <- "pruned"
+  section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
+
+  expect_true(any(grepl("Results: 0 success", section, fixed = TRUE)))
+  expect_false(any(grepl("Best:", section, fixed = TRUE)))
 
 })
 
