@@ -199,6 +199,21 @@ describe("isolated_fit()", {
 
   })
 
+  it("names the fit by its engine, for the message of a process that ends without its result", {
+
+    said <- NULL
+
+    local_mocked_bindings(run_isolated = function(expr, args = list(), what, options = list(), ...) {
+      said <<- what
+      rlang::abort("sent", class = "isolated_sent")
+    })
+
+    expect_error(isolated_fit(x = 1, .isolated_fit = c(fun = "identity"), .isolated_engine = "Cubist"),
+                 class = "isolated_sent")
+    expect_identical(said, "a Cubist fit")
+
+  })
+
 })
 
 describe("a cubist fit through define_model_spec()", {
@@ -261,6 +276,8 @@ describe("the progress tree and the log on isolated fits", {
     expect_identical(rows$type, "note")
     expect_identical(rows$ids, list("cubist"))
     expect_match(rows$message, "\"cubist\" was fitted in the process that ran it, as `control_horizons(isolate = FALSE)` asked",
+                 fixed = TRUE)
+    expect_match(rows$message, "asked, rather than each fit in a process of its own, so its results can depend on the fits made before them there.",
                  fixed = TRUE)
 
   })
