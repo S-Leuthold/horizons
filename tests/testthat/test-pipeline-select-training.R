@@ -220,6 +220,14 @@ test_that("select_training() refuses a library it cannot resolve at its door, be
 
   }
 
+  ## A library object whose pool is data passes the door, on to the
+  ## targets' validation
+  ok  <- structure(list(pool = fx$pool, record = library_record("object")),
+                   class = "horizons_library")
+  err <- tryCatch(select_training(fx$targets, ok, k = 5), error = function(e) e)
+
+  expect_match(conditionMessage(err), "the targets were validated", fixed = TRUE)
+
 })
 
 
@@ -745,6 +753,10 @@ test_that("the unit check catches a log-base difference and lets an instrument g
   expect_false(check_photometric_units(M, M * 2.303, ratio = 3)$mismatch)
   expect_true(check_photometric_units(M,  M * 1.5, ratio = 1.2)$mismatch)
 
+  ## One side with no spread at all is as far off as a fold can be
+  C <- M - stats::median(M)
+  expect_true(check_photometric_units(C, C * 0)$mismatch)
+
   ## Medians that dominate their spread are compared as well, by fold and by
   ## sign. Offset by 10, the fixture's median sits far clear of its IQR, and
   ## the offsets below leave every IQR as it was.
@@ -1068,6 +1080,17 @@ test_that("a mask over most of the similarity space runs, and the tree says how 
   line <- grep("Mask:", txt, value = TRUE)
   expect_match(line, "Mask: removed 36 of the 841 columns of the similarity space", fixed = TRUE)
   expect_no_match(line, "90 %", fixed = TRUE)
+
+  ## With no derivative there is no filter, and no edge for it to trim
+  expect_no_error(
+    txt <- utils::capture.output(
+      suppressWarnings(select_training(fx$targets, fx$pool, k = 5, properties = "clay",
+                                       derivative = 0L, mask = rbind(c(1580, 1720)),
+                                       control = control_horizons(verbose = TRUE)))
+    )
+  )
+  expect_match(grep("Mask:", txt, value = TRUE),
+               "Mask: removed 36 of the 851 columns of the similarity space", fixed = TRUE)
 
   ## And nothing is printed without verbose
   expect_silent(suppressWarnings(select_training(fx$targets, fx$pool, k = 5, properties = "clay",
@@ -2595,7 +2618,7 @@ test_that("the record carries the SG window in cm-1 and the space's floor", {
   ## derivative = 0 means no filter and so no width
   flat <- suppressWarnings(quiet_select(fx, k = 10, derivative = 0L))
   expect_identical(flat$selection$settings$window_cm, NA_real_)
-  expect_true(is.na(flat$selection$settings$window_points))
+  expect_identical(flat$selection$settings$window_points, NA_integer_)
 
   ## The similarity space's noise floor, as applied
   expect_equal(s$sdev_floor, SELECT_SDEV_FLOOR)
