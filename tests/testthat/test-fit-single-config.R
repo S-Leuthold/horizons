@@ -585,6 +585,16 @@ describe("fit_single_config() - failure paths", {
 
   })
 
+  it("names the parameter finalization when the configured ranges cannot be applied", {
+
+    setup <- fsc()$setup
+    local_mocked_bindings(apply_tune_ranges = function(...) stop("the ranges broke"))
+
+    expect_failed_at(run_on_shared(setup), "Parameter finalization", "the ranges broke",
+                     warm_start = NA)
+
+  })
+
   it("names the re-tune when the warm-start search errors", {
 
     setup <- fsc()$setup
@@ -603,6 +613,16 @@ describe("fit_single_config() - failure paths", {
 
     expect_failed_at(run_retuned(setup), "Parameter selection",
                      "the chosen candidate could not be read", warm_start = TRUE, gridded = TRUE)
+
+  })
+
+  it("names the parameter selection when the re-tune's choice cannot be made", {
+
+    setup <- fsc()$setup
+    local_mocked_bindings(choose_member_params = function(...) stop("the choice broke"))
+
+    expect_failed_at(run_retuned(setup), "Parameter selection", "the choice broke",
+                     warm_start = TRUE, gridded = TRUE)
 
   })
 
@@ -652,6 +672,16 @@ describe("fit_single_config() - failure paths", {
 
     expect_failed_at(run_on_shared(setup), "OOF back-transformation", "the OOF inverse broke",
                      warm_start = TRUE)
+
+  })
+
+  it("names the cross-validated metrics when the folds cannot be summarised", {
+
+    setup <- fsc()$setup
+    local_mocked_bindings(over_every_fold = function(...) stop("the folds could not be summarised"))
+
+    expect_failed_at(run_on_shared(setup), "Cross-validated metrics",
+                     "the folds could not be summarised", warm_start = TRUE)
 
   })
 
@@ -715,6 +745,16 @@ describe("fit_single_config() - failure paths", {
     })
 
     expect_failed_at(run_on_shared(setup), "Test metrics", "the test rows could not be scored",
+                     warm_start = TRUE)
+
+  })
+
+  it("names the degradation check when it errors", {
+
+    setup <- fsc()$setup
+    local_mocked_bindings(check_degradation = function(...) stop("the check broke"))
+
+    expect_failed_at(run_on_shared(setup), "Degradation check", "the check broke",
                      warm_start = TRUE)
 
   })
@@ -1107,6 +1147,32 @@ describe("fit_single_config() - measured coverage when it cannot be measured (#1
 
   })
 
+  it("says the interval recipe's bake failed when the test rows cannot be baked for it", {
+
+    ## Every bake after the bundle is built is the test rows' for coverage
+    setup     <- fsc()$setup
+    uq_ran    <- FALSE
+    real_bake <- recipes::bake
+    local_mocked_bindings(fit_uq = function(...) {
+      uq_ran <<- TRUE
+      list(sentinel = "fit_uq() ran")
+    })
+    local_mocked_bindings(bake = function(object, ...) {
+      if (uq_ran) stop("the test rows could not be baked")
+      real_bake(object, ...)
+    }, .package = "recipes")
+
+    result <- run_with_uq(setup)
+
+    expect_equal(result$status, "success")
+    expect_identical(result$uq[names(no_coverage)], no_coverage)
+    expect_identical(skipped_lines(result), paste(
+      "Measured test coverage was not computed: Interval recipe bake failed:",
+      "the test rows could not be baked"
+    ))
+
+  })
+
   it("lets the interval builder's tripwire stop the member", {
 
     setup <- fsc()$setup
@@ -1470,7 +1536,9 @@ describe("fit_single_config() - the re-tune off", {
     skip_if_not_installed("Boruta")
 
     ## The setup evaluate_single_config()'s test reads: 80 bands at run seed
-    ## 1, where a final fit drawing a selection of its own kept other bands
+    ## 5, where a final fit drawing a selection of its own keeps other bands
+    ## under both selections (of seeds 1 to 5 and 7, the only one; at 3 and
+    ## 7 under Boruta alone)
     real_prep <- prep_fold_entry
     real_rep  <- selection_reports
     seen      <- new.env()
@@ -1500,7 +1568,7 @@ describe("fit_single_config() - the re-tune off", {
         best_params_eval    = make_fit_best_params(mtry = 1L),
         final_bayesian_iter = 0L,
         grid_size           = 2L,
-        seed                = 1L
+        seed                = 5L
       ))
 
       expect_identical(result$status, "success", label = selection)
@@ -2145,11 +2213,13 @@ describe("fit_single_config() - the stages' units", {
 
   it("starts each stage from its own seed, and gives the final fit's engine that stage's seed", {
 
-    shared     <- fsc()
-    config     <- make_fit_config()
-    real_grid  <- build_warmstart_grid
-    real_check <- check_degradation
-    at         <- list()
+    shared         <- fsc()
+    config         <- make_fit_config()
+    real_grid      <- build_warmstart_grid
+    real_check     <- check_degradation
+    real_resamples <- tune::fit_resamples
+    real_tune_grid <- tune::tune_grid
+    at             <- list()
 
     ## The re-tune on, so its starting grid is drawn: one Bayesian iteration,
     ## the budget rule held off
@@ -2163,6 +2233,23 @@ describe("fit_single_config() - the stages' units", {
         at$degradation <<- get(".Random.seed", envir = globalenv())
         real_check(...)
       }
+    )
+
+    ## The engine seed the out-of-fold fits and the warm-start grid's search
+    ## are given; the Bayesian stage calls tune_grid() again, so its first
+    ## call is the grid's
+    local_mocked_bindings(
+      fit_resamples = function(object, ...) {
+        at$oof_seed <<- rlang::eval_tidy(workflows::extract_spec_parsnip(object)$eng_args$seed)
+        real_resamples(object, ...)
+      },
+      tune_grid = function(object, ...) {
+        if (is.null(at$grid_seed)) {
+          at$grid_seed <<- rlang::eval_tidy(workflows::extract_spec_parsnip(object)$eng_args$seed)
+        }
+        real_tune_grid(object, ...)
+      },
+      .package = "tune"
     )
 
     result <- withr::with_seed(5, fit_single_config(
@@ -2188,6 +2275,8 @@ describe("fit_single_config() - the stages' units", {
     expect_identical(result$status, "success")
     expect_identical(at$grid, entry("warmstart-grid"))
     expect_identical(at$degradation, entry("degradation"))
+    expect_identical(at$oof_seed, unit_seed(42L, c("fit", config$config_id, "oof")))
+    expect_identical(at$grid_seed, unit_seed(42L, c("fit", config$config_id, "warmstart-tune")))
 
     engine <- workflows::extract_spec_parsnip(result$fitted_workflow)$eng_args
     expect_identical(rlang::eval_tidy(engine$seed), unit_seed(42L, c("fit", config$config_id, "final-fit")))
