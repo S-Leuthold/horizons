@@ -51,7 +51,7 @@ Imports:
     tibble,
     tidyr,
     tools,
-    tune (>= 2.0.0),
+    tune (>= 2.1.0),
     utils,
     workflows,
     xgboost,
