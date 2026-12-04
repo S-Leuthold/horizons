@@ -60,10 +60,11 @@ create_test_spectra <- function(n_samples    = 10,
 
 test_that("standardize() rejects non-horizons_data input", {
 
-  expect_error(
-    standardize(data.frame(x = 1:10)),
-    class = "horizons_error_input"
-  )
+  err <- tryCatch(standardize(data.frame(x = 1:10)), error = function(e) e)
+
+  expect_s3_class(err, "horizons_error_input")
+  expect_match(conditionMessage(err), "`x` must be a horizons_data object, not a data frame.",
+               fixed = TRUE)
 
   expect_error(
     standardize(list(a = 1)),
@@ -780,6 +781,13 @@ test_that("force = TRUE with every operation off keeps the grid an earlier call 
   expect_equal(again$data$standardization$wavelength_range,
                on_4$data$standardization$wavelength_range)
 
+  ## On spectra never standardized, force = TRUE re-standardizes nothing, and
+  ## the log says only what the call did
+  hd     <- make_axis_spectra(OFFGRID_WN)
+  plain  <- no_output(standardize(hd, resample = 4))
+  forced <- no_output(standardize(hd, resample = 4, force = TRUE))
+  expect_identical(log_rows_added(hd, forced)$message, log_rows_added(hd, plain)$message)
+
 })
 
 
@@ -1146,6 +1154,10 @@ test_that("standardize() keeps and flags a flat spectrum and one with a missing 
   expect_identical(out$data$analysis$.flag, c(NA, "standardize", "standardize", NA))
   expect_identical(out$data$role_map$role[out$data$role_map$variable == ".flag"], "meta")
   expect_identical(flagged_rows(out$data$analysis), c(FALSE, TRUE, TRUE, FALSE))
+
+  ## The flag column sits just ahead of the axis
+  expect_identical(match(".flag", names(out$data$analysis)) + 1L,
+                   match(axis_columns(out$data$role_map)[1], names(out$data$analysis)))
 
   ## One warning, counting each reason, written to the log first
   msg <- gsub("\\s+", " ", conditionMessage(w))
@@ -1724,6 +1736,13 @@ test_that("a row an earlier step flagged keeps its flag and is not counted again
 
   expect_identical(out$data$analysis$.flag, c(NA, "average", "standardize", NA))
   expect_match(conditionMessage(w), "1 spectrum could not be used", fixed = TRUE)
+
+  ## With every operation off, the same: the flagged row is flat too, and is
+  ## not flagged again
+  w0 <- expect_warning(out0 <- no_output(standardize(hd, resample = NULL, trim = NULL)),
+                       class = "horizons_warning_flagged")
+  expect_identical(out0$data$analysis$.flag, c(NA, "average", "standardize", NA))
+  expect_match(conditionMessage(w0), "1 spectrum could not be used", fixed = TRUE)
 
 })
 

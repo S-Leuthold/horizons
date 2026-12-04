@@ -173,6 +173,7 @@ describe("step_select_boruta() - Boruta's input and its forests", {
 
     expect_identical(step$boruta$n_constant, 1L)
     expect_identical(step$boruta$n_bands, 59L)
+    expect_false(step$boruta$skipped)
     expect_output(print(step), "1 near-constant band dropped before selection", fixed = TRUE)
 
     ## The 59 that vary cluster to 50; every one of them is selected
@@ -588,6 +589,14 @@ describe("step_select_boruta() with too few bands to select from", {
     expect_identical(step$boruta$runs, 0L)
     expect_identical(step$boruta$mtry, NA_integer_)
     expect_identical(step$boruta$mtry_by_run, integer(0))
+
+    ## The same with one band selected to begin with, rather than one left
+    one <- boruta_signal_data(n = 30, p = 50)[c("spec001", "SOC")]
+    expect_no_error(expect_warning(
+      recipes::prep(boruta_recipe(one), training = one),
+      "had 1 band to select from, fewer than the 2 it needs, so it is kept",
+      fixed = TRUE, class = "horizons_warning_skipped"
+    ))
 
     full <- boruta_signal_data()
     local_mocked_bindings(Boruta = mock_boruta_deciding(function(nm) rep("Confirmed", length(nm))),

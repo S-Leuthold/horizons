@@ -990,6 +990,27 @@ describe("ensemble UQ - degradation and gates", {
     expect_identical(nrow(result$calib), result$n_calib)
     expect_true(all(is.finite(result$calib$residual)))
 
+    ## The leave-self-out coverage and width are over the rows left, row by
+    ## row as the bundle's own test above computes them
+    member_mat <- oof$predictors[, paste0("member_", result$members), drop = FALSE]
+    P <- vapply(result$fold_models, function(fm) {
+      predict_fold_model(fm, result$ensemble_method, member_mat, DEFAULT_OUTCOME_RANGE)
+    }, numeric(nrow(member_mat)))
+
+    pos     <- match(result$calib$sample_id, oof$sample_id)
+    idx     <- cv_plus_indices(result$n_calib - 1L, result$level_default)
+    covered <- logical(result$n_calib)
+    width   <- numeric(result$n_calib)
+
+    for (i in seq_len(result$n_calib)) {
+      s <- sort(P[pos[i], result$calib$fold[-i]] + result$calib$residual[-i])
+      covered[i] <- result$calib$truth[i] >= s[idx$l] && result$calib$truth[i] <= s[idx$u]
+      width[i]   <- s[idx$u] - s[idx$l]
+    }
+
+    expect_equal(result$oof_coverage, mean(covered))
+    expect_equal(result$mean_width, mean(width))
+
     ## One more than the rows above the minimum: the size gate runs again
     ## after the drop
     spoil <- seq_len(length(oof$truth) - N_CALIB_MIN + 1L)
@@ -1108,6 +1129,23 @@ describe("ensemble UQ - degradation and gates", {
     expect_true(out$failed)
     expect_identical(unit_failure_message(out$records, outside = NULL),
                      "Out-of-fold matrix failed: the matrix broke")
+
+  })
+
+  it("keeps a warning raised while it measures the test coverage, on the ensemble's row", {
+
+    fitted <- ens_fitted()
+
+    real <- interval_coverage
+    local_mocked_bindings(interval_coverage = function(...) {
+      warning("the coverage wobbled")
+      real(...)
+    })
+
+    ens <- suppressWarnings(ensemble(fitted, method = "weighted", optimize = FALSE))
+
+    expect_false(is.na(ens$ensemble$uq$test_coverage))
+    expect_true(any(grepl("the coverage wobbled", ens$ensemble$warnings, fixed = TRUE)))
 
   })
 

@@ -43,6 +43,9 @@ test_that("space_mask() is the argument's ranges and each object's masked bands,
   expect_identical(space_mask(rbind(c(1700, 1715), c(1716, 1730)), targets, fx$pool),
                    rbind(c(1700, 1730)))
 
+  ## A masked band inside a range given is that range
+  expect_identical(space_mask(rbind(c(1700, 1730)), targets, fx$pool), rbind(c(1700, 1730)))
+
 })
 
 

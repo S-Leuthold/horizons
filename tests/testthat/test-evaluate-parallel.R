@@ -3012,7 +3012,7 @@ describe("monitor_evaluate()", {
     )
     stats <- list(
       n_complete = 3, n_total = 4, pct = 75,
-      ignored = c(other_data = 1, other_settings = 0, earlier_schema = 2, not_in_grid = 0),
+      ignored = c(other_data = 1, other_settings = 1, earlier_schema = 2, not_in_grid = 0),
       unreadable = "cfg_009.rds", rate = 12.34, eta = "5 min",
       best_config = "cfg_002", best_metric = 2.3456,
       recent = c("cfg_002 RPD = 2.346", "cfg_003 failed")
@@ -3569,6 +3569,21 @@ describe("evaluate() - the fold preparations on the daemons", {
     expect_match(conditionMessage(err), "but this session runs 0.0.0.", fixed = TRUE)
     expect_match(conditionMessage(err), "Reinstall the package so the daemons run matching code.",
                  fixed = TRUE)
+
+  })
+
+  it("returns what went wrong, naming the file, rather than raising, when it cannot read its payload", {
+
+    ## As the configurations' worker does: read with base R before anything
+    ## else, so the window stops the run on it
+    path  <- file.path(withr::local_tempdir(), "payload-gone.rds")
+    value <- NULL
+
+    expect_no_condition(value <- fold_prep_worker(NULL, path))
+
+    expect_s3_class(value, "horizons_run_file_unread")
+    expect_identical(value$path, path)
+    expect_match(value$reason, "payload-gone.rds", fixed = TRUE)
 
   })
 

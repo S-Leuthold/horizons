@@ -11,7 +11,7 @@
       ──────────────────────────────────────────────────
       
         Progress:  3 / 4 (75%)
-        Ignored:   3 checkpoints (1 other training data, 2 earlier schema)
+        Ignored:   4 checkpoints (1 other training data, 1 other tuning settings, 2 earlier schema)
         Unreadable: cfg_009.rds
         Rate:      12.3 models/hr
         ETA:       5 min

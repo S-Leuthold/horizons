@@ -383,6 +383,18 @@ describe("prep_fold_entry()", {
     expect_identical(on_fold$records$class[on_fold$records$type == "failure"], "simpleError")
     expect_identical(on_fold$kept, character(0))
 
+    ## A recipe that cannot be built at all: the failure is named as the
+    ## recipe's
+    on_build <- testthat::with_mocked_bindings(
+      prep_fold_entry(units$folds[[1]], case$inputs$data, fold_rows(case$folds$splits[[1]]), case$role_map,
+                      8L, DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD),
+      fold_unit_recipe = function(...) stop("no recipe for this prep")
+    )
+
+    expect_true(on_build$failed)
+    expect_match(unit_failure_message(on_build$records, "x"), "Recipe building failed: no recipe for this prep",
+                 fixed = TRUE)
+
     ## A kind no unit contains propagates
     tripwire <- recipes::recipe(SOC ~ ., data = case$inputs$data) |>
       recipes::step_mutate(boom = horizons:::abort_horizons("Rows misaligned.", kind = "internal"))
@@ -724,6 +736,22 @@ describe("build_fold_stage()", {
 
   })
 
+  it("gives each prep a failed entry holding the failure when the spectra cannot be transformed, and goes on", {
+
+    case  <- prep_fold_case("pca")
+    store <- open_fold_store(NULL, results_so_far(list()))
+    testthat::local_mocked_bindings(hoist_spectra = function(...) stop("the transform broke"))
+
+    record <- build_fold_stage(case$units$folds, store, case$train, case$folds, case$role_map, 8L,
+                               DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD,
+                               debug = FALSE, keep_traces = FALSE, collector = log_open("evaluate"),
+                               output_dir = NULL, results = results_so_far(list()))
+
+    expect_identical(record$failed, rep(TRUE, 3L))
+    expect_match(record$cause, "Fold preparation failed: the transform broke", fixed = TRUE)
+
+  })
+
 })
 
 describe("read_fold_entry()", {
@@ -740,6 +768,13 @@ describe("read_fold_entry()", {
 
     ## Another prep's entry under this one's name: a copied file
     saveRDS(case$entries[[2]], path)
+    expect_identical(read_fold_entry(path, unit$key)$error, "holds another fold preparation's record")
+
+    ## This prep's entry with a field of its record missing, as one written
+    ## by code that did not record it would be
+    e <- case$entries[[1]]
+    e$key$seed_rule <- NULL
+    saveRDS(e, path)
     expect_identical(read_fold_entry(path, unit$key)$error, "holds another fold preparation's record")
 
     writeLines("not an entry", path)
@@ -885,6 +920,8 @@ describe("cap_by_data()", {
     expect_condition(cap_by_data(mlp_params(), c(250L, 1691L), 700L),
                      "The weight budget capped hidden_units at 5, below the range's 10: a network of more units on 1691 predictors holds more than 10000 weights",
                      class = "horizons_note")
+    expect_condition(cap_by_data(mlp_params(), c(250L, 1691L), 700L),
+                     "raises the budget.", fixed = TRUE, class = "horizons_note")
     expect_no_condition(cap_by_data(mlp_params(), c(250L, 240L), 700L), class = "horizons_note")
     expect_no_condition(cap_by_data(mlp_params(), 1691L, 700L, max_weights = Inf), class = "horizons_note")
 
@@ -964,6 +1001,23 @@ describe("config_fold_entries()", {
     expect_match(msg, "could not read a fold preparation it wrote to", fixed = TRUE)
     expect_match(msg, paste0(case$units$folds[[2]]$name, ": "), fixed = TRUE)
     expect_identical(nrow(err$results), 0L)
+
+    ## A bounded configuration reads its training part's prep too, and stops
+    ## the same way when that file is gone
+    saveRDS(case$entries[[2]], file.path(dir, case$units$folds[[2]]$name))
+    saveRDS(case$training, file.path(dir, case$units$training$name))
+    read_rf <- function() {
+      config_fold_entries(store, config_as(case$config, model = "rf"), case$folds, case$role_map, "evaluate",
+                          NULL, 8L, DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = results_so_far(list()))
+    }
+
+    expect_identical(read_rf(), list(training = case$training, folds = case$entries))
+
+    unlink(file.path(dir, case$units$training$name))
+
+    err <- expect_error(read_rf(), class = "horizons_error_systemic")
+    expect_match(gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))),
+                 paste0(case$units$training$name, ": "), fixed = TRUE)
 
   })
 

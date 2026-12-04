@@ -1805,15 +1805,16 @@ describe("quiet_selection_warnings()", {
 
 describe("cut_pca_rotation()", {
 
-  ## A small fitted workflow with a PCA step that keeps 2 of 6 components
-  pca_workflow <- function() {
+  ## A small fitted workflow with a PCA step that keeps `num_comp` of 6
+  ## components
+  pca_workflow <- function(num_comp = 2) {
 
     set.seed(3)
     df <- as.data.frame(matrix(rnorm(30 * 6), ncol = 6))
     df$y <- rowSums(df[, 1:2]) + rnorm(30, sd = 0.1)
 
     rec <- recipes::recipe(y ~ ., data = df) |>
-      recipes::step_pca(recipes::all_predictors(), num_comp = 2)
+      recipes::step_pca(recipes::all_predictors(), num_comp = num_comp)
 
     wf <- workflows::workflow() |>
       workflows::add_recipe(rec) |>
@@ -1834,6 +1835,20 @@ describe("cut_pca_rotation()", {
     expect_identical(ncol(seen$steps[[1]]$res$rotation), 2L)
     expect_identical(recipes::bake(seen, pw$data), recipes::bake(full, pw$data))
     expect_identical(stats::predict(cut, pw$data), stats::predict(pw$fitted, pw$data))
+
+  })
+
+  it("cuts to a one-column rotation when the step keeps one component", {
+
+    pw   <- pca_workflow(num_comp = 1)
+    full <- workflows::extract_recipe(pw$fitted, estimated = TRUE)
+    cut  <- NULL
+
+    expect_no_error(cut <- cut_pca_rotation(pw$fitted))
+
+    seen <- workflows::extract_recipe(cut, estimated = TRUE)
+    expect_identical(dim(seen$steps[[1]]$res$rotation), c(6L, 1L))
+    expect_identical(recipes::bake(seen, pw$data), recipes::bake(full, pw$data))
 
   })
 

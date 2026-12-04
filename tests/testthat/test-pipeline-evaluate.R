@@ -4959,6 +4959,10 @@ describe("evaluate() - each fold's prep built once per run", {
     expect_identical(sum(grepl("1 fold preparation in .* could not be used, so it was prepared again", notes)), 1L)
     expect_true(any(grepl("holds another fold preparation's record", notes, fixed = TRUE)))
 
+    ## The note names the file, then why it could not be read
+    expect_true(any(grepl(paste0(file.path("tmp", kept[2]), ": holds another fold preparation's record"),
+                          notes, fixed = TRUE)))
+
   })
 
   it("keeps the fold preps after a breaker trip or a failed checkpoint write, and removes them after the all-failed abort", {

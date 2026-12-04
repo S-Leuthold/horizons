@@ -1003,6 +1003,56 @@ describe("fit() - each member is one unit", {
 
   })
 
+  it("writes nothing to either stream when quiet, collecting each member's garbage silently", {
+
+    ## R's reports of a collection go to the message stream without a
+    ## condition, so the stream itself is captured. butcher's first load in a
+    ## session reports there an S3 method it overwrites, which is butcher's
+    ## output and not fit()'s, so it is loaded first.
+    obj <- fit_obj(1L)
+    obj$config$tuning$final_bayesian_iter <- 0L
+    suppressMessages(loadNamespace("butcher"))
+    result <- NULL
+
+    stderr_lines <- utils::capture.output(
+      stdout_lines <- utils::capture.output(
+        result <- suppressWarnings(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE,
+                                       seed = 42L))
+      ),
+      type = "message"
+    )
+
+    expect_identical(result$models$results$status, "success")
+    expect_identical(stdout_lines, character(0))
+    expect_identical(stderr_lines, character(0))
+
+  })
+
+  it("refuses to return an object its members broke (#24)", {
+
+    ## The member is fitted, then its test metrics are made text; nothing in
+    ## fit() but its end-of-verb validation reads their types
+    obj <- fit_obj(1L)
+    obj$config$tuning$final_bayesian_iter <- 0L
+    real_member <- fit_single_config
+    fitted      <- NULL
+    local_mocked_bindings(fit_single_config = function(...) {
+      m <- real_member(...)
+      fitted <<- m$status
+      m$test_metrics$rmse <- as.character(m$test_metrics$rmse)
+      m
+    })
+
+    err <- expect_error(
+      suppressWarnings(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L)),
+      class = "horizons_error_validation"
+    )
+
+    expect_identical(fitted, "success")
+    expect_true(any(grepl("results has columns of the wrong type", err$findings, fixed = TRUE)))
+
+  })
+
 })
 
 

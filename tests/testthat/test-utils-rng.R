@@ -177,10 +177,15 @@ describe("unit_seed()", {
 
   it("refuses a root that is not one whole number, as an internal error", {
 
-    expect_error(unit_seed(NULL, "evaluate/split"), class = "horizons_error_internal")
-    expect_error(unit_seed(NA_integer_, "evaluate/split"), class = "horizons_error_internal")
-    expect_error(unit_seed(1.5, "evaluate/split"), class = "horizons_error_internal")
-    expect_error(unit_seed(c(1, 2), "evaluate/split"), class = "horizons_error_internal")
+    for (root in list(NULL, NA_integer_, 1.5, c(1, 2))) {
+
+      err <- tryCatch(unit_seed(root, "evaluate/split"), error = function(e) e)
+
+      expect_s3_class(err, "horizons_error_internal")
+      expect_match(conditionMessage(err), "A unit's seed needs the run's seed as one whole number.",
+                   fixed = TRUE)
+
+    }
 
   })
 

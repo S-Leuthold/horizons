@@ -731,6 +731,11 @@ describe("configure() tune_ranges", {
     got <- quiet_configure(hd, models = "xgboost", tune_ranges = list(learn_rate = c(-3, -1)))
     expect_identical(got$config$tuning$ranges$learn_rate, c(-3, -1))
 
+    ## An empty list gives no range of its own, and the defaults stand
+    expect_no_error(got <- quiet_configure(hd, tune_ranges = list()))
+    expect_identical(got$config$tuning$ranges,
+                     list(committees = c(1, 25), num_comp = c(1, 30)))
+
   })
 
   test_that("refuses ranges it cannot search, naming each, as an input error", {
@@ -913,6 +918,13 @@ describe("configure() reconfiguration", {
     expect_identical(row$topic, "input")
     expect_identical(w$log, row)
     expect_null(r3$evaluation$results)
+
+    ## An ensemble is named with them
+    en <- ev
+    en$ensemble$method <- "weighted"
+    expect_warning(configure(en),
+                   "Re-configuring discarded evaluation results, fitted models, and an ensemble", fixed = TRUE,
+                   class = "horizons_warning_input")
 
   })
 

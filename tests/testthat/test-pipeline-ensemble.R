@@ -197,8 +197,30 @@ describe("ensemble() - the object it returns", {
                                    "horizons_data", "list"))
 
     ## The run's records, warnings, flagged rows and strata lines live in the
-    ## object's slots, not on the ensemble slot as attributes
+    ## object's slots, not on the ensemble slot or the object as attributes
     expect_identical(names(attributes(ens$ensemble)), "names")
+    expect_setequal(names(attributes(ens)), c("names", "class"))
+
+  })
+
+  it("refuses to return an object its own steps broke (#24)", {
+
+    ## The contract's improvement made text: nothing in ensemble() but its
+    ## end-of-verb validation reads its type
+    fitted <- ens_fitted()
+    real   <- build_ensemble_contract
+    local_mocked_bindings(build_ensemble_contract = function(...) {
+      out <- real(...)
+      out$improvement <- as.character(out$improvement)
+      out
+    })
+
+    err <- expect_error(
+      suppressWarnings(ensemble(fitted, method = "weighted", optimize = FALSE, compute_uq = FALSE)),
+      class = "horizons_error_validation"
+    )
+
+    expect_true(any(grepl("improvement must be a single numeric", err$findings, fixed = TRUE)))
 
   })
 
@@ -1128,8 +1150,26 @@ describe("predict.horizons_ensemble() - intervals and degradation", {
                         class = "horizons_warning_skipped")
 
     expect_match(conditionMessage(w), "the ensemble has no CV+ bundle", fixed = TRUE)
+    expect_identical(w$log$verb, "predict")
     expect_true(all(is.na(p$.pred_lower)))
     expect_true(all(is.finite(p$.pred)))
+
+  })
+
+  it("reports a warning its CV+ intervals raised, keeping the bounds", {
+
+    test_set <- ens_test_set()
+    ens      <- ens_built("weighted")
+
+    real <- cv_plus_bounds
+    local_mocked_bindings(cv_plus_bounds = function(...) {
+      warning("the bounds wobbled")
+      real(...)
+    })
+
+    expect_warning(p <- predict(ens, test_set, interval = TRUE), "the bounds wobbled",
+                   class = "horizons_warning_quality")
+    expect_false(anyNA(p$.pred_lower))
 
   })
 
@@ -1257,6 +1297,8 @@ describe("predict.horizons_ensemble() - flagged rows and the combination", {
 
       expect_equal(nrow(p), 0L)
       expect_named(p, c("sample_id", ".pred", ".pred_lower", ".pred_upper", ".interval_width"))
+      expect_type(p$.pred, "double")
+      expect_type(p$.interval_width, "double")
 
     })
 

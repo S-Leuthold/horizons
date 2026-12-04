@@ -153,6 +153,11 @@ describe("the pls engine", {
     expect_false(anyNA(pls_predict(fit, d$x)))
     expect_equal(unname(fit$scale[3]), 1)
 
+    ## The norm the stop compares against is that of the centred predictors
+    ## at those scales, the constant one included
+    sc <- pls_scale(d$x)
+    expect_equal(sc$norm, sqrt(sum(scale(d$x, scale = sc$sds)^2)))
+
   })
 
   it("keeps the training data out of the fit", {
@@ -357,6 +362,18 @@ describe("pls_fit() - the stop at the components that carry information", {
 
     expect_no_warning(fit <- pls_fit(x, y, ncomp = 8L))
     expect_identical(fit$horizons_ncomp, 8L)
+
+  })
+
+  it("leaves a fit whose first component is not finite as pls returns it, predicting NaN", {
+
+    ## A constant outcome: pls's first weights are 0 / 0
+    d   <- make_pls_data(n = 30, p = 6)
+    fit <- NULL
+
+    expect_no_error(expect_no_warning(fit <- pls_fit(d$x, rep(2, 30), ncomp = 3L)))
+    expect_identical(fit$horizons_ncomp, 3L)
+    expect_true(all(is.nan(pls_predict(fit, d$x))))
 
   })
 

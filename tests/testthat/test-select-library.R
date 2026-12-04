@@ -1054,6 +1054,29 @@ test_that("a build clears what a killed build left, and only when it is old", {
   expect_true(dir.exists(new_raw))
   expect_true(file.exists(keep))
 
+  ## The temporary file a build writes the library through is one a later
+  ## build clears, should the write be killed: named by the prefix a
+  ## successful build writes under
+  built_in <- local_mini_registry(entry)
+  withr::local_options(horizons.library_download = TRUE)
+
+  prefixes   <- character()
+  real_write <- write_cache_file
+  local_mocked_bindings(write_cache_file = function(value, path, tmp_prefix) {
+    prefixes <<- c(prefixes, tmp_prefix)
+    real_write(value, path, tmp_prefix)
+  })
+
+  suppressMessages(resolve_source("mini", verbose = FALSE))
+  expect_gt(length(prefixes), 0L)
+
+  left <- file.path(built_in, basename(tempfile(prefixes[1], fileext = ".qs2.tmp")))
+  file.create(left)
+  Sys.setFileTime(left, day_ago)
+
+  clear_stale_builds(entry, built_in)
+  expect_false(file.exists(left))
+
   ## The directory a build downloads into is one a later build clears: the
   ## download stops this build, and its directory is put back, old, as a
   ## killed build would leave it

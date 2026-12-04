@@ -1221,6 +1221,29 @@ describe("fit() - allow_par without a usable backend", {
 
   })
 
+  it("pins the parent's threads while a backend it can use runs, and restores them on exit", {
+
+    ## Stopped at the workers' check, which comes after the pin, so nothing
+    ## is fitted
+    obj   <- make_fit_object(n = 60, n_configs = 1)
+    calls <- character()
+    local_mocked_bindings(
+      check_parallel_backend = function(...) TRUE,
+      connected_daemons      = function() 2L,
+      pin_threads            = function() {
+        calls <<- c(calls, "pin")
+        function() calls <<- c(calls, "restore")
+      },
+      check_parallel_workers = function(...) stop("stopped at the door")
+    )
+
+    expect_error(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
+                     control = control_horizons(allow_par = TRUE)),
+                 "stopped at the door", fixed = TRUE)
+    expect_identical(calls, c("pin", "restore"))
+
+  })
+
 })
 
 ## On two daemons tune runs the re-tune and the OOF fits on them, which
@@ -2035,6 +2058,23 @@ describe("check_degradation()", {
 
   })
 
+  it("scores a bootstrap resample with no error as an infinite RPD", {
+
+    ## Nine of ten predictions are exact, so about a third of the resamples
+    ## draw only those: their RMSE is 0 and their RPD infinite. The tenth is
+    ## off by 30, so every other resample's RMSE is at least 9.4 and no
+    ## resample's SD reaches 14.3: their RPDs are all below the CV mean of 4,
+    ## whatever the draws, and only the infinite ones set the interval's upper
+    ## bound above it, so the fit is not flagged
+    t10 <- c(5, 8, 11, 14, 17, 20, 23, 26, 29, 32)
+    p10 <- t10 + c(rep(0, 9), 30)
+    out <- NULL
+
+    expect_no_error(out <- withr::with_seed(1, check_degradation(cv_4, t10, p10)))
+    expect_false(out$degraded)
+
+  })
+
   ## Thirty test rows inside [0, 30] predicted well, and two extremes far
   ## outside predicted badly
   set.seed(13)
@@ -2073,6 +2113,9 @@ describe("check_degradation()", {
 
     cannot_run(check_degradation(cv_4, truth[1:5], poor[1:5]),
                "the test set has 5 usable rows, fewer than the 10 it bootstraps from (`min_degradation_rows`)")
+
+    cannot_run(check_degradation(cv_4, truth[1], poor[1]),
+               "the test set has 1 usable row, fewer than the 10 it bootstraps from (`min_degradation_rows`)")
 
     cannot_run(check_degradation(cv_4, t_fenced, rep(15, 32), response_fences = c(lower = 100, upper = 200)),
                paste0("the test set has 0 usable rows of 32 within the training fences [100, 200], ",
