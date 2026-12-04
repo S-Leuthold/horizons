@@ -195,8 +195,12 @@ describe("define_model_spec()", {
   it("refuses a model the table does not hold, as an internal error", {
 
     ## An unknown model is refused at every verb's door first
-    ## (config_findings(), test-class-core.R)
-    expect_error(define_model_spec("not_a_model"), class = "horizons_error_internal")
+    ## (config_findings(), test-class-core.R). The message wraps at the
+    ## console's width.
+    err <- expect_error(define_model_spec("not_a_model"), class = "horizons_error_internal")
+    expect_match(gsub("\\s+", " ", conditionMessage(err)),
+                 "`define_model_spec()` was given \"not_a_model\", which `MODEL_SPECS` does not hold.",
+                 fixed = TRUE)
 
   })
 
