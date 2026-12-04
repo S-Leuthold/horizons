@@ -125,3 +125,20 @@ describe(".onLoad()", {
 
 })
 
+describe("read_built()", {
+
+  it("reads the Built stamp of an installed DESCRIPTION, NA when it has none", {
+
+    dir <- withr::local_tempdir()
+
+    writeLines(c("Package: horizons", "Version: 0.13.0", "Built: R 4.6.2; ; 2026-12-04 10:00:00 UTC; unix"),
+               file.path(dir, "DESCRIPTION"))
+    expect_identical(read_built(dir), "R 4.6.2; ; 2026-12-04 10:00:00 UTC; unix")
+
+    writeLines(c("Package: horizons", "Version: 0.13.0"), file.path(dir, "DESCRIPTION"))
+    expect_identical(read_built(dir), NA_character_)
+
+  })
+
+})
+

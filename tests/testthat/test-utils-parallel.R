@@ -1668,7 +1668,16 @@ describe("pin_threads()", {
     raised <- counts() == 2
     skip_if_not(any(raised), "no thread count here can be raised")
 
+    ## What the pin asks the BLAS for, which a BLAS reads its own way
+    asked     <- integer(0)
+    real_blas <- RhpcBLASctl::blas_set_num_threads
+    local_mocked_bindings(blas_set_num_threads = function(n) {
+      asked <<- c(asked, n)
+      real_blas(n)
+    }, .package = "RhpcBLASctl")
+
     unpin <- pin_threads()
+    expect_identical(asked[1], 1L)
     expect_equal(counts()[raised], c(blas = 1, omp = 1, dt = 1)[raised])
 
     unpin()

@@ -272,16 +272,23 @@ describe("abort_horizons()", {
 
   it("refuses a kind or subclass it does not know, as a bug in its caller", {
 
-    expect_error(abort_horizons("x", kind = "user"), "kind",
-                 class = "horizons_error_internal")
-    expect_error(abort_horizons("x", kind = "run", class = "my_error"), "class",
-                 class = "horizons_error_internal")
+    err <- expect_error(abort_horizons("x", kind = "user"), "kind",
+                        class = "horizons_error_internal")
+    expect_s3_class(err, "horizons_error")
+    err <- expect_error(abort_horizons("x", kind = "run", class = "my_error"), "class",
+                        class = "horizons_error_internal")
+    expect_s3_class(err, "horizons_error")
     expect_error(abort_horizons("x", kind = "run", class = "horizons_error_input"),
                  "class", class = "horizons_error_internal")
     expect_error(abort_horizons("x", kind = "run", class = c("horizons_error_systemic", "my_error")),
                  "class", class = "horizons_error_internal")
     expect_error(abort_horizons("x", kind = "run", class = c("horizons_error_no_daemons", "horizons_error_run")),
                  "class", class = "horizons_error_internal")
+
+    ## An empty subclass is not one
+    err <- tryCatch(abort_horizons("x", kind = "run", class = character(0)), error = function(e) e)
+    expect_s3_class(err, "horizons_error_internal")
+    expect_match(conditionMessage(err), "`class` must be specific subclasses", fixed = TRUE)
 
   })
 
