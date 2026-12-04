@@ -233,6 +233,40 @@ describe("fit_tuned_meta_learner() - the step a failure is named by", {
 
   })
 
+  it("names the parameter selection when it errors", {
+
+    fitted <- ens_fitted()
+
+    local_mocked_bindings(select_complete = function(...) stop("cannot select"))
+
+    failure <- meta_failure(fitted, optimize = TRUE)
+
+    expect_identical(failure$step, "select_best")
+    expect_match(unit_failure_message(failure, "Meta-learner"),
+                 "Parameter selection failed: cannot select", fixed = TRUE)
+
+  })
+
+  it("names the combination when the meta-model cannot predict the members' test rows", {
+
+    fitted <- ens_fitted()
+
+    ## The members' test rows less the first member's, so the wide test
+    ## matrix lacks a column the meta-model was fitted on
+    real <- usable_member_rows
+    local_mocked_bindings(usable_member_rows = function(member_pred, flagged = attr(member_pred, "flagged")) {
+      out <- real(member_pred, flagged)
+      out[out$config_id != out$config_id[1], , drop = FALSE]
+    })
+
+    failure <- meta_failure(fitted, optimize = FALSE)
+
+    expect_identical(failure$step, "combine")
+    expect_match(unit_failure_message(failure, "Meta-learner"),
+                 "Ensemble combination failed:", fixed = TRUE)
+
+  })
+
   it("names the out-of-fold pass when every fold of it fails", {
 
     fitted <- ens_fitted()
@@ -326,6 +360,26 @@ describe("fit_ensemble_weighted() - the step a failure is named by", {
     expect_match(unit_failure_message(failure, "Meta-learner"),
                  "Ensemble combination failed:", fixed = TRUE)
     expect_match(failure$message, "sample_id", fixed = TRUE)
+
+  })
+
+  it("names the combination when the weighted sum cannot be formed", {
+
+    fitted <- ens_fitted()
+
+    ## The members' test rows without the member column the weights join on
+    real <- usable_member_rows
+    local_mocked_bindings(usable_member_rows = function(member_pred, flagged = attr(member_pred, "flagged")) {
+      out <- real(member_pred, flagged)
+      names(out)[names(out) == "config_id"] <- "member_id"
+      out
+    })
+
+    failure <- weighted_failure(fitted)
+
+    expect_identical(failure$step, "combine")
+    expect_match(unit_failure_message(failure, "Meta-learner"),
+                 "Ensemble combination failed:", fixed = TRUE)
 
   })
 
