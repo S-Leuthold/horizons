@@ -3226,8 +3226,6 @@ test_that("the draw's process is given this session's horizons options, the down
 
 test_that("select_training() stops with horizons_error_process_died when the draw's process dies", {
 
-  skip_on_os("windows")
-
   fx <- select_fixture()
 
   ## The draw's process killed as it starts, in place of the draw

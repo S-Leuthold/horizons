@@ -799,7 +799,6 @@ describe("fit() - each member is one unit", {
 
     ## Real fits of the members
     skip_unless_slow_tier()
-    skip_on_os("windows")
 
     obj <- fit_obj(2L)
     obj$config$tuning$final_bayesian_iter <- 0L

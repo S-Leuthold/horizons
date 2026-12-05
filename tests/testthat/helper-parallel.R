@@ -103,8 +103,8 @@ daemons_record <- function() {
 kill_this_process <- quote(tools::pskill(Sys.getpid(), 9L))
 
 ## Whether a process is running: signal 0 checks without sending anything.
-## For the tests of the processes horizons starts for isolated work, which
-## skip on Windows, where tools::pskill() sends no signal 0.
+## tools::pskill() sends no signal 0 on Windows, so a test that reads it
+## skips there.
 process_alive <- function(pid) {
   isTRUE(tools::pskill(as.integer(pid), 0L))
 }

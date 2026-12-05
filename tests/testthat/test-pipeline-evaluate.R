@@ -4192,8 +4192,6 @@ describe("evaluate() - an isolated fit's process that dies", {
 
   it("fails its configuration with the reason, whatever fold it was, and the run goes on", {
 
-    skip_on_os("windows")
-
     ## One grid fit of the cubist configuration dies: its other candidates
     ## were scored on every fold, so the fold rule alone would keep it
     local_dying_fits(function(i) i == 2L)
@@ -4213,7 +4211,6 @@ describe("evaluate() - an isolated fit's process that dies", {
   it("fails its configuration when the process dies during the Bayesian search", {
 
     skip_unless_slow_tier()
-    skip_on_os("windows")
 
     ## Every fit once the search starts dies, so tune drops each candidate it
     ## proposes
@@ -4249,7 +4246,6 @@ describe("evaluate() - an isolated fit's process that dies", {
   it("does not fail a later configuration's Bayesian search with a death an earlier one's grid met", {
 
     skip_unless_slow_tier()
-    skip_on_os("windows")
 
     ## cubist first, its second grid fit dying; then rf, whose search reads
     ## the deaths recorded in this session once it returns
@@ -4270,7 +4266,6 @@ describe("evaluate() - an isolated fit's process that dies", {
 
     skip_unless_slow_tier()
     skip_on_cran()
-    skip_on_os("windows")
     skip_if_dev_package()
 
     local_test_daemons(2)

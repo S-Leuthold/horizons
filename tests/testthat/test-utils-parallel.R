@@ -1480,8 +1480,6 @@ describe("run_isolated()", {
 
   it("stops as horizons_error_process_died when its process ends without its result", {
 
-    skip_on_os("windows")
-
     err <- expect_error(
       with_deadline(run_isolated(kill_this_process, what = "a Cubist fit"), 30),
       class = "horizons_error_process_died"
@@ -1497,8 +1495,6 @@ describe("run_isolated()", {
   })
 
   it("says memory ran out when the out-of-memory count rose while its process ran, and names the usual causes when it did not", {
-
-    skip_on_os("windows")
 
     ## The count read before the process starts and as its death is met
     die <- function(counts) {
@@ -1541,6 +1537,7 @@ describe("run_isolated()", {
   it("ends its process when it is stopped before the value is back", {
 
     skip_on_cran()
+    ### tools::pskill() sends no signal 0 on Windows, so it cannot ask
     skip_on_os("windows")
 
     pid_file <- withr::local_tempfile()
