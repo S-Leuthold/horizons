@@ -1,4 +1,4 @@
-# horizons (development version)
+# horizons 0.13.0
 
 This release reduces the time and memory that `evaluate()`, `fit()` and `select_training()` need at library scale. Parallel runs now use mirai, with the layout set by two `control_horizons()` settings. Every random draw is seeded from the run's seed and its own name, so results do not depend on the order of work or the number of daemons, and a fitted object stores its modeling data once. Results at a given seed differ from 0.12.0's, and objects and checkpoints made by earlier versions are refused or evaluated again.
 
