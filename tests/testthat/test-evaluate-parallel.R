@@ -2741,26 +2741,46 @@ describe("evaluate() - inner daemons", {
 ## linked: the daemons load it from its own library, listed after the
 ## temporary one, because covr records the path each process loaded the
 ## package from and reads it once the tests are over, when the temporary
-## library is gone. That library must not hold `hidden` too.
+## library is gone. That library must not hold `hidden` too, and no variable
+## hides R's own library.
+##
+## The daemons also read the startup files the variables R_PROFILE,
+## R_PROFILE_USER, R_ENVIRON and R_ENVIRON_USER name, which a parent process
+## may have left set: a check run through callr leaves files there that set
+## the check's whole library path, and on Windows, where nothing clears them
+## for the tests, each daemon got the hidden package back that way. So the
+## four point at an empty file. Each package is linked as a junction on
+## Windows, which unlink() removes there, and as a symbolic link elsewhere.
 local_hidden_package_lib <- function(hidden, .env = parent.frame()) {
 
   horizons_lib <- dirname(find.package("horizons"))
 
-  if (file.exists(file.path(horizons_lib, hidden))) {
-    testthat::skip(paste0(hidden, " is installed beside horizons, so the daemons cannot be kept from it"))
+  if (any(file.exists(file.path(c(horizons_lib, .Library), hidden)))) {
+    testthat::skip(paste0(hidden, " is installed beside horizons or in R's own library, so the daemons cannot be ",
+                          "kept from it"))
   }
 
-  dir <- withr::local_tempdir(.local_envir = .env)
+  dir  <- withr::local_tempdir(.local_envir = .env)
+  link <- if (.Platform$OS.type == "windows") Sys.junction else file.symlink
 
   for (lib in .libPaths()) {
     for (pkg in list.files(lib)) {
+      from   <- file.path(lib, pkg)
       target <- file.path(dir, pkg)
-      if (!pkg %in% c(hidden, "horizons") && !file.exists(target)) file.symlink(file.path(lib, pkg), target)
+      if (pkg %in% c(hidden, "horizons") || file.exists(target) || !dir.exists(from)) next
+      if (!isTRUE(suppressWarnings(link(from, target)))) {
+        testthat::skip("this platform could not link a library for the daemons")
+      }
     }
   }
 
+  blank <- withr::local_tempfile(.local_envir = .env)
+  file.create(blank)
+
   libs <- paste(dir, horizons_lib, sep = .Platform$path.sep)
-  withr::local_envvar(R_LIBS = libs, R_LIBS_USER = dir, R_LIBS_SITE = dir, .local_envir = .env)
+  withr::local_envvar(R_LIBS = libs, R_LIBS_USER = dir, R_LIBS_SITE = dir,
+                      R_PROFILE = blank, R_PROFILE_USER = blank, R_ENVIRON = blank, R_ENVIRON_USER = blank,
+                      .local_envir = .env)
 
   dir
 
@@ -2784,6 +2804,13 @@ describe("evaluate() - a package missing on a worker", {
 
     local_hidden_package_lib("kernlab")
     local_test_daemons(2)
+
+    ## The fixture reaches the state under test: a daemon runs this horizons
+    ## without kernlab, which this session has
+    expect_false(with_deadline(mirai::mirai(requireNamespace("kernlab", quietly = TRUE))[], 30))
+    expect_identical(with_deadline(mirai::mirai(as.character(utils::packageVersion("horizons")))[], 30),
+                     as.character(utils::packageVersion("horizons")))
+
     local_mocked_bindings(draw_eval_split = function(...) stop("the split was drawn"))
 
     ## tune's folds on the two daemons, and one configuration a daemon
