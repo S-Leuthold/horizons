@@ -920,7 +920,7 @@ describe("evaluate() - the run's files without an output_dir", {
     )[], 30)
 
     expect_error(with_deadline(suppressWarnings(evaluate(obj, seed = 42L, control = ctrl)), 60),
-                 "A task failed.", fixed = TRUE)
+                 "A task failed.", fixed = TRUE, class = "simpleError")
     expect_identical(left(), before)
 
     ## An interrupt, at the window's first wait, with the configurations
@@ -2663,7 +2663,7 @@ describe("evaluate() - inner daemons", {
                                               control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
                                                                          output_dir = withr::local_tempdir(),
                                                                          verbose = FALSE))), 120),
-      "a bug in the configuration's code, on 2 inner daemons", fixed = TRUE
+      "a bug in the configuration's code, on 2 inner daemons", fixed = TRUE, class = "simpleError"
     )
 
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 30)

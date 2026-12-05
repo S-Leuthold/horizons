@@ -38,7 +38,7 @@ describe("with_deadline()", {
   it("lets a call that ends in time through, its value and its error alike", {
 
     expect_identical(with_deadline(1 + 1, 10), 2)
-    expect_error(with_deadline(stop("In time."), 10), "In time.", fixed = TRUE)
+    expect_error(with_deadline(stop("In time."), 10), "In time.", fixed = TRUE, class = "simpleError")
 
   })
 
