@@ -885,7 +885,7 @@ describe("evaluate() - the run's files without an output_dir", {
 
   })
 
-  it("runs on two daemons from its files under tempdir(), giving the sequential run's rows, and leaves nothing there after it returns, after an error in a task and after an interrupt (installed build)", {
+  it("runs on two daemons from its files under tempdir(), giving the sequential run's rows, and leaves nothing there after it returns or after an error in a task (installed build)", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -923,8 +923,28 @@ describe("evaluate() - the run's files without an output_dir", {
                  "A task failed.", fixed = TRUE, class = "simpleError")
     expect_identical(left(), before)
 
-    ## An interrupt, at the window's first wait, with the configurations
-    ## sent
+  })
+
+  it("leaves nothing under tempdir() after an interrupt at the window's first wait, with the configurations sent (installed build)", {
+
+    skip_unless_slow_tier()
+    skip_on_cran()
+    skip_if_dev_package()
+    skip_if(.Platform$OS.type == "windows", paste0(
+      "an interrupted run's directory can be left on Windows while a cancelled task still holds its file ",
+      "(https://github.com/S-Leuthold/horizons/issues/304)"))
+
+    obj <- make_eval_object(n = 60, n_configs = 4)
+    obj$config$configs$model <- "plsr"
+
+    left   <- function() Sys.glob(file.path(tempdir(), "horizons-run-*"))
+    before <- left()
+    ctrl   <- control_horizons(allow_par = TRUE, verbose = FALSE)
+
+    local_test_daemons(2)
+
+    ## The interrupt comes at the window's first wait, with the
+    ## configurations sent
     local_mocked_bindings(daemon_reports = matching_daemons,
                           await_round    = function(tasks, no_daemons) rlang::interrupt())
 
