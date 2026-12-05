@@ -811,13 +811,18 @@ local_cgroup_tree <- function(path, with = path, count = 3L, self = paste0("0::"
 
 }
 
+## A directory as one spelling of it. The walk up a tree goes through
+## dirname(), which on Windows writes the path with forward slashes; what
+## memory_cgroup() promises is which directory is the group.
+same_dir <- function(path) normalizePath(path, winslash = "/")
+
 describe("memory_cgroup() and oom_kills()", {
 
   it("read the count of this process's own group, the hierarchical one, not the group's local count", {
 
     root <- local_cgroup_tree("/user.slice/user-1000.slice/session-2.scope")
 
-    expect_identical(memory_cgroup(), file.path(root, "user.slice/user-1000.slice/session-2.scope"))
+    expect_identical(same_dir(memory_cgroup()), same_dir(file.path(root, "user.slice/user-1000.slice/session-2.scope")))
     expect_identical(oom_kills(), 3L)
 
   })
@@ -829,7 +834,7 @@ describe("memory_cgroup() and oom_kills()", {
     root <- local_cgroup_tree("/system.slice/slurmstepd.scope/job_7/step_0/user/task_0",
                               with = "/system.slice/slurmstepd.scope/job_7/step_0/user", count = 5L)
 
-    expect_identical(memory_cgroup(), file.path(root, "system.slice/slurmstepd.scope/job_7/step_0/user"))
+    expect_identical(same_dir(memory_cgroup()), same_dir(file.path(root, "system.slice/slurmstepd.scope/job_7/step_0/user")))
     expect_identical(oom_kills(), 5L)
 
   })
@@ -838,7 +843,7 @@ describe("memory_cgroup() and oom_kills()", {
 
     root <- local_cgroup_tree("/", with = "/", count = 1L)
 
-    expect_identical(memory_cgroup(), root)
+    expect_identical(same_dir(memory_cgroup()), same_dir(root))
     expect_identical(oom_kills(), 1L)
 
   })
@@ -1003,7 +1008,6 @@ describe("watch_inner_daemons()", {
   it("returns the configuration's value while its inner daemons stay, and the death's record once one has gone", {
 
     skip_on_cran()
-    skip_on_os("windows")
 
     mirai::daemons(0)
     withr::defer(mirai::daemons(0))
@@ -1013,7 +1017,7 @@ describe("watch_inner_daemons()", {
 
     ## One inner daemon kills itself, and the configuration returns
     kill_one <- function() {
-      mirai::mirai(tools::pskill(Sys.getpid(), tools::SIGKILL))
+      mirai::mirai(kill_this_process)
       while (connected_daemons() > 1L) Sys.sleep(0.05)
       "row"
     }
@@ -1327,7 +1331,6 @@ describe("run_isolated()", {
   it("leaves the daemons as it found them, and runs in none of them", {
 
     skip_on_cran()
-    skip_on_os("windows")
 
     ## With none set
     mirai::daemons(0)
@@ -1476,10 +1479,8 @@ describe("run_isolated()", {
 
   it("stops as horizons_error_process_died when its process ends without its result", {
 
-    skip_on_os("windows")
-
     err <- expect_error(
-      with_deadline(run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit"), 30),
+      with_deadline(run_isolated(kill_this_process, what = "a Cubist fit"), 30),
       class = "horizons_error_process_died"
     )
 
@@ -1494,8 +1495,6 @@ describe("run_isolated()", {
 
   it("says memory ran out when the out-of-memory count rose while its process ran, and names the usual causes when it did not", {
 
-    skip_on_os("windows")
-
     ## The count read before the process starts and as its death is met
     die <- function(counts) {
       reads <- 0L
@@ -1504,7 +1503,7 @@ describe("run_isolated()", {
         counts[[min(reads, length(counts))]]
       })
       err <- expect_error(
-        with_deadline(run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit"), 30),
+        with_deadline(run_isolated(kill_this_process, what = "a Cubist fit"), 30),
         class = "horizons_error_process_died"
       )
       conditionMessage(err)
@@ -1537,6 +1536,7 @@ describe("run_isolated()", {
   it("ends its process when it is stopped before the value is back", {
 
     skip_on_cran()
+    ### tools::pskill() sends no signal 0 on Windows, so it cannot ask
     skip_on_os("windows")
 
     pid_file <- withr::local_tempfile()

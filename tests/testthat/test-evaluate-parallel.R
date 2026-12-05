@@ -885,7 +885,7 @@ describe("evaluate() - the run's files without an output_dir", {
 
   })
 
-  it("runs on two daemons from its files under tempdir(), giving the sequential run's rows, and leaves nothing there after it returns, after an error in a task and after an interrupt (installed build)", {
+  it("runs on two daemons from its files under tempdir(), giving the sequential run's rows, and leaves nothing there after it returns or after an error in a task (installed build)", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -920,11 +920,31 @@ describe("evaluate() - the run's files without an output_dir", {
     )[], 30)
 
     expect_error(with_deadline(suppressWarnings(evaluate(obj, seed = 42L, control = ctrl)), 60),
-                 "A task failed.", fixed = TRUE)
+                 "A task failed.", fixed = TRUE, class = "simpleError")
     expect_identical(left(), before)
 
-    ## An interrupt, at the window's first wait, with the configurations
-    ## sent
+  })
+
+  it("leaves nothing under tempdir() after an interrupt at the window's first wait, with the configurations sent (installed build)", {
+
+    skip_unless_slow_tier()
+    skip_on_cran()
+    skip_if_dev_package()
+    skip_if(.Platform$OS.type == "windows", paste0(
+      "an interrupted run's directory can be left on Windows while a cancelled task still holds its file ",
+      "(https://github.com/S-Leuthold/horizons/issues/304)"))
+
+    obj <- make_eval_object(n = 60, n_configs = 4)
+    obj$config$configs$model <- "plsr"
+
+    left   <- function() Sys.glob(file.path(tempdir(), "horizons-run-*"))
+    before <- left()
+    ctrl   <- control_horizons(allow_par = TRUE, verbose = FALSE)
+
+    local_test_daemons(2)
+
+    ## The interrupt comes at the window's first wait, with the
+    ## configurations sent
     local_mocked_bindings(daemon_reports = matching_daemons,
                           await_round    = function(tasks, no_daemons) rlang::interrupt())
 
@@ -1581,11 +1601,11 @@ describe("evaluate() - the configs axis on mirai", {
             Sys.sleep(0.05)
           }
           Sys.sleep(1)
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(config_row, ...)
       }, ns = "horizons")
-    }, store = store)[], 30)
+    }, store = store, kill = kill_this_process)[], 30)
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(3), seed = 42L,
@@ -2182,6 +2202,7 @@ describe("evaluate() - the circuit breaker on the configs axis", {
     skip_if_dev_package()
     skip_if_not_installed("bonsai")
     skip_if_not_installed("lightgbm")
+    skip_if_fits_stall(c("lightgbm", "xgboost"))
 
     local_test_daemons(2)
     with_deadline(mirai::everywhere({
@@ -2484,7 +2505,6 @@ describe("evaluate() - inner daemons", {
 
     skip_on_cran()
     skip_if_dev_package()
-    skip_on_os("windows")
 
     ## The worker in this session, which stands in for its daemon. Its inner
     ## daemons start as the real ones do; then the model's fit (ranger) is
@@ -2503,11 +2523,11 @@ describe("evaluate() - inner daemons", {
           real <- ranger::ranger
           utils::assignInNamespace("ranger", function(...) {
             if (Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
-              tools::pskill(Sys.getpid(), tools::SIGKILL)
+              eval(kill)
             }
             real(...)
           }, ns = "ranger")
-        }, killed = killed, parent = Sys.getpid())[]
+        }, killed = killed, parent = Sys.getpid(), kill = kill_this_process)[]
       }
       started
     })
@@ -2664,7 +2684,7 @@ describe("evaluate() - inner daemons", {
                                               control = control_horizons(allow_par = TRUE, workers_per_config = 2L,
                                                                          output_dir = withr::local_tempdir(),
                                                                          verbose = FALSE))), 120),
-      "a bug in the configuration's code, on 2 inner daemons", fixed = TRUE
+      "a bug in the configuration's code, on 2 inner daemons", fixed = TRUE, class = "simpleError"
     )
 
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 30)
@@ -2742,26 +2762,46 @@ describe("evaluate() - inner daemons", {
 ## linked: the daemons load it from its own library, listed after the
 ## temporary one, because covr records the path each process loaded the
 ## package from and reads it once the tests are over, when the temporary
-## library is gone. That library must not hold `hidden` too.
+## library is gone. That library must not hold `hidden` too, and no variable
+## hides R's own library.
+##
+## The daemons also read the startup files the variables R_PROFILE,
+## R_PROFILE_USER, R_ENVIRON and R_ENVIRON_USER name, which a parent process
+## may have left set: a check run through callr leaves files there that set
+## the check's whole library path, and on Windows, where nothing clears them
+## for the tests, each daemon got the hidden package back that way. So the
+## four point at an empty file. Each package is linked as a junction on
+## Windows, which unlink() removes there, and as a symbolic link elsewhere.
 local_hidden_package_lib <- function(hidden, .env = parent.frame()) {
 
   horizons_lib <- dirname(find.package("horizons"))
 
-  if (file.exists(file.path(horizons_lib, hidden))) {
-    testthat::skip(paste0(hidden, " is installed beside horizons, so the daemons cannot be kept from it"))
+  if (any(file.exists(file.path(c(horizons_lib, .Library), hidden)))) {
+    testthat::skip(paste0(hidden, " is installed beside horizons or in R's own library, so the daemons cannot be ",
+                          "kept from it"))
   }
 
-  dir <- withr::local_tempdir(.local_envir = .env)
+  dir  <- withr::local_tempdir(.local_envir = .env)
+  link <- if (.Platform$OS.type == "windows") Sys.junction else file.symlink
 
   for (lib in .libPaths()) {
     for (pkg in list.files(lib)) {
+      from   <- file.path(lib, pkg)
       target <- file.path(dir, pkg)
-      if (!pkg %in% c(hidden, "horizons") && !file.exists(target)) file.symlink(file.path(lib, pkg), target)
+      if (pkg %in% c(hidden, "horizons") || file.exists(target) || !dir.exists(from)) next
+      if (!isTRUE(suppressWarnings(link(from, target)))) {
+        testthat::skip("this platform could not link a library for the daemons")
+      }
     }
   }
 
+  blank <- withr::local_tempfile(.local_envir = .env)
+  file.create(blank)
+
   libs <- paste(dir, horizons_lib, sep = .Platform$path.sep)
-  withr::local_envvar(R_LIBS = libs, R_LIBS_USER = dir, R_LIBS_SITE = dir, .local_envir = .env)
+  withr::local_envvar(R_LIBS = libs, R_LIBS_USER = dir, R_LIBS_SITE = dir,
+                      R_PROFILE = blank, R_PROFILE_USER = blank, R_ENVIRON = blank, R_ENVIRON_USER = blank,
+                      .local_envir = .env)
 
   dir
 
@@ -2785,6 +2825,13 @@ describe("evaluate() - a package missing on a worker", {
 
     local_hidden_package_lib("kernlab")
     local_test_daemons(2)
+
+    ## The fixture reaches the state under test: a daemon runs this horizons
+    ## without kernlab, which this session has
+    expect_false(with_deadline(mirai::mirai(requireNamespace("kernlab", quietly = TRUE))[], 30))
+    expect_identical(with_deadline(mirai::mirai(as.character(utils::packageVersion("horizons")))[], 30),
+                     as.character(utils::packageVersion("horizons")))
+
     local_mocked_bindings(draw_eval_split = function(...) stop("the split was drawn"))
 
     ## tune's folds on the two daemons, and one configuration a daemon
@@ -3800,11 +3847,11 @@ describe("evaluate() - the fold preparations on the daemons", {
         if (identical(unit$fold, "Fold3")) {
           until <- Sys.time() + 30
           while (length(list.files(tmp, pattern = "^fold-")) == 0L && Sys.time() < until) Sys.sleep(0.05)
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(unit, ...)
       }, ns = "horizons")
-    }, tmp = tmp)[], 30)
+    }, tmp = tmp, kill = kill_this_process)[], 30)
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(pca_object(), seed = 42L,

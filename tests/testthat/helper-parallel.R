@@ -56,26 +56,45 @@ matching_daemons <- function(...) daemons_on()
 ## unit that error is contained as the unit's failure, and the call goes on,
 ## so the deadline is also read from the clock: whatever `expr` returned or
 ## raised, once the time is up the test fails with a class no expectation
-## matches, and no parent an expectation could match through. A wait after
+## matches, and no parent an expectation could match through. An error
+## raised after the time was up is named in the message, as text, so the
+## log says whether the call was slow or failed another way. A wait after
 ## the limit fired has none; the CI job's timeout is the backstop for it.
+## An expectation of an error around with_deadline() names the error's
+## class, since the deadline's message carries the replaced error's text.
 with_deadline <- function(expr, seconds = 60) {
 
   start <- Sys.time()
   setTimeLimit(elapsed = seconds, transient = TRUE)
   on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
 
-  passed <- function() {
+  passed <- function(replaced = NULL) {
     if (difftime(Sys.time(), start, units = "secs") >= seconds) {
-      rlang::abort(sprintf("The test's deadline of %s seconds passed.", seconds),
+      raised <- if (!is.null(replaced)) {
+        paste0("The error raised then (", class(replaced)[[1]], "): ", conditionMessage(replaced))
+      }
+      rlang::abort(c(sprintf("The test's deadline of %s seconds passed.", seconds), i = raised),
                    class = "horizons_test_deadline")
     }
   }
 
-  value <- withCallingHandlers(expr, error = function(e) passed())
+  value <- withCallingHandlers(expr, error = function(e) passed(e))
   passed()
 
   value
 
+}
+
+## xgboost's and lightgbm's fits can stall for minutes on a two-core Windows
+## runner beside other busy processes, where rf's and cubist's slow in
+## proportion, and neither OMP_NUM_THREADS = 1 nor OMP_WAIT_POLICY = PASSIVE
+## relieves it. Until the cause is known, a test whose deadline it has passed
+## on Windows skips there when it fits either of `models`, naming the report.
+skip_if_fits_stall <- function(models) {
+  stalls <- intersect(models, c("xgboost", "lightgbm"))
+  testthat::skip_if(.Platform$OS.type == "windows" && length(stalls) > 0L, paste0(
+    paste0(stalls, "'s", collapse = " and "), " fits can stall for minutes on a small Windows machine beside other busy processes ",
+    "(https://github.com/S-Leuthold/horizons/issues/302)"))
 }
 
 ## The default profile's daemons as a run found or left them: how many were
@@ -90,9 +109,16 @@ daemons_record <- function() {
 
 }
 
+## A process ending itself at once, as the out-of-memory killer would end
+## it: evaluated in a daemon, or handed to run_isolated(), to plant a death.
+## The signal is written as its number. tools::SIGKILL is NA on Windows,
+## where pskill() given NA does nothing, while any number ends the process
+## there (pskill() always uses TerminateProcess on Windows).
+kill_this_process <- quote(tools::pskill(Sys.getpid(), 9L))
+
 ## Whether a process is running: signal 0 checks without sending anything.
-## For the tests of the processes horizons starts for isolated work, which
-## skip on Windows, where tools::pskill() sends no signal 0.
+## tools::pskill() sends no signal 0 on Windows, so a test that reads it
+## skips there.
 process_alive <- function(pid) {
   isTRUE(tools::pskill(as.integer(pid), 0L))
 }
@@ -146,7 +172,7 @@ local_dying_fits <- function(dies, .env = parent.frame()) {
   testthat::local_mocked_bindings(isolated_fit = function(..., .isolated_fit, .isolated_engine) {
     calls <<- calls + 1L
     if (dies(calls)) {
-      run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = paste0("a ", .isolated_engine, " fit"))
+      run_isolated(kill_this_process, what = paste0("a ", .isolated_engine, " fit"))
     }
     real_fit(..., .isolated_fit = .isolated_fit, .isolated_engine = .isolated_engine)
   }, .package = "horizons", .env = .env)

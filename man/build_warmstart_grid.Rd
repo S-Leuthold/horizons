@@ -2,7 +2,7 @@
 % Please edit documentation in R/fit-warmstart.R
 \name{build_warmstart_grid}
 \alias{build_warmstart_grid}
-\title{Warm-Start Grid Construction and the Bayesian Searches}
+\title{Build Warm-Start Exploration Grid}
 \usage{
 build_warmstart_grid(best_params, param_set, max_points)
 }
@@ -20,47 +20,8 @@ mtry upper bound set).}
 A tibble of hyperparameter combinations.
 }
 \description{
-The re-tuning phase of \code{fit()}, and the search \code{evaluate()} shares with it:
-\enumerate{
-\item \code{build_warmstart_grid()} — constructs an exploration grid centered on
-evaluate()'s best hyperparameters.
-\item \code{tune_warmstart_bayes()} — orchestrates grid search → Bayesian
-optimization using the warm-start grid as initial points.
-\item \code{bayes_search()} and the rules around it — the Bayesian search both
-verbs run, its budget (\code{search_budget()}, \code{raised_budgets()}), the
-space gridded whole (\code{exhaustive_grid()}), the ranges it searches
-(\code{apply_tune_ranges()}, \code{update_parameter()}) and its tree line
-(\code{early_stop_line()}).
+Constructs a grid of hyperparameter candidates centered on a previous
+best configuration. For each parameter, generates nearby candidate values
+respecting the parameter's type, scale, and range constraints.
 }
-}
-\keyword{Build}
-\keyword{Constructs}
-\keyword{Exploration}
-\keyword{For}
-\keyword{Grid}
-\keyword{Warm-Start}
-\keyword{a}
-\keyword{and}
-\keyword{best}
-\keyword{candidate}
-\keyword{candidates}
-\keyword{centered}
-\keyword{configuration.}
-\keyword{constraints.}
-\keyword{each}
-\keyword{generates}
-\keyword{grid}
-\keyword{hyperparameter}
 \keyword{internal}
-\keyword{nearby}
-\keyword{of}
-\keyword{on}
-\keyword{parameter's}
-\keyword{parameter,}
-\keyword{previous}
-\keyword{range}
-\keyword{respecting}
-\keyword{scale,}
-\keyword{the}
-\keyword{type,}
-\keyword{values}

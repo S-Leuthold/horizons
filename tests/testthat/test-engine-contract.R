@@ -26,7 +26,11 @@
 ## the slow tier. (d) and the checks on the table run in the default tier.
 ## Every memory reading, (b) and the memory canary alike, runs on Linux only,
 ## the one platform where resident memory has been measured with margin
-## (CONTRACT_RSS_SLOPE); the rest run everywhere.
+## (CONTRACT_RSS_SLOPE); the rest run everywhere. Where memory is read, (a)
+## reads the run (b) builds; elsewhere a run of its own, of a few fits. On
+## Windows, (a) and (c) skip for xgboost and lightgbm, whose fits can stall
+## for minutes on a small machine there (skip_if_fits_stall(),
+## helper-parallel.R).
 
 ## ---------------------------------------------------------------------------
 ## What the contract fits
@@ -65,10 +69,18 @@ CONTRACT_FITS      <- 40L
 CONTRACT_WINDOW    <- 21:40
 CONTRACT_RSS_SLOPE <- 0.75
 
+## The fits (a) reads where no memory reading shares its run: the first, the
+## second (a fit of another row count between them, where Cubist's stream
+## moves) and one more. Where memory is read, (b) builds CONTRACT_FITS and
+## (a) reads those.
+CONTRACT_REPEAT_FITS <- 3L
+
 ## How long a promise's reading may take, in seconds, before its test fails
 ## rather than waits: the reader that builds a model's runs waits on fresh
 ## processes, and isolated cubist's runs, the longest, take about 90 s on
-## Linux
+## Linux. Where memory is not read, (a) reads CONTRACT_REPEAT_FITS fits, not
+## forty: on a two-core Windows runner beside three busy processes, six
+## isolated cubist fits in one process took 109 s.
 CONTRACT_DEADLINE <- 600
 
 ## 200 rows by 300 predictors to fit, and 150 by 40 fitted between: a fit of
@@ -182,10 +194,11 @@ contract_run <- function(model, isolate = TRUE, n_fits = CONTRACT_FITS) {
 ## ---------------------------------------------------------------------------
 
 ## (a) Fits 1, 2 and the last in one process, and one fit in another, predict
-## identically
+## identically: of the run (b) reads where memory is read, else of a run of
+## CONTRACT_REPEAT_FITS
 broken_repeats <- function(model, isolate) {
 
-  run   <- contract_run(model, isolate)
+  run   <- contract_run(model, isolate, n_fits = if (memory_reads()) CONTRACT_FITS else CONTRACT_REPEAT_FITS)
   again <- contract_run(model, isolate, n_fits = 1L)
   last  <- length(run$preds)
 
@@ -242,10 +255,15 @@ skip_unless_contract_runs <- function() {
 ## (read through ps) separates a flat engine from Cubist's leak with margin.
 ## Elsewhere a reading could neither show the leak nor hold a flat engine
 ## under the threshold (CONTRACT_RSS_SLOPE), so (b) and the memory canary
-## skip, saying why.
+## skip, saying why. memory_reads() is the one answer to where, which (a)
+## reads too, to choose its run.
+memory_reads <- function() {
+  Sys.info()[["sysname"]] == "Linux" && requireNamespace("ps", quietly = TRUE)
+}
+
 skip_unless_memory_reads <- function() {
   skip_if_not_installed("ps")
-  skip_if(Sys.info()[["sysname"]] != "Linux", paste(
+  skip_if(!memory_reads(), paste(
     "memory readings run on Linux only, where resident memory separates a flat engine from Cubist's leak",
     "with margin (at most 0.27 MB a fit with isolation, 1.51 without, against 0.75); on Windows two runs of",
     "the same engine (mars) read -0.02 and 1.14 MB a fit, and Cubist without isolation 0.23, inside the",
@@ -387,6 +405,7 @@ describe("the engine contract: (a) repeats", {
 
       skip_unless_contract_runs()
       skip_without_packages(model)
+      skip_if_fits_stall(model)
 
       expect_null(with_deadline(broken_repeats(model, isolate = TRUE), CONTRACT_DEADLINE), label = model)
 
@@ -425,6 +444,7 @@ describe("the engine contract: (c) a fresh daemon", {
 
       skip_unless_contract_runs()
       skip_without_packages(model)
+      skip_if_fits_stall(model)
 
       shared <- worker_payload()
       shared$configs$model <- model

@@ -799,7 +799,6 @@ describe("fit() - each member is one unit", {
 
     ## Real fits of the members
     skip_unless_slow_tier()
-    skip_on_os("windows")
 
     obj <- fit_obj(2L)
     obj$config$tuning$final_bayesian_iter <- 0L
@@ -1288,7 +1287,6 @@ describe("fit_member_worker() - a member's fit as a task", {
     skip_unless_slow_tier()
     skip_on_cran()
     skip_if_dev_package()
-    skip_on_os("windows")
 
     ## The worker in this session, which stands in for its daemon, as for a
     ## configuration (test-evaluate-parallel.R): a fold's fit kills the inner
@@ -1305,11 +1303,11 @@ describe("fit_member_worker() - a member's fit as a task", {
           real <- ranger::ranger
           utils::assignInNamespace("ranger", function(...) {
             if (Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
-              tools::pskill(Sys.getpid(), tools::SIGKILL)
+              eval(kill)
             }
             real(...)
           }, ns = "ranger")
-        }, killed = killed, parent = Sys.getpid())[]
+        }, killed = killed, parent = Sys.getpid(), kill = kill_this_process)[]
       }
       started
     })
@@ -1799,13 +1797,13 @@ describe("fit() - the members axis on daemons (#60)", {
         if (id == "cfg_003") {
           while (!file.exists(file.path(marks, "cfg_001-done")) && Sys.time() < until) Sys.sleep(0.05)
           Sys.sleep(1)
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         value <- real(config_row, ...)
         file.create(file.path(marks, paste0(id, "-done")))
         value
       }, ns = "horizons")
-    }, marks = marks)[], 30)
+    }, marks = marks, kill = kill_this_process)[], 30)
 
     err <- expect_error(
       with_deadline(suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,

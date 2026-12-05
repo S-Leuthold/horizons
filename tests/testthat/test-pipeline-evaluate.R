@@ -4192,8 +4192,6 @@ describe("evaluate() - an isolated fit's process that dies", {
 
   it("fails its configuration with the reason, whatever fold it was, and the run goes on", {
 
-    skip_on_os("windows")
-
     ## One grid fit of the cubist configuration dies: its other candidates
     ## were scored on every fold, so the fold rule alone would keep it
     local_dying_fits(function(i) i == 2L)
@@ -4213,7 +4211,6 @@ describe("evaluate() - an isolated fit's process that dies", {
   it("fails its configuration when the process dies during the Bayesian search", {
 
     skip_unless_slow_tier()
-    skip_on_os("windows")
 
     ## Every fit once the search starts dies, so tune drops each candidate it
     ## proposes
@@ -4249,7 +4246,6 @@ describe("evaluate() - an isolated fit's process that dies", {
   it("does not fail a later configuration's Bayesian search with a death an earlier one's grid met", {
 
     skip_unless_slow_tier()
-    skip_on_os("windows")
 
     ## cubist first, its second grid fit dying; then rf, whose search reads
     ## the deaths recorded in this session once it returns
@@ -4270,7 +4266,6 @@ describe("evaluate() - an isolated fit's process that dies", {
 
     skip_unless_slow_tier()
     skip_on_cran()
-    skip_on_os("windows")
     skip_if_dev_package()
 
     local_test_daemons(2)
@@ -4285,11 +4280,11 @@ describe("evaluate() - an isolated fit's process that dies", {
       unlockBinding("isolated_fit", ns)
       assign("isolated_fit", function(..., .isolated_fit, .isolated_engine) {
         if (file.exists(flag)) {
-          get("run_isolated", ns)(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit")
+          get("run_isolated", ns)(kill, what = "a Cubist fit")
         }
         real(..., .isolated_fit = .isolated_fit, .isolated_engine = .isolated_engine)
       }, envir = ns)
-    }, .args = list(flag = flag), .compute = NULL)[], 30)
+    }, .args = list(flag = flag, kill = kill_this_process), .compute = NULL)[], 30)
 
     real_bayes <- tune::tune_bayes
     local_mocked_bindings(tune_bayes = function(...) {
@@ -4462,11 +4457,11 @@ describe("evaluate() - a worker's death", {
       real <- ranger::ranger
       utils::assignInNamespace("ranger", function(..., x = NULL) {
         if (NROW(x) < 45 && Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(..., x = x)
       }, ns = "ranger")
-    }, killed = killed, parent = Sys.getpid())[], 30)
+    }, killed = killed, parent = Sys.getpid(), kill = kill_this_process)[], 30)
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 1), seed = 42L,
@@ -4504,11 +4499,11 @@ describe("evaluate() - a worker's death", {
       real <- ranger::ranger
       utils::assignInNamespace("ranger", function(...) {
         if (file.exists(armed) && Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(...)
       }, ns = "ranger")
-    }, armed = armed, killed = killed, parent = Sys.getpid())[], 30)
+    }, armed = armed, killed = killed, parent = Sys.getpid(), kill = kill_this_process)[], 30)
     real_pred_gp <- tune:::pred_gp
     n_pred       <- 0L
     local_mocked_bindings(pred_gp = function(...) {
