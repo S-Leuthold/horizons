@@ -297,6 +297,11 @@ test_that("a download that fails stops, classed, with its reason, and caches not
     list(download = function(...) 1L,                               why = "status 1")
   )
 
+  ## The message names the cache as dirname() writes it, the parent of the
+  ## download's directory: on Windows with forward slashes, the short name
+  ## kept; elsewhere the cache's own path
+  shown <- dirname(file.path(cache, "x"))
+
   for (f in fails) {
 
     local_mocked_bindings(download.file = f$download, .package = "utils")
@@ -306,7 +311,7 @@ test_that("a download that fails stops, classed, with its reason, and caches not
                         class = "horizons_error_download")
     expect_identical(err$body[["x"]], f$why)
     expect_match(gsub("\\s+", " ", conditionMessage(err)),
-                 paste0("Check the connection, and that '", cache, "' is writable, then run the call again; nothing was cached."),
+                 paste0("Check the connection, and that '", shown, "' is writable, then run the call again; nothing was cached."),
                  fixed = TRUE)
 
   }

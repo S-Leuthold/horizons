@@ -811,13 +811,18 @@ local_cgroup_tree <- function(path, with = path, count = 3L, self = paste0("0::"
 
 }
 
+## A directory as one spelling of it. The walk up a tree goes through
+## dirname(), which on Windows writes the path with forward slashes; what
+## memory_cgroup() promises is which directory is the group.
+same_dir <- function(path) normalizePath(path, winslash = "/")
+
 describe("memory_cgroup() and oom_kills()", {
 
   it("read the count of this process's own group, the hierarchical one, not the group's local count", {
 
     root <- local_cgroup_tree("/user.slice/user-1000.slice/session-2.scope")
 
-    expect_identical(memory_cgroup(), file.path(root, "user.slice/user-1000.slice/session-2.scope"))
+    expect_identical(same_dir(memory_cgroup()), same_dir(file.path(root, "user.slice/user-1000.slice/session-2.scope")))
     expect_identical(oom_kills(), 3L)
 
   })
@@ -829,7 +834,7 @@ describe("memory_cgroup() and oom_kills()", {
     root <- local_cgroup_tree("/system.slice/slurmstepd.scope/job_7/step_0/user/task_0",
                               with = "/system.slice/slurmstepd.scope/job_7/step_0/user", count = 5L)
 
-    expect_identical(memory_cgroup(), file.path(root, "system.slice/slurmstepd.scope/job_7/step_0/user"))
+    expect_identical(same_dir(memory_cgroup()), same_dir(file.path(root, "system.slice/slurmstepd.scope/job_7/step_0/user")))
     expect_identical(oom_kills(), 5L)
 
   })
@@ -838,7 +843,7 @@ describe("memory_cgroup() and oom_kills()", {
 
     root <- local_cgroup_tree("/", with = "/", count = 1L)
 
-    expect_identical(memory_cgroup(), root)
+    expect_identical(same_dir(memory_cgroup()), same_dir(root))
     expect_identical(oom_kills(), 1L)
 
   })
