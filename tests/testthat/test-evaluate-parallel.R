@@ -1581,11 +1581,11 @@ describe("evaluate() - the configs axis on mirai", {
             Sys.sleep(0.05)
           }
           Sys.sleep(1)
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(config_row, ...)
       }, ns = "horizons")
-    }, store = store)[], 30)
+    }, store = store, kill = kill_this_process)[], 30)
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(plsr_object(3), seed = 42L,
@@ -2484,7 +2484,6 @@ describe("evaluate() - inner daemons", {
 
     skip_on_cran()
     skip_if_dev_package()
-    skip_on_os("windows")
 
     ## The worker in this session, which stands in for its daemon. Its inner
     ## daemons start as the real ones do; then the model's fit (ranger) is
@@ -2503,11 +2502,11 @@ describe("evaluate() - inner daemons", {
           real <- ranger::ranger
           utils::assignInNamespace("ranger", function(...) {
             if (Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
-              tools::pskill(Sys.getpid(), tools::SIGKILL)
+              eval(kill)
             }
             real(...)
           }, ns = "ranger")
-        }, killed = killed, parent = Sys.getpid())[]
+        }, killed = killed, parent = Sys.getpid(), kill = kill_this_process)[]
       }
       started
     })
@@ -3800,11 +3799,11 @@ describe("evaluate() - the fold preparations on the daemons", {
         if (identical(unit$fold, "Fold3")) {
           until <- Sys.time() + 30
           while (length(list.files(tmp, pattern = "^fold-")) == 0L && Sys.time() < until) Sys.sleep(0.05)
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(unit, ...)
       }, ns = "horizons")
-    }, tmp = tmp)[], 30)
+    }, tmp = tmp, kill = kill_this_process)[], 30)
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(pca_object(), seed = 42L,

@@ -4285,11 +4285,11 @@ describe("evaluate() - an isolated fit's process that dies", {
       unlockBinding("isolated_fit", ns)
       assign("isolated_fit", function(..., .isolated_fit, .isolated_engine) {
         if (file.exists(flag)) {
-          get("run_isolated", ns)(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit")
+          get("run_isolated", ns)(kill, what = "a Cubist fit")
         }
         real(..., .isolated_fit = .isolated_fit, .isolated_engine = .isolated_engine)
       }, envir = ns)
-    }, .args = list(flag = flag), .compute = NULL)[], 30)
+    }, .args = list(flag = flag, kill = kill_this_process), .compute = NULL)[], 30)
 
     real_bayes <- tune::tune_bayes
     local_mocked_bindings(tune_bayes = function(...) {
@@ -4462,11 +4462,11 @@ describe("evaluate() - a worker's death", {
       real <- ranger::ranger
       utils::assignInNamespace("ranger", function(..., x = NULL) {
         if (NROW(x) < 45 && Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(..., x = x)
       }, ns = "ranger")
-    }, killed = killed, parent = Sys.getpid())[], 30)
+    }, killed = killed, parent = Sys.getpid(), kill = kill_this_process)[], 30)
 
     err <- expect_error(
       with_deadline(suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 1), seed = 42L,
@@ -4504,11 +4504,11 @@ describe("evaluate() - a worker's death", {
       real <- ranger::ranger
       utils::assignInNamespace("ranger", function(...) {
         if (file.exists(armed) && Sys.getpid() != parent && dir.create(killed, showWarnings = FALSE)) {
-          tools::pskill(Sys.getpid(), tools::SIGKILL)
+          eval(kill)
         }
         real(...)
       }, ns = "ranger")
-    }, armed = armed, killed = killed, parent = Sys.getpid())[], 30)
+    }, armed = armed, killed = killed, parent = Sys.getpid(), kill = kill_this_process)[], 30)
     real_pred_gp <- tune:::pred_gp
     n_pred       <- 0L
     local_mocked_bindings(pred_gp = function(...) {

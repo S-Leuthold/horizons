@@ -3235,8 +3235,7 @@ test_that("select_training() stops with horizons_error_process_died when the dra
   local_mocked_bindings(running_under_load_all = function() FALSE,
                         in_session_library = function() list(lib = .libPaths()[1], built = loaded_build$built))
   local_mocked_bindings(mirai = function(.expr, ..., .compute = NULL) {
-    killed <- quote(tools::pskill(Sys.getpid(), 9L))
-    real_mirai(.expr = killed, .compute = .compute)
+    real_mirai(.expr = kill_this_process, .compute = .compute)
   }, .package = "mirai")
 
   err <- expect_error(

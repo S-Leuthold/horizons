@@ -90,6 +90,13 @@ daemons_record <- function() {
 
 }
 
+## A process ending itself at once, as the out-of-memory killer would end
+## it: evaluated in a daemon, or handed to run_isolated(), to plant a death.
+## The signal is written as its number. tools::SIGKILL is NA on Windows,
+## where pskill() given NA does nothing, while any number ends the process
+## there (pskill() always uses TerminateProcess on Windows).
+kill_this_process <- quote(tools::pskill(Sys.getpid(), 9L))
+
 ## Whether a process is running: signal 0 checks without sending anything.
 ## For the tests of the processes horizons starts for isolated work, which
 ## skip on Windows, where tools::pskill() sends no signal 0.
@@ -146,7 +153,7 @@ local_dying_fits <- function(dies, .env = parent.frame()) {
   testthat::local_mocked_bindings(isolated_fit = function(..., .isolated_fit, .isolated_engine) {
     calls <<- calls + 1L
     if (dies(calls)) {
-      run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = paste0("a ", .isolated_engine, " fit"))
+      run_isolated(kill_this_process, what = paste0("a ", .isolated_engine, " fit"))
     }
     real_fit(..., .isolated_fit = .isolated_fit, .isolated_engine = .isolated_engine)
   }, .package = "horizons", .env = .env)

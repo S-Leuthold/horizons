@@ -1003,7 +1003,6 @@ describe("watch_inner_daemons()", {
   it("returns the configuration's value while its inner daemons stay, and the death's record once one has gone", {
 
     skip_on_cran()
-    skip_on_os("windows")
 
     mirai::daemons(0)
     withr::defer(mirai::daemons(0))
@@ -1013,7 +1012,7 @@ describe("watch_inner_daemons()", {
 
     ## One inner daemon kills itself, and the configuration returns
     kill_one <- function() {
-      mirai::mirai(tools::pskill(Sys.getpid(), tools::SIGKILL))
+      mirai::mirai(kill_this_process)
       while (connected_daemons() > 1L) Sys.sleep(0.05)
       "row"
     }
@@ -1479,7 +1478,7 @@ describe("run_isolated()", {
     skip_on_os("windows")
 
     err <- expect_error(
-      with_deadline(run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit"), 30),
+      with_deadline(run_isolated(kill_this_process, what = "a Cubist fit"), 30),
       class = "horizons_error_process_died"
     )
 
@@ -1504,7 +1503,7 @@ describe("run_isolated()", {
         counts[[min(reads, length(counts))]]
       })
       err <- expect_error(
-        with_deadline(run_isolated(quote(tools::pskill(Sys.getpid(), 9L)), what = "a Cubist fit"), 30),
+        with_deadline(run_isolated(kill_this_process, what = "a Cubist fit"), 30),
         class = "horizons_error_process_died"
       )
       conditionMessage(err)
