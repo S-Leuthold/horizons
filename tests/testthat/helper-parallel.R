@@ -60,6 +60,8 @@ matching_daemons <- function(...) daemons_on()
 ## raised after the time was up is named in the message, as text, so the
 ## log says whether the call was slow or failed another way. A wait after
 ## the limit fired has none; the CI job's timeout is the backstop for it.
+## An expectation of an error around with_deadline() names the error's
+## class, since the deadline's message carries the replaced error's text.
 with_deadline <- function(expr, seconds = 60) {
 
   start <- Sys.time()
