@@ -28,6 +28,11 @@ describe("with_deadline()", {
     expect_false(inherits(err, "horizons_error_systemic"))
     expect_null(err$parent)
 
+    ## The error it replaced is named in its message, as text, so the log
+    ## shows the call failed rather than ran slow
+    expect_match(conditionMessage(err),
+                 "The error raised then (horizons_error_systemic): The expected error, raised late.", fixed = TRUE)
+
   })
 
   it("lets a call that ends in time through, its value and its error alike", {

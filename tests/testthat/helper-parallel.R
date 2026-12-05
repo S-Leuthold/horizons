@@ -56,7 +56,9 @@ matching_daemons <- function(...) daemons_on()
 ## unit that error is contained as the unit's failure, and the call goes on,
 ## so the deadline is also read from the clock: whatever `expr` returned or
 ## raised, once the time is up the test fails with a class no expectation
-## matches, and no parent an expectation could match through. A wait after
+## matches, and no parent an expectation could match through. An error
+## raised after the time was up is named in the message, as text, so the
+## log says whether the call was slow or failed another way. A wait after
 ## the limit fired has none; the CI job's timeout is the backstop for it.
 with_deadline <- function(expr, seconds = 60) {
 
@@ -64,14 +66,17 @@ with_deadline <- function(expr, seconds = 60) {
   setTimeLimit(elapsed = seconds, transient = TRUE)
   on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
 
-  passed <- function() {
+  passed <- function(replaced = NULL) {
     if (difftime(Sys.time(), start, units = "secs") >= seconds) {
-      rlang::abort(sprintf("The test's deadline of %s seconds passed.", seconds),
+      raised <- if (!is.null(replaced)) {
+        paste0("The error raised then (", class(replaced)[[1]], "): ", conditionMessage(replaced))
+      }
+      rlang::abort(c(sprintf("The test's deadline of %s seconds passed.", seconds), i = raised),
                    class = "horizons_test_deadline")
     }
   }
 
-  value <- withCallingHandlers(expr, error = function(e) passed())
+  value <- withCallingHandlers(expr, error = function(e) passed(e))
   passed()
 
   value
