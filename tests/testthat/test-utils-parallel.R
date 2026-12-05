@@ -1331,7 +1331,6 @@ describe("run_isolated()", {
   it("leaves the daemons as it found them, and runs in none of them", {
 
     skip_on_cran()
-    skip_on_os("windows")
 
     ## With none set
     mirai::daemons(0)

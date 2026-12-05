@@ -85,6 +85,18 @@ with_deadline <- function(expr, seconds = 60) {
 
 }
 
+## xgboost's and lightgbm's fits can stall for minutes on a two-core Windows
+## runner beside other busy processes, where rf's and cubist's slow in
+## proportion, and neither OMP_NUM_THREADS = 1 nor OMP_WAIT_POLICY = PASSIVE
+## relieves it. Until the cause is known, a test whose deadline it has passed
+## on Windows skips there when it fits either of `models`, naming the report.
+skip_if_fits_stall <- function(models) {
+  stalls <- intersect(models, c("xgboost", "lightgbm"))
+  testthat::skip_if(.Platform$OS.type == "windows" && length(stalls) > 0L, paste0(
+    paste0(stalls, "'s", collapse = " and "), " fits can stall for minutes on a small Windows machine beside other busy processes ",
+    "(https://github.com/S-Leuthold/horizons/issues/302)"))
+}
+
 ## The default profile's daemons as a run found or left them: how many were
 ## set, whether any are, their dispatcher (a new one after any reset, even to
 ## the same size) and how many are connected

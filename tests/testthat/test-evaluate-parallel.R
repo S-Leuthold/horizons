@@ -2182,6 +2182,7 @@ describe("evaluate() - the circuit breaker on the configs axis", {
     skip_if_dev_package()
     skip_if_not_installed("bonsai")
     skip_if_not_installed("lightgbm")
+    skip_if_fits_stall(c("lightgbm", "xgboost"))
 
     local_test_daemons(2)
     with_deadline(mirai::everywhere({

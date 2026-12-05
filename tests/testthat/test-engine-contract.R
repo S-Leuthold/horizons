@@ -28,8 +28,9 @@
 ## the one platform where resident memory has been measured with margin
 ## (CONTRACT_RSS_SLOPE); the rest run everywhere. Where memory is read, (a)
 ## reads the run (b) builds; elsewhere a run of its own, of a few fits. On
-## Windows, (a) skips for xgboost and lightgbm, whose fits can stall for
-## minutes on a small machine there (skip_if_fits_stall()).
+## Windows, (a) and (c) skip for xgboost and lightgbm, whose fits can stall
+## for minutes on a small machine there (skip_if_fits_stall(),
+## helper-parallel.R).
 
 ## ---------------------------------------------------------------------------
 ## What the contract fits
@@ -269,17 +270,6 @@ skip_unless_memory_reads <- function() {
     "isolated engines' -0.43 to 0.13"))
 }
 
-## xgboost's and lightgbm's fits can stall for minutes on a two-core Windows
-## runner beside other busy processes, where rf's and cubist's slow in
-## proportion, and neither OMP_NUM_THREADS = 1 nor OMP_WAIT_POLICY = PASSIVE
-## relieves it. Until the cause is known their (a) skips on Windows, naming
-## the report.
-skip_if_fits_stall <- function(model) {
-  skip_if(.Platform$OS.type == "windows" && model %in% c("xgboost", "lightgbm"), paste0(
-    model, "'s fits can stall for minutes on a small Windows machine beside other busy processes ",
-    "(https://github.com/S-Leuthold/horizons/issues/302)"))
-}
-
 ## ---------------------------------------------------------------------------
 ## The table
 ## ---------------------------------------------------------------------------
@@ -454,6 +444,7 @@ describe("the engine contract: (c) a fresh daemon", {
 
       skip_unless_contract_runs()
       skip_without_packages(model)
+      skip_if_fits_stall(model)
 
       shared <- worker_payload()
       shared$configs$model <- model
