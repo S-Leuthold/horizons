@@ -3597,7 +3597,7 @@ print.horizons_data <- function(x, ...) {
     if (!is.null(x$data$n_predictors) && x$data$n_predictors > 0) {
 
       ## The range is the axis's, masked bands included, read as every
-      ## reader reads it ([axis_wavenumbers()]), and the masked columns are
+      ## reader reads it (axis_wavenumbers()), and the masked columns are
       ## counted beside the predictors
       axis_wn        <- axis_wavenumbers(x)
       axis_wn        <- axis_wn[!is.na(axis_wn)]
@@ -3878,7 +3878,7 @@ summary.horizons_data <- function(object, ...) {
     if (!is.null(x$data$n_predictors) && x$data$n_predictors > 0) {
 
       ## The range and step are the axis's, masked bands included, read as
-      ## every reader reads it ([axis_wavenumbers()]), and the masked columns
+      ## every reader reads it (axis_wavenumbers()), and the masked columns
       ## are counted beside the predictors
       axis_wn        <- axis_wavenumbers(x)
       axis_wn        <- axis_wn[!is.na(axis_wn)]

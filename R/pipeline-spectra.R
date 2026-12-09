@@ -1365,10 +1365,10 @@ detect_wavelength_columns <- function(col_names, file = NULL, call = rlang::call
   }
 
   ## Strategy 2: Columns with numeric names (wavenumbers) --------------------
-  ## Using regex instead of as.numeric() for cleaner detection --------------
+  ## Read by the one parser (wn_values()), so a name in scientific notation
+  ## is a wavenumber here as it is to the validator
 
-  numeric_pattern <- "^[0-9]+(\\.[0-9]+)?$"
-  numeric_cols    <- col_names[grepl(numeric_pattern, col_names)]
+  numeric_cols <- col_names[!is.na(wn_values(col_names))]
 
   if (length(numeric_cols) > 0) {
 

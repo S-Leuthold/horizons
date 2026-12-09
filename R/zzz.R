@@ -43,13 +43,11 @@ loaded_build$built <- NA_character_
 #' @noRd
 read_built <- function(path) {
 
-  ### base R warns before it fails to open the file; the warning belongs to
-  ### the failure, which reads as NA, as the package's other readers keep it
-  tryCatch(
-    withCallingHandlers(unname(read.dcf(file.path(path, "DESCRIPTION"), "Built")[1, 1]),
-                        warning = function(w) invokeRestart("muffleWarning")),
-    error = function(e) NA_character_
-  )
+  ### base R warns before it fails to open the file; the warning is part of
+  ### that failure, which reads as NA, so it is not raised (as oom_kills()
+  ### reads a file that may be gone)
+  tryCatch(suppressWarnings(unname(read.dcf(file.path(path, "DESCRIPTION"), "Built")[1, 1])),
+           error = function(e) NA_character_)
 
 }
 

@@ -223,6 +223,21 @@ test_that("spectra() refuses a source column named sample_id beside another id c
 
 })
 
+test_that("spectra() detects wavelength columns named in scientific notation, alone or among plain numeric names, as the validator reads them", {
+
+  mixed <- tibble::tibble(Sample_ID = c("S1", "S2"), meta_col = c("a", "b"),
+                          `4e3` = c(0.1, 0.2), `3998` = c(0.2, 0.3), `3996` = c(0.3, 0.4))
+  sci   <- tibble::tibble(Sample_ID = c("S1", "S2"),
+                          `4e3` = c(0.1, 0.2), `3.998e3` = c(0.2, 0.3), `3.996e3` = c(0.3, 0.4))
+
+  for (d in list(mixed, sci)) {
+    result <- spectra(d, verbose = FALSE)
+    expect_equal(result$data$n_predictors, 3)
+    expect_identical(sort(axis_wavenumbers(result)), c(3996, 3998, 4000))
+  }
+
+})
+
 test_that("spectra() detects wavelength columns with numeric names", {
 
   ## Arrange ---------------------------------------------------------------

@@ -401,8 +401,8 @@ check_shared_columns <- function(target_vars, library_vars, restandardize = FALS
                                  library_baseline = FALSE, call = rlang::caller_env()) {
 
   cols      <- shared_columns(target_vars, library_vars)
-  target_wn <- as.numeric(sub("^wn_", "", target_vars))
-  lib_wn    <- as.numeric(sub("^wn_", "", library_vars))
+  target_wn <- wn_values(target_vars)
+  lib_wn    <- wn_values(library_vars)
 
   aligned <- axes_aligned(target_wn, lib_wn)
 

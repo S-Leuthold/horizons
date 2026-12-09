@@ -990,7 +990,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   if (length(cols$target_only)) {
 
     lib_wn  <- axis_wavenumbers(pool)
-    only_wn <- as.numeric(sub("^wn_", "", cols$target_only))
+    only_wn <- wn_values(cols$target_only)
     outside <- sum(only_wn < min(lib_wn) - GRID_TOL | only_wn > max(lib_wn) + GRID_TOL)
     between <- length(only_wn) - outside
     lib_lo  <- min(lib_wn)
@@ -1703,7 +1703,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## Assigned through single brackets, so a library never standardized
   ## keeps the key as NULL rather than deleting it.
   out$data["standardization"] <- list(returned_standardization(
-    pool$data$standardization, as.numeric(sub("^wn_", "", cols$shared)), length(pool_vars)
+    pool$data$standardization, wn_values(cols$shared), length(pool_vars)
   ))
 
   ## Pool sizes per property ------------------------------------------------
@@ -1764,8 +1764,8 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
     ),
     reconciliation   = list(operation    = if (length(cols$shared) == length(pool_vars)) "none" else "subset",
                             n_shared     = length(cols$shared),
-                            shared_range = range(as.numeric(sub("^wn_", "", cols$shared))),
-                            target_only  = as.numeric(sub("^wn_", "", cols$target_only))),
+                            shared_range = range(wn_values(cols$shared)),
+                            target_only  = wn_values(cols$target_only)),
     search           = c(sa$record, list(cache = cache)),
     pool             = pool_record,
     targets          = list(source  = targets_source(x$log),
