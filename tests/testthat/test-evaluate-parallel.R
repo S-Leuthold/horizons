@@ -829,7 +829,7 @@ describe("evaluate() - saying what the inner daemons did", {
 
 describe("evaluate() - the run's files without an output_dir", {
 
-  it("keeps the payload and the fold preparations in a directory of its own under tempdir(), which the tasks read, and removes it as it returns", {
+  it("keeps the payload and the fold preparations in a directory of its own under tempdir(), which the tasks read, and removes it in one removal as it returns", {
 
     ## Each task runs here as it is sent; a configuration's task records,
     ## as it is sent, the payload's path, the fold preparations' directory
@@ -852,6 +852,14 @@ describe("evaluate() - the run's files without an output_dir", {
       }
       list(data = eval(.expr, .args))
     }, .package = "mirai")
+
+    ## Every removal evaluate() makes as it exits, which still runs
+    removed           <- list()
+    real_remove_paths <- remove_run_paths
+    local_mocked_bindings(remove_run_paths = function(paths, wait = RUN_FILES_RELEASE_SECONDS) {
+      removed[[length(removed) + 1L]] <<- paths
+      real_remove_paths(paths, wait)
+    })
 
     obj <- make_eval_object(n = 60, n_configs = 4)
     obj$config$configs$model                  <- "plsr"
@@ -882,6 +890,11 @@ describe("evaluate() - the run's files without an output_dir", {
     expect_identical(nrow(result$evaluation$results), 4L)
     expect_false(dir.exists(dir))
     expect_identical(left(), before)
+
+    ## by one removal, the directory's, which takes the payload with it, so
+    ## a held file is waited on once
+    expect_length(removed, 1L)
+    expect_identical(basename(removed[[1]]), basename(dir))
 
   })
 
@@ -994,7 +1007,7 @@ describe("remove_run_paths()", {
     unlock <- callr::r_bg(function(dir) { Sys.sleep(0.5); Sys.chmod(dir, "755") }, args = list(dir = locked$dir))
     withr::defer(unlock$kill())
 
-    expect_no_condition(remove_run_paths(locked$file, wait = 30))
+    expect_no_condition(with_deadline(remove_run_paths(locked$file, wait = 10), 20))
     expect_false(file.exists(locked$file))
 
   })
@@ -1004,7 +1017,7 @@ describe("remove_run_paths()", {
     locked <- locked_file()
 
     t0 <- Sys.time()
-    expect_no_condition(remove_run_paths(locked$file, wait = 0.5))
+    expect_no_condition(with_deadline(remove_run_paths(locked$file, wait = 0.5), 10))
     took <- as.numeric(Sys.time() - t0, units = "secs")
 
     expect_true(file.exists(locked$file))

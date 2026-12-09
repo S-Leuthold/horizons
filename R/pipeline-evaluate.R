@@ -217,7 +217,10 @@
 #' `<output_dir>/tmp/`; without one it is a directory of this call's own
 #' under the session's `tempdir()`, removed whole however `evaluate()`
 #' exits, so a large run without an `output_dir` needs the room there for
-#' its fold preparations. The daemons read the files at the paths this
+#' its fold preparations. Windows cannot delete a file another process
+#' holds, so there an interrupted call waits up to five seconds for its
+#' canceled tasks to let go of the files; one still held after that stays
+#' until R exits, or in `output_dir` until the next call into it. The daemons read the files at the paths this
 #' session gives them, so they must share its file system: true of local
 #' daemons, and daemons on another machine need an `output_dir` on a file
 #' system shared at that path. A daemon that cannot read a file stops the
@@ -1224,11 +1227,13 @@ evaluate <- function(x,
     ## random stream alone. tempfile() checks the name is unused in the
     ## directory; only its name is kept, joined to the directory with
     ## file.path(), since on Windows tempfile() joins them with a backslash.
-    ## The removal is registered before the write, so the file goes however
-    ## evaluate() exits; the window's own exit handler, which cancels the
-    ## tasks in flight, runs before it.
+    ## With an output_dir its removal is registered before the write, so the
+    ## file goes however evaluate() exits; the window's own exit handler,
+    ## which cancels the tasks in flight, runs before it. Without one the run
+    ## directory's removal takes the payload with it, and a second removal
+    ## would wait on the same file again.
     payload_path <- file.path(abs_run_dir, basename(tempfile("payload-", tmpdir = abs_run_dir, fileext = ".rds")))
-    on.exit(remove_run_file(payload_path), add = TRUE)
+    if (!is.null(output_dir)) on.exit(remove_run_file(payload_path), add = TRUE)
 
     not_written <- write_output_file(shared_args, payload_path)
 
@@ -2191,7 +2196,7 @@ remove_run_file <- function(path) {
 #' @description
 #' Called as `evaluate()` exits, however it exits, so it raises nothing. On
 #' an interrupt or a stop, the dispatch window cancels the tasks in flight
-#' before this runs ([dispatch_units()]), but a cancelled task can still have
+#' before this runs ([dispatch_units()]), but a canceled task can still have
 #' a run file open for a moment, and Windows does not delete a file another
 #' process holds open. So the removal is tried again every
 #' `DISPATCH_POLL_SECONDS` until the paths are gone or `wait` seconds have

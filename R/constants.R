@@ -545,7 +545,7 @@ PROCESS_DIED <- "The process horizons started for"
 DISPATCH_POLL_SECONDS <- 0.1
 
 # Seconds evaluate() keeps trying to remove its run files as it exits, while
-# a cancelled task still holds one open, which only Windows refuses to delete
+# a canceled task still holds one open, which only Windows refuses to delete
 # (remove_run_paths(), R/pipeline-evaluate.R). Elsewhere the first try
 # removes them, so nothing waits.
 RUN_FILES_RELEASE_SECONDS <- 5
