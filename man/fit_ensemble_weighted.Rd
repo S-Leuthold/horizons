@@ -38,7 +38,7 @@ from it.}
 \value{
 The ensemble contract list from \code{\link[=build_ensemble_contract]{build_ensemble_contract()}}, with
 what the run recorded as attributes (\code{with_run_records()}). Runs inside
-\code{ensemble()}'s meta-learner unit, each step labelled.
+\code{ensemble()}'s meta-learner unit, each step labeled.
 }
 \description{
 Combines member predictions by a fixed weighted average. With

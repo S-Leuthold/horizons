@@ -313,7 +313,7 @@ describe("build_recipe()", {
 ## through `outcome ~ .` to predictor.
 ##
 ## (1) A sibling lab response (clay measured on the same samples as the SOC
-##     being modelled) becomes a predictor — target leakage the pool-internal
+##     being modeled) becomes a predictor — target leakage the pool-internal
 ##     CV cannot see, and a column that can never exist for a real target.
 ## (2) A non-predictor role left required at bake aborts `predict()` on any
 ##     batch that does not carry it, which is every batch: meta and sibling
@@ -427,7 +427,7 @@ describe("build_recipe() non-predictor roles", {
       expect_false("oc" %in% info$variable[info$role == "predictor"],
                    info = paste("feature_selection =", fs))
 
-      ## And the blueprint agrees: `oc` is not a modelled predictor.
+      ## And the blueprint agrees: `oc` is not a modeled predictor.
       molded <- hardhat::mold(rec, td$data)
       expect_false("oc" %in% names(molded$predictors))
 
@@ -735,7 +735,7 @@ describe("transform_spectra_matrix()", {
 
   })
 
-  it("honours window_size in the output width for every method", {
+  it("honors window_size in the output width for every method", {
 
     X <- matrix(rnorm(5 * 41), nrow = 5)
 
@@ -748,7 +748,7 @@ describe("transform_spectra_matrix()", {
 
   })
 
-  it("keeps rows independent: an all-NA row is NA, its neighbours are not", {
+  it("keeps rows independent: an all-NA row is NA, its neighbors are not", {
 
     set.seed(12)
     X      <- matrix(rnorm(10 * 41), nrow = 10)
@@ -880,7 +880,7 @@ describe("transform_spectra_matrix() against prospectr", {
 ## =========================================================================
 ##
 ## A masked band is transformed with the rest of the axis, so every window
-## reads real neighbours, and dropped afterwards; SNV's statistics come from
+## reads real neighbors, and dropped afterwards; SNV's statistics come from
 ## the unmasked columns. Deleting the band first, as standardize() used to,
 ## put a window across the cut at the columns beside it.
 
@@ -937,7 +937,7 @@ describe("transform_spectra_matrix() with masked columns", {
 
   })
 
-  it("leaves raw and snv bit-identical to the cut axis's, since neither reads a neighbour", {
+  it("leaves raw and snv bit-identical to the cut axis's, since neither reads a neighbor", {
 
     for (m in c("raw", "snv")) {
 
@@ -1097,7 +1097,7 @@ describe("step_transform_spectra() with masked columns", {
 ## build_recipe() selects the selection steps' inputs by the name pattern
 ## step_transform_spectra() gives its output. A zero match means that naming
 ## changed, and a selection step with nothing to select cannot train: the
-## custom steps either error deep inside a modelling package or fall through
+## custom steps either error deep inside a modeling package or fall through
 ## their "retain everything" branch and become a silent no-op. Every branch
 ## now aborts at prep() instead.
 
@@ -1684,7 +1684,7 @@ describe("build_recipe() recipe settings (#62)", {
     ## The reference is the call build_recipe() made before the settings were
     ## arguments: step_transform_spectra() with no window_size, so the step's
     ## own default of 9, and step_pca() at 0.995. The baked output must be
-    ## identical, so the default behaviour did not move.
+    ## identical, so the default behavior did not move.
     td <- make_test_data(n = 40, n_wn = 40)
     wn <- td$role_map$variable[td$role_map$role == "predictor"]
 

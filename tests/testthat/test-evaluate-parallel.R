@@ -498,7 +498,7 @@ build_allow_par_run <- function() {
 
   ## rf and cubist: the results are compared with a run made later in the
   ## session, and each cubist fit runs in a process of its own, so its
-  ## neighbour cutoff does not depend on the fits made before it
+  ## neighbor cutoff does not depend on the fits made before it
   daemons_before <- daemons_record()
   obj            <- make_eval_object(n_configs = 2)
   warnings       <- list()
@@ -2037,7 +2037,7 @@ describe("evaluate() - the configs axis on mirai", {
 ## On the configs axis this session writes each configuration's checkpoint as
 ## the window collects its row, so a write that fails stops the run as it does
 ## on the sequential path (test-pipeline-evaluate.R), the configurations in
-## flight cancelled.
+## flight canceled.
 
 describe("evaluate() - a checkpoint the configs axis cannot write", {
 
@@ -2096,7 +2096,7 @@ describe("evaluate() - a checkpoint the configs axis cannot write", {
     ## The rows so far, the one whose checkpoint failed among them
     expect_identical(err$results$config_id, c("cfg_001", "cfg_002"))
 
-    ## The third was cancelled before it ended, and the fourth never sent
+    ## The third was canceled before it ended, and the fourth never sent
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 30)
     expect_setequal(list.files(marks), c("cfg_001", "cfg_002"))
 
@@ -2293,7 +2293,7 @@ describe("evaluate() - the circuit breaker on the configs axis", {
 
   })
 
-  it("stops a failure every configuration shares, once the first to finish span every part the grid varies, cancelling the rest (installed build)", {
+  it("stops a failure every configuration shares, once the first to finish span every part the grid varies, canceling the rest (installed build)", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -3991,14 +3991,14 @@ describe("evaluate() - the fold preparations on the daemons", {
     returned <- list.files(tmp)
 
     ## Once the daemons are idle again nothing more is there: the session
-    ## writes the preps, and a cancelled one returns nothing to write
+    ## writes the preps, and a canceled one returns nothing to write
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 30)
     expect_identical(list.files(tmp), returned)
     expect_length(returned, 1L)
     expect_match(returned, "^fold-")
     expect_length(list.files(file.path(dir, "checkpoints")), 0L)
 
-    ## The second fold's prep, cancelled in its wait, never finished
+    ## The second fold's prep, canceled in its wait, never finished
     expect_setequal(list.files(done), c("training", "Fold1"))
 
   })

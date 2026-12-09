@@ -37,11 +37,11 @@
 #' so a replicate that differs from the others only by a baseline offset or
 #' a scale factor passes whether or not a baseline has been corrected; one
 #' whose baseline differs in slope or curvature correlates lower. The check
-#' reads the range the spectra are modelled over, whichever order the two
+#' reads the range the spectra are modeled over, whichever order the two
 #' verbs run in (`qc_range`): on spectra `standardize()` has not run on, the
 #' bands inside its default `trim`, 600 to 4000 cm-1; on spectra it has run
 #' on, every band it kept and does not mask (`remove_water = TRUE` masks the
-#' water bands, which are not modelled). At the defaults the check reads the
+#' water bands, which are not modeled). At the defaults the check reads the
 #' same range in either order, and the averaged spectra keep every band,
 #' masked ones included.
 #'
@@ -77,11 +77,11 @@
 #' could not use, so it is left out of quality control and the mean, as
 #' every verb that computes over predictors leaves a flagged row out. A
 #' sample is flagged only when every replicate is: it is kept as one row,
-#' with the replicates' step in `.flag`, and modelling leaves it out. The
+#' with the replicates' step in `.flag`, and modeling leaves it out. The
 #' verbose output counts both; `standardize()` has already warned about the
 #' spectra. The result has a `.flag` column only when a sample is flagged.
 #'
-#' **Before modelling only:** averaging rebuilds the rows the splits and
+#' **Before modeling only:** averaging rebuilds the rows the splits and
 #' models of [evaluate()], [fit()] and [ensemble()] are keyed to, so an
 #' evaluated, fitted or ensembled object is refused. Average before
 #' `evaluate()`.
@@ -144,7 +144,7 @@
 #' @param qc_range `numeric(2)` or `NULL`. The wavenumber range, in cm-1 and
 #'   inclusive, whose bands quality control correlates over; the averaged
 #'   spectra keep every band. `NULL` (the default) is the range the spectra
-#'   are modelled over, whichever order `average()` and [standardize()] run
+#'   are modeled over, whichever order `average()` and [standardize()] run
 #'   in: on spectra `standardize()` has run on, every band they have; on
 #'   spectra it has not, the bands inside its default `trim`, 600 to 4000
 #'   cm-1. A correlation needs at least three bands, so a range given that
@@ -154,7 +154,7 @@
 #'   note names the bands quality control used. An instrument whose axis
 #'   only partly overlaps 600 to 4000 cm-1 is checked over the overlap,
 #'   which that note names, and can set `qc_range` to the range it is
-#'   modelled over.
+#'   modeled over.
 #' @param on_all_outliers Character. Behavior when all replicates fail QC:
 #'   * `"warn"` (default): Keep all replicates and average
 #'   * `"drop"`: Remove the sample entirely
@@ -297,7 +297,7 @@ average <- function(x,
   ## Spectral columns (wavelengths) ------------------------------------------
   ## The axis is averaged whole, masked bands included (axis_columns()), so
   ## they survive averaging; the quality check correlates over the
-  ## predictors, the bands that are modelled.
+  ## predictors, the bands that are modeled.
 
   predictor_cols <- role_map$variable[role_map$role == "predictor"]
   axis_cols      <- axis_columns(role_map)
@@ -327,7 +327,7 @@ average <- function(x,
     abort_horizons(c(
       "{.arg qc_range} holds {qc_bands$n_inside} band{?s} of the spectra, and the quality check needs at least {QC_MIN_BANDS} to correlate over.",
       "x" = "It is {qc_range[1]} to {qc_range[2]} cm-1, and the spectra run from {qc_wn[1]} to {qc_wn[2]} cm-1.",
-      "i" = "Give a range holding at least {QC_MIN_BANDS} bands of the spectra, or {.code NULL} for the range they are modelled over."
+      "i" = "Give a range holding at least {QC_MIN_BANDS} bands of the spectra, or {.code NULL} for the range they are modeled over."
     ), kind = "input")
 
   }
@@ -336,7 +336,7 @@ average <- function(x,
 
     log_note(collector, c(
       "The quality check's range, {qc_bands$asked[1]} to {qc_bands$asked[2]} cm-1, holds {qc_bands$n_inside} band{?s}, fewer than the {QC_MIN_BANDS} it needs to correlate over, so it correlated over every band, {qc_wn[1]} to {qc_wn[2]} cm-1.",
-      "i" = "Set {.arg qc_range} to the range the spectra are modelled over."
+      "i" = "Set {.arg qc_range} to the range the spectra are modeled over."
     ))
 
   }
@@ -1206,7 +1206,7 @@ average_group <- function(group_data,
   ## A replicate a step flagged is one it could not use, so it is left out of
   ## QC and the mean, as every verb that computes over predictors leaves a
   ## flagged row out. A sample whose every replicate is flagged is kept as
-  ## one row, flagged with their step: modelling leaves it out, and the step
+  ## one row, flagged with their step: modeling leaves it out, and the step
   ## that flagged it has said so.
 
   flagged  <- flagged_rows(group_data)

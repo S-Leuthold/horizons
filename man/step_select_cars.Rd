@@ -62,7 +62,7 @@ derivatives) and \emph{before} PCA or model fitting. CARS is particularly effect
 identifying minimal wavelength sets that maintain predictive performance.
 
 CARS runs as its authors' code runs it (libPLS's \code{carspls}, with the
-randomised sampling of Li et al. 2009) on at most 150 cluster
+randomized sampling of Li et al. 2009) on at most 150 cluster
 representatives of the selected columns (correlation clustering), after
 dropping near-constant columns (a variance not finite, zero, or at most a
 hundred-millionth of the median band's), for 50 iterations. Each iteration

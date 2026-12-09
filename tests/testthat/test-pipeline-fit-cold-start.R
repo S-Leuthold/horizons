@@ -150,7 +150,7 @@ describe("fit() - cold start from one configuration (#45)", {
     out[(start + 1):(end - 1)]
   }
 
-  it("prints and summarises the record as unevaluated, and nothing else", {
+  it("prints and summarizes the record as unevaluated, and nothing else", {
 
     only_line <- "   └─ Configs evaluated: none (fit() started cold from 1 configuration)"
 
@@ -638,7 +638,7 @@ describe("fit() - cold start from one configuration (#45)", {
 
 describe("fit() - cold start with UQ and AD (#45)", {
 
-  ## n = 250 with 10 NA outcomes: 240 modelled rows, enough for the
+  ## n = 250 with 10 NA outcomes: 240 modeled rows, enough for the
   ## calibration split to clear N_CALIB_MIN
   obj <- make_eval_object(n = 250, n_configs = 1)
   obj$config$tuning$final_bayesian_iter <- 0L
@@ -659,7 +659,7 @@ describe("fit() - cold start with UQ and AD (#45)", {
                                                      strata = dplyr::all_of("SOC")))
   calib_ids <- rsample::testing(split_C)$sample_id
 
-  it("partitions the modelled frame into disjoint test, calibration and fit rows", {
+  it("partitions the modeled frame into disjoint test, calibration and fit rows", {
 
     expect_length(modelled_ids, 240L)
     expect_setequal(rsample::training(split_C)$sample_id, fit_ids)

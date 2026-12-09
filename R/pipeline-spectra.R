@@ -855,7 +855,7 @@ bind_spectra_files <- function(tables, collector, call = rlang::caller_env()) {
 
       tol <- WN_SNAP_FRACTION * stats::median(abs(diff(sort(values))))
 
-      ### The nearest grid point to each of the file's, by its two neighbours
+      ### The nearest grid point to each of the file's, by its two neighbors
       ### on the sorted grid
       ord     <- order(grid_values)
       sorted  <- grid_values[ord]

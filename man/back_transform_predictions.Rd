@@ -44,7 +44,7 @@ same predictions a deployed model would serve, rather than a vector that
 differs from it wherever a model extrapolated past the range (#53). The
 response bound is a different thing, applied by \code{predict()} to served
 point predictions only (\code{\link[=apply_response_bound]{apply_response_bound()}}), because fit-time
-ranking must see raw upper-tail behaviour.
+ranking must see raw upper-tail behavior.
 
 A negative value on the square-root scale is set to 0 before squaring, so
 it cannot square into a wrong positive. That is correctness, not a

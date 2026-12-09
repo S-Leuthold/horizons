@@ -97,7 +97,7 @@ NULL
 #' the masked water bands, through its transform's windows beside them, so
 #' `new_data` must carry those columns too; and new data that masks a band
 #' the model was trained on is refused, since the model would read a band the
-#' data says is not to be modelled.
+#' data says is not to be modeled.
 #'
 #' Applicability-domain columns (`.ad_distance`, `.ad_flag`) are emitted per
 #' config when the object carries an AD bundle (`fit(compute_ad = TRUE)`). The
@@ -740,7 +740,7 @@ log_interval_quality <- function(collector, object, returned) {
 #' the transform reads beside them, against what `new_data` supplies, and
 #' aborts with an actionable message on mismatch. A `horizons_data` that
 #' masks a column the model was trained on is refused too: the model would
-#' read a column the data says is not to be modelled. The columns the model
+#' read a column the data says is not to be modeled. The columns the model
 #' reads hold plain numbers, by the rule `spectra()` holds a data frame's
 #' wavelength columns to ([check_spectral_columns()]), so a data frame's list
 #' column or classed numbers are refused here rather than failing every
@@ -796,7 +796,7 @@ check_predictor_schema <- function(object, new_spectra, new_data, call = rlang::
     abort_horizons(c(
       "{.arg new_data} masks {length(overlap)} column{?s} the model was trained on.",
       "x" = "Masked in {.arg new_data} (first few): {.val {utils::head(overlap, 5)}}",
-      "i" = "The model would read columns {.arg new_data} says are not to be modelled. Standardize {.arg new_data} as the training data was, which modelled these bands: from {.fn spectra}, with {.code remove_water = FALSE}."
+      "i" = "The model would read columns {.arg new_data} says are not to be modeled. Standardize {.arg new_data} as the training data was, which modeled these bands: from {.fn spectra}, with {.code remove_water = FALSE}."
     ), kind = "input", call = call)
 
   }
@@ -1274,7 +1274,7 @@ prediction_failures <- function(records) {
 #'
 #' Raised when every configuration asked for failed, or when an ensemble's
 #' member or its combination failed (the ensemble combines every member, and
-#' renormalising its weights would be a silent substitution). The failures
+#' renormalizing its weights would be a silent substitution). The failures
 #' travel on the condition as `results`, as `evaluate()`'s and `fit()`'s do.
 #'
 #' @param records The units' records, holding their failures.
@@ -1376,7 +1376,7 @@ log_prediction_reports <- function(collector, records, flagged, winsorized) {
 #'
 #' A row flagged on arrival, or non-finite after a configuration's recipe, is
 #' returned as `NA` by `predict()` (conditions.md: rows are removed only where
-#' modelling happens), and left out of `ensemble()`'s test predictions and
+#' modeling happens), and left out of `ensemble()`'s test predictions and
 #' metrics. One `flagged` warning names them once, whatever the number of
 #' configurations: `ids` the samples, and the configurations whose recipe
 #' left them non-finite when more than one was predicted.
@@ -1386,7 +1386,7 @@ log_prediction_reports <- function(collector, records, flagged, winsorized) {
 #'   a list with `arrived` and `recipe`, the sample ids flagged on arrival and
 #'   after the recipe.
 #' @param consequence Character(1). What became of the rows, the cli clause
-#'   that ends the warning's first line, pluralised on their count:
+#'   that ends the warning's first line, pluralized on their count:
 #'   `predict()`'s by default; `ensemble()` passes its own.
 #' @return `collector`, invisibly.
 #' @keywords internal
@@ -1592,7 +1592,7 @@ usable_member_rows <- function(member_pred, flagged = attr(member_pred, "flagged
 #' member's trained recipe, the workflow's own (`predict()` bakes them once
 #' for the point prediction's check and the applicability domain;
 #' [test_interval_coverage()] bakes the test rows). The bundle holds no recipe
-#' of its own. A failure in the forest raises, labelled with its step
+#' of its own. A failure in the forest raises, labeled with its step
 #' (`uq_quantiles`): the caller runs this as a unit of its own (a
 #' configuration's intervals in `predict()`, a member's measured coverage in
 #' `fit()`), which records it and says the intervals were not computed. A

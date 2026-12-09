@@ -490,7 +490,7 @@ check_axis_names <- function(axis, non_predictor_vars, call = rlang::caller_env(
 #' @description
 #' The columns inside a water band (`WATER_BANDS`) stay in the spectra and
 #' take the `masked` role: the spectral transform reads them, so a window
-#' beside a band reads real neighbours, and drops them after it, so nothing
+#' beside a band reads real neighbors, and drops them after it, so nothing
 #' models them.
 #'
 #' @param wavelengths `numeric.` The axis's wavenumbers.
@@ -625,7 +625,7 @@ apply_baseline_correction <- function(spectra_matrix, wavelengths, call = rlang:
 #'
 #' On an axis with masked columns ([axis_columns()]) the first test reads
 #' every column, since the transform's windows read a masked value beside a
-#' modelled one, and the second reads the unmasked columns alone, the ones
+#' modeled one, and the second reads the unmasked columns alone, the ones
 #' SNV normalizes by.
 #'
 #' @param M Numeric matrix or data frame, one spectrum per row.
@@ -743,7 +743,7 @@ own_points <- function(M, wavelengths) {
 #'
 #' @description
 #' Keeps every row: a spectrum that cannot be used is marked in `.flag`
-#' (`"standardize"`), the column the modelling verbs read through
+#' (`"standardize"`), the column the modeling verbs read through
 #' [flagged_rows()], created only when a row is flagged, and placed ahead
 #' of the axis ([axis_columns()]). A row an earlier step flagged keeps its flag; the
 #' caller leaves it out of `reason`. One `flagged` warning counts the rows
@@ -806,7 +806,7 @@ flag_unusable <- function(analysis, role_map, reason, collector, short_range = N
   trim_hint <- n_short > 0 && short_range[1] < short_range[2]
 
   log_warning(collector, "flagged", c(
-    "{n} spectr{?um/a} could not be used and {?is/are} flagged ({.field .flag}); the modelling verbs leave {?it/them} out.",
+    "{n} spectr{?um/a} could not be used and {?is/are} flagged ({.field .flag}); the modeling verbs leave {?it/them} out.",
     "i" = if (n_nf > 0) "{n_nf} {?has/have} a value missing inside {?its/their} own range, or not finite: {shown_ids(non_finite)}. Fill or drop such values before {.fn spectra} reads them.",
     "i" = if (n_flat > 0) "{n_flat} {?has/have} no spread (every value equal): {shown_ids(flat)}.",
     "i" = if (n_short > 0) "{n_short} {?is/are} short of the grid at an end, {?its/their} own points ending before it does: {shown_ids(short)}.",
@@ -1090,7 +1090,7 @@ report_standardize_summary <- function(operations, n_samples, final_n_wavelength
 #' recommended); as you asked for it, that is reported in verbose output and
 #' in a note on the log rather than warned.
 #'
-#' **Before modelling only:** past that unchanged return, `standardize()`
+#' **Before modeling only:** past that unchanged return, `standardize()`
 #' rewrites the spectra the splits and models of [evaluate()], [fit()] and
 #' [ensemble()] are keyed to, so an evaluated, fitted or ensembled object is
 #' refused.
@@ -1112,7 +1112,7 @@ report_standardize_summary <- function(operations, n_samples, final_n_wavelength
 #'   baseline correction. Without resampling, columns outside the range are
 #'   dropped. Use `NULL` to skip trimming.
 #' @param remove_water `logical.` Mask the water absorption bands
-#'   (1580-1720, 3100-3700 cm⁻¹), so they are kept and never modelled?
+#'   (1580-1720, 3100-3700 cm⁻¹), so they are kept and never modeled?
 #'   Default `FALSE`. See Details.
 #' @param baseline `logical.` Apply convex hull baseline correction?
 #'   Default `FALSE`.
@@ -1259,7 +1259,7 @@ standardize <- function(x,
   ## ---------------------------------------------------------------------------
   ## Nothing but the column order and the roles change here: no values, no
   ## names. The object is validated (stage = "raw") before it is marked, so a
-  ## structurally invalid one stops here rather than travelling on as
+  ## structurally invalid one stops here rather than traveling on as
   ## standardized — though at this stage a duplicate or NA sample_id passes,
   ## and predictor NA is not checked at all (#24).
 
@@ -1664,7 +1664,7 @@ standardize <- function(x,
   ## Step 6: Mask water bands (if requested)
   ## ---------------------------------------------------------------------------
   ## The columns stay, with the masked role (Step 8): the spectral transform
-  ## reads them, so a window beside a band reads real neighbours, and drops
+  ## reads them, so a window beside a band reads real neighbors, and drops
   ## them after it. Deleted, they left a gap a window ran across. Every
   ## other call's columns are predictors, the bands an earlier call masked
   ## included.
@@ -1683,7 +1683,7 @@ standardize <- function(x,
   ## ---------------------------------------------------------------------------
   ## Step 6b: The spectra it cannot use, once more after the hull
   ## ---------------------------------------------------------------------------
-  ## Kept and flagged, never dropped: rows are removed only where modelling
+  ## Kept and flagged, never dropped: rows are removed only where modeling
   ## happens.
 
   after       <- judge(spectra_matrix, wavelengths, masked = masked)

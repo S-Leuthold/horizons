@@ -42,7 +42,7 @@ make_test_hd_average <- function(n_samples      = 3,
   ## Build spectral data (correlated within samples) -------------------------
 
   ## Decreasing, per invariant I2 (MIR convention: 4000 -> 400). The validator
-  ## enforces this now, so the fixture has to honour it. Inside the range
+  ## enforces this now, so the fixture has to honor it. Inside the range
   ## quality control reads on spectra not yet standardized (600 to 4000
   ## cm-1), so every band takes part in it.
   wn_cols <- paste0("wn_", 600 + 50 * (rev(seq_len(n_wavelengths)) - 1))
@@ -2024,7 +2024,7 @@ test_that("average() gives the same QC verdict in either order with standardize(
   std_first    <- suppressWarnings(average(standardize(hd, verbose = FALSE), verbose = FALSE))
 
   ## Assert — the same scans removed, for the same reason: S3's third, which
-  ## differs inside the modelled range, and not S2's, which differs only
+  ## differs inside the modeled range, and not S2's, which differs only
   ## past it
   removed_a <- dplyr::bind_rows(readme_order$log$detail[readme_order$log$verb == "average"])
   removed_b <- dplyr::bind_rows(std_first$log$detail[std_first$log$verb == "average"])
@@ -2070,7 +2070,7 @@ test_that("average()'s quality control reads the bands qc_range names, its defau
     msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(msg, "`qc_range` holds 0 bands of the spectra, and the quality check needs at least 3 to correlate over.", fixed = TRUE, info = qc)
     expect_match(msg, "It is 100 to 500 cm-1, and the spectra run from 596 to 7500 cm-1.", fixed = TRUE, info = qc)
-    expect_match(msg, "or `NULL` for the range they are modelled over.", fixed = TRUE, info = qc)
+    expect_match(msg, "or `NULL` for the range they are modeled over.", fixed = TRUE, info = qc)
   }
 
   ## With no band inside the default range, every band, and a note that says so

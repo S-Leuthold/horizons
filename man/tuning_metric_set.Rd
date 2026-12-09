@@ -43,7 +43,7 @@ means the step never runs when tune bakes an assessment set, so the
 \code{truth} column tune scores against stays on the original scale while the
 model's predictions are on the transformed scale. Without this wrapper every
 tuning metric is a cross-scale comparison: \code{select_best()}, the
-\code{tune_bayes()} acquisition target, and the prune gate all optimise a number
+\code{tune_bayes()} acquisition target, and the prune gate all optimize a number
 dominated by the scale offset rather than by model quality (issue #49).
 
 Scoring on the original scale, rather than forward-transforming \code{truth} to
@@ -62,7 +62,7 @@ This factory compensates for the seam; it does not remove it.
 Metric names and directions are preserved exactly (\code{.metric == "rmse"}
 stays \code{"rmse"}, \code{rpd} stays \code{"maximize"}), so callers that select or rank
 by name need no change. The first metric in \code{metrics} is the one
-\code{tune_bayes()} optimises; keep \code{"rmse"} first where that matters.
+\code{tune_bayes()} optimizes; keep \code{"rmse"} first where that matters.
 }
 \seealso{
 \code{\link[=back_transform_predictions]{back_transform_predictions()}}, \code{\link[=compute_original_scale_metrics]{compute_original_scale_metrics()}}

@@ -334,7 +334,7 @@ transformation), as \code{\link[=evaluate]{evaluate()}} prepares its configurati
 there); the preparations are held in this session and dropped when the
 call returns. With \code{control_horizons(allow_par = TRUE)} they are prepared
 on the daemons, one task each, longest first, each carrying its rows, and
-those still running are cancelled when the call stops, as the members'
+those still running are canceled when the call stops, as the members'
 tasks are when each member is a task (below); both need mirai's dispatcher, so
 on daemons set with \code{dispatcher = FALSE} \code{fit()} warns of it once, with class \code{horizons_warning_input}, as \code{\link[=evaluate]{evaluate()}} does, the
 warning a row of the object's \code{log} and "no dispatcher" on the progress
@@ -354,7 +354,7 @@ daemon's machine, when that is more than one), as many members at once
 as groups fit. Its result comes back to this session when it is done,
 and the members keep their rank whatever order they finish in. Each
 task carries its member's rows, as the fold preparations' tasks do, so
-this session holds a copy of the modelled rows for each member in
+this session holds a copy of the modeled rows for each member in
 flight. A member whose inner daemon stops runs again on its own daemon
 without them, as a configuration does. The progress tree prints each
 member's block, in rank order, once every member is in. At the default
@@ -391,7 +391,7 @@ gives and the count cannot tell apart, and with fewer than two connected
 as a member starts (tune would fit it sequentially) the call stops with
 \code{horizons_error_no_daemons}; below it read from the member's
 task, which ends in mirai's \code{errorValue} 19, and the members in flight are
-cancelled, as a pool left with no daemon stops the call with
+canceled, as a pool left with no daemon stops the call with
 \code{horizons_error_no_daemons}. The finished members' rows are the error's
 \code{results} and their models are not kept, since \code{fit()} has no
 checkpoints: a run after the stop fits every member again. A pool whose
@@ -432,7 +432,7 @@ rows, since the members were chosen on predictions clamped to that range.
 On either path, before anything is drawn, \code{fit()} aborts with class
 \code{horizons_error_input} when every observed outcome has the same value, as
 \code{evaluate()} does. It also aborts, before any model is fitted, when the
-modelled rows vary but the rows its models are fitted on do not, because
+modeled rows vary but the rows its models are fitted on do not, because
 the rows with another value all fell in the test set or the calibration
 set, or among the training rows a response trim left out. Every member
 would otherwise be fitted to a constant. The message names the outcome,

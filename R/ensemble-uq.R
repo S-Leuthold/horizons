@@ -963,7 +963,7 @@ predict_ensemble_uq_matrix <- function(uq, wide,
 #' The ensemble validator at `predict()`'s door has refused a bundle that is
 #' not a CV+ bundle, whose members are not the weights', or whose
 #' calibration set cannot support the default level (#65, #234). Run by
-#' `predict()` as a unit of its own: a failure raises, labelled with its step
+#' `predict()` as a unit of its own: a failure raises, labeled with its step
 #' (`cv_plus_folds`, `cv_plus_bounds`), and the bounds are `NA`, with one
 #' `skipped` warning.
 #'

@@ -316,7 +316,7 @@ describe("tuning_metric_set()", {
 
   })
 
-  it("honours the metrics argument and its order", {
+  it("honors the metrics argument and its order", {
 
     ms  <- tuning_metric_set("log", metrics = c("rpd", "rmse"))
     df  <- tibble::tibble(truth = truth, estimate = transformed_estimates$log)
@@ -383,7 +383,7 @@ describe("tuning_metric_set()", {
 ## ===========================================================================
 ## One truth and four sets of predictions that differ in kind: a good model
 ## (small unbiased errors), one biased by a constant, one shrunk halfway to
-## the mean (as an over-regularised model is), and a noisy one (large
+## the mean (as an over-regularized model is), and a noisy one (large
 ## unbiased errors). Each metric is computed by hand from its definition, and
 ## the places the metrics disagree are stated: R² reads only the
 ## correlation, so it scores both biased models a perfect 1; RPD and RRMSE

@@ -120,7 +120,7 @@ describe("isolated_fit()", {
     expect_identical(fitted$fit[setdiff(names(reference), "names")], reference[setdiff(names(reference), "names")])
     expect_s3_class(fitted$fit, "cubist")
 
-    ## It predicts here, through the engine's own code, at the neighbours tune
+    ## It predicts here, through the engine's own code, at the neighbors tune
     ## predicts across without refitting
     own <- parsnip::fit_xy(cubist_spec("Cubist"), x = d$x, y = d$y)
     own$fit <- fitted$fit
@@ -224,7 +224,7 @@ describe("a cubist fit through define_model_spec()", {
     skip_unless_slow_tier()
     skip_on_cran()
 
-    ## Cubist's neighbour cutoff (`maxd`) comes from a generator in its C code
+    ## Cubist's neighbor cutoff (`maxd`) comes from a generator in its C code
     ## that carries on from every fit in a process; at 300 predictors it moves
     ## by several units from one fit to the next there. Each fit in a process
     ## of its own starts it at the same point.

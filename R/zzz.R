@@ -71,7 +71,7 @@ read_built <- function(path) {
   ## horizons; nothing is imported from them, so they are loaded here.
   ##
   ## Written out literally rather than looped. R CMD check's "unused Imports"
-  ## test is static and only recognises a *literal* string argument, so the
+  ## test is static and only recognizes a *literal* string argument, so the
   ## previous for-loop was invisible to it and the
   ## "Namespaces in Imports field not imported from" NOTE kept firing even
   ## though the packages are genuinely used.

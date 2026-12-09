@@ -700,7 +700,7 @@ describe("dispatch_units() with slots", {
 
 describe("dispatch_units() for fit()'s members", {
 
-  ## fit()'s members axis runs its members through the same window, labelled
+  ## fit()'s members axis runs its members through the same window, labeled
   ## as members of fit(): each stop names the member and the verb (#60)
   run_members <- function(values, width = 2L) {
 

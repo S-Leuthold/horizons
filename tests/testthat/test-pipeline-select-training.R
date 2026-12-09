@@ -27,7 +27,7 @@ quiet_select <- function(fx, ...) {
 #' `make_select_fixture()` draws clay independently of the spectra, so no
 #' model can learn it. This replaces it with a known linear function of the
 #' spectra plus noise: the sum of the band means (within 20 cm-1) at one peak
-#' centre of each of the fixture's two families (1630 and 1420 cm-1),
+#' center of each of the fixture's two families (1630 and 1420 cm-1),
 #' rescaled to mean 35 and SD 8, plus Gaussian noise sized for an R² of
 #' `r2`. A band is several grid steps wide, so it survives the resampling of
 #' the drawn rows to the targets' 8 cm-1 grid. Each family contributes one
@@ -47,7 +47,7 @@ quiet_select <- function(fx, ...) {
 #' @noRd
 learnable_clay_pool <- function(pool, r2 = 0.8, seed = 1) {
 
-  ## One peak centre from each of make_select_fixture()'s two families
+  ## One peak center from each of make_select_fixture()'s two families
   centres <- c(1630, 1420)
 
   pm   <- axis_matrix(pool)
@@ -251,7 +251,7 @@ test_that("a named k missing a property is reported with the pool's other proble
 test_that("select_training() rejects a twin_ratio outside (0, 1)", {
 
   ## At 1 or more the threshold reaches the reference distance and flags
-  ## ordinary neighbours; global's claim to see every twin rests on it
+  ## ordinary neighbors; global's claim to see every twin rests on it
   ## sitting below.
 
   fx <- select_fixture(n_pool = 60)
@@ -988,7 +988,7 @@ test_that("a library row with no defined distance is left out of the resemblance
   ## Under cosine a row on the pool's centroid has no angle, so no nearest
   ## other row. A library whose rows pair off around one of them puts that
   ## row exactly on the centroid: integer spectra, no SNV and no derivative,
-  ## so the centring is exact. The centre has spread, as every spectrum a
+  ## so the centering is exact. The center has spread, as every spectrum a
   ## verb takes must.
   fx <- select_fixture(n_pool = 60)
   p  <- length(fx$target_wn)
@@ -1257,7 +1257,7 @@ test_that("the sparse property draws k rows that all have it measured", {
 })
 
 
-test_that("a named k is honoured per property", {
+test_that("a named k is honored per property", {
 
   fx  <- select_fixture(n_pool = 100)
   out <- quiet_select(fx, k = c(clay = 12, oc = 6))
@@ -1283,7 +1283,7 @@ test_that("the twin is excluded from its target's rows, reported, and out of the
   expect_identical(ex$target_id, fx$twin_id)
   expect_identical(ex$pool_id,   fx$twin_pool_id)
 
-  ## The union, not just the neighbourhood: a row excluded from one target's
+  ## The union, not just the neighborhood: a row excluded from one target's
   ## draw must not walk back in through another target that drew it. Here no
   ## other target drew it, so nothing had to be subtracted, and the count
   ## says so rather than overstating the work.
@@ -1309,7 +1309,7 @@ test_that("a replicate cluster is excluded entirely and absent from the union", 
 
   self <- c(fx$twin_pool_id, fx$replicate_pool_ids)
 
-  ## Act / Assert: all four flagged, none in the twin's neighbourhood, none
+  ## Act / Assert: all four flagged, none in the twin's neighborhood, none
   ## in the returned training set, and the target still drew its full k.
   ex <- out$selection$exclusions
   expect_setequal(ex$pool_id[ex$target_id == fx$twin_id], self)
@@ -1368,7 +1368,7 @@ test_that("scope = 'sample' subtracts the twins from the returned object too", {
 test_that("every target keeps k rows after the twin subtraction, or is recorded short (#149)", {
 
   ## The issue's case: on this fixture three targets drew the twin's pool row
-  ## as an ordinary neighbour, and the subtraction left them at 139 rows,
+  ## as an ordinary neighbor, and the subtraction left them at 139 rows,
   ## unrecorded. No target keeps any target's twin now; each takes a spare.
   fx <- select_fixture(n_pool = 300)
 
@@ -1381,7 +1381,7 @@ test_that("every target keeps k rows after the twin subtraction, or is recorded 
     expect_true(all(table(kept$target_id) == 140L), info = scope)
     expect_identical(nrow(out$selection$short_draws), 0L, info = scope)
 
-    ## The twin's row is in the neighbourhoods of the targets that passed it,
+    ## The twin's row is in the neighborhoods of the targets that passed it,
     ## unretained
     passed <- m$target_id[m$pool_id == fx$twin_pool_id & !m$retained]
     expect_gte(length(setdiff(passed, fx$twin_id)), 1L)
@@ -1401,7 +1401,7 @@ test_that("every target keeps k rows after the twin subtraction, or is recorded 
 test_that("membership keeps the subtracted twins, marked retained = FALSE", {
 
   ## The record is the only place the exclusion survives: membership is the
-  ## statement of what each neighbourhood was, and a row dropped from it
+  ## statement of what each neighborhood was, and a row dropped from it
   ## rather than marked would take the evidence with it the first time
   ## anything filters the object's rows.
 
@@ -1479,7 +1479,7 @@ test_that("scope = 'global' records the exclusions batch records, under the same
     expect_identical(g$target_distances, b$target_distances)
 
     ## mean_k has to mean the same thing in every branch: global set it to
-    ## the first column, so mean_k equalled nearest and the applicability
+    ## the first column, so mean_k equaled nearest and the applicability
     ## signal the control arm reports was not the one batch reports. The
     ## identity above holds global to batch, over the same k rows with the
     ## twins dropped; these hold mean_k to its own definition.
@@ -1805,7 +1805,7 @@ test_that("a library row flagged by an earlier step is left out of the space and
   )
   out <- run$value
 
-  ## Not drawn, not warned: the library's rows are its modelling data
+  ## Not drawn, not warned: the library's rows are its modeling data
   expect_false(hit %in% out$data$analysis$sample_id)
   expect_false(hit %in% out$selection$membership$pool_id)
   expect_length(run$warnings, 0L)
@@ -2822,7 +2822,7 @@ test_that("scope = 'cluster' yields one group per target cluster", {
   fam <- fx$family_of_target[names(cl)]
   expect_identical(length(unique(paste(fam, cl))), 2L)
 
-  ## Every group's rows are the union of its targets' neighbourhoods
+  ## Every group's rows are the union of its targets' neighborhoods
   m <- out$selection$membership
   for (i in seq_len(nrow(g))) {
     expect_setequal(g$pool_ids[[i]], unique(m$pool_id[m$target_id %in% g$target_ids[[i]]]))

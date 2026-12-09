@@ -43,7 +43,7 @@
 #'
 #' @return The ensemble contract list from [build_ensemble_contract()], with
 #'   what the run recorded as attributes (`with_run_records()`). Runs inside
-#'   `ensemble()`'s meta-learner unit, each step labelled.
+#'   `ensemble()`'s meta-learner unit, each step labeled.
 #'
 #' @keywords internal
 #' @importFrom rlang .data

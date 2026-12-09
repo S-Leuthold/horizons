@@ -84,7 +84,7 @@ grid holds a Savitzky-Golay method (\code{"sg"}, \code{"deriv1"}, \code{"deriv2"
 (a spacing over three times the median and over 30 cm-1, such as a band
 deleted upstream; \code{standardize(remove_water = TRUE)} masks its bands
 and leaves no gap), since the
-window would run across the gap as if its two sides were neighbours
+window would run across the gap as if its two sides were neighbors
 (\code{"raw"} and \code{"snv"} run), and, with class
 \code{horizons_error_input}, when an observed outcome lies outside
 \code{outcome_range} or is infinite, or when \code{metric = "rrmse"} under a range
@@ -380,9 +380,9 @@ comes back, so one the stop cancels writes nothing, and one whose row had
 not come back yet is evaluated again by a resumed run; a checkpoint is
 written whole or not at all, so one an interrupt reaches mid-write is
 either complete or absent. A run stopped while its fold preparations run
-cancels those still running the same way, at any width; a cancelled one
+cancels those still running the same way, at any width; a canceled one
 writes nothing, since this session writes each. A configuration on inner
-daemons ends them as its task is cancelled. A configuration in an
+daemons ends them as its task is canceled. A configuration in an
 isolated fit (each \code{cubist} fit; see "Isolated fits") stops at once, its
 fit's process ended with it. One inside another compiled fit (an xgboost
 fit, say) stops only when that fit returns, its daemon busy until then,
@@ -437,7 +437,7 @@ resumes from them.
 A model whose engine keeps state from one fit to the next in the process
 that fits it is fitted in a process of its own, started for that one fit
 and ended once the fitted model is back: \code{cubist}, whose Cubist C code
-carries the generator behind its neighbour step's distance cutoff, and
+carries the generator behind its neighbor step's distance cutoff, and
 memory, across fits. Its results then depend on the seed alone, and a
 long run's memory does not grow with its fits. The fitted model comes
 back to the process that asked for it and predicts there. This holds

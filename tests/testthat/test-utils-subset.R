@@ -464,7 +464,7 @@ test_that("a batch record whose rows have all left is not read as global", {
 
 test_that("subset_selection() keeps membership rows marked retained = FALSE", {
 
-  ## Arrange — the union subtraction removed this neighbour, and the record
+  ## Arrange — the union subtraction removed this neighbor, and the record
   ## keeps it on purpose; it was never a row of the analysis table
   obj <- selected_object(n_rows = 12L)
   ids <- obj$data$analysis$sample_id
@@ -667,7 +667,7 @@ test_that("add_columns() refuses columns with the wrong row count", {
 })
 
 
-test_that("add_columns() refuses roles that modelling reads, and anything but one role", {
+test_that("add_columns() refuses roles that modeling reads, and anything but one role", {
 
   fx  <- select_fixture(n_pool = 40)
   new <- tibble::tibble(extra = rep(1, 40))

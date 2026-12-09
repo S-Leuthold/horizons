@@ -2,9 +2,9 @@
 ## Tests: evaluate() and fit() refuse an outcome with zero variance (#132)
 ## ---------------------------------------------------------------------------
 ## validate() reports a constant outcome (check P003), but nothing gates on
-## its verdict and running it is optional. The modelling verbs refuse one
+## its verdict and running it is optional. The modeling verbs refuse one
 ## themselves: on the rows they model, before any split, and on the rows a
-## model is fitted on, which the split can leave constant when the modelled
+## model is fitted on, which the split can leave constant when the modeled
 ## rows are not. With the constant at the lower bound of outcome_range, that
 ## used to fail the fit validator only after every model had been fitted.
 
@@ -53,7 +53,7 @@ mock_expensive_steps <- function(split = TRUE, env = parent.frame()) {
 }
 
 ## An outcome at the default range's floor, 0, on every row but one, which
-## has `odd`. The modelled rows vary; whether the training rows do depends
+## has `odd`. The modeled rows vary; whether the training rows do depends
 ## on where the split puts the odd row.
 make_one_odd_row <- function(n = 40, odd = 5) {
 
@@ -161,7 +161,7 @@ describe("check_training_outcome_variance()", {
 ## A constant outcome: refused before any split, by both verbs
 ## ===========================================================================
 
-describe("an outcome with zero variance on the modelled rows", {
+describe("an outcome with zero variance on the modeled rows", {
 
   obj <- make_eval_object(n = 40, n_configs = 1)
   obj$data$analysis$SOC <- 2.5
@@ -277,7 +277,7 @@ describe("an outcome whose only other value falls in the test set", {
 
     msg <- one_line(err)
     expect_match(msg, "evaluate() cannot fit SOC: all 32 training rows have the value 0", fixed = TRUE)
-    expect_match(msg, "The 1 modelled row with another value is outside the training rows: 1 in the test set", fixed = TRUE)
+    expect_match(msg, "The 1 modeled row with another value is outside the training rows: 1 in the test set", fixed = TRUE)
     expect_length(reached$steps, 0)
 
   })

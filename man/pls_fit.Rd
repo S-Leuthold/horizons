@@ -21,7 +21,7 @@ used, their number in \code{horizons_ncomp}.
 }
 \description{
 The fit function of the \code{"pls"} engine horizons registers for
-\code{\link[parsnip:pls]{parsnip::pls()}}: \code{\link[pls:plsr]{pls::plsr()}} by NIPALS, with the predictors centred and
+\code{\link[parsnip:pls]{parsnip::pls()}}: \code{\link[pls:plsr]{pls::plsr()}} by NIPALS, with the predictors centered and
 scaled (a constant column is left unscaled, so it contributes nothing).
 \code{ncomp} is capped at the number of predictors and at the rows less one, the
 most components the data can hold. A fit asked for more uses that many and
@@ -41,7 +41,7 @@ from rounding error. So component \code{k} (from the second on) is fitted only
 while
 \itemize{
 \item what is left of the outcome after \code{k - 1} components is more than
-\code{PLS_TOL} of the centred outcome's norm (it is not yet fitted exactly);
+\code{PLS_TOL} of the centered outcome's norm (it is not yet fitted exactly);
 \item its weight and score are finite;
 \item its score's norm is more than \code{PLS_TOL} of the scaled predictors' norm
 (their rank is not spent, as a constant or an exactly collinear column

@@ -66,7 +66,7 @@ without one those files go in a directory under the session's
 
 \item{debug}{\code{logical(1)}. Stop at the first failure with its full
 backtrace, instead of recording the failed unit and going on. Warnings
-are still recorded. Default \code{FALSE}. All four verbs; each honours it as
+are still recorded. Default \code{FALSE}. All four verbs; each honors it as
 its failures are contained unit by unit.}
 
 \item{breaker}{A whole number of at least 2, or \code{FALSE}. When the first
@@ -82,7 +82,7 @@ of the results. Default \code{FALSE}. \code{\link[=evaluate]{evaluate()}}, \code
 \code{\link[=select_training]{select_training()}} has no unit that leaves a row to keep one on.}
 
 \item{chunk_size}{A whole number. Targets per chunk in
-\code{\link[=select_training]{select_training()}}'s neighbour search. Default 500.}
+\code{\link[=select_training]{select_training()}}'s neighbor search. Default 500.}
 
 \item{min_calib_rows}{A whole number of at least 9. The fewest calibration
 rows \code{\link[=fit]{fit()}}'s intervals and applicability domain, and \code{\link[=ensemble]{ensemble()}}'s

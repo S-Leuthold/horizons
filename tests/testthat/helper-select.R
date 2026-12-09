@@ -11,13 +11,13 @@
 #' Build one family of synthetic absorbance spectra
 #'
 #' @description
-#' Spectra are a sum of Gaussian peaks at family-specific centres, so rows of
+#' Spectra are a sum of Gaussian peaks at family-specific centers, so rows of
 #' one family sit closer to each other than to the other family in any
 #' sensible similarity space.
 #'
 #' @param n [Integer.] Rows to build.
 #' @param wn [Numeric.] Wavenumbers, decreasing.
-#' @param centres [Numeric.] Peak centres (cm-1).
+#' @param centres [Numeric.] Peak centers (cm-1).
 #' @param noise [Numeric.] SD of the additive noise. Default: `0.01`.
 #'
 #' @return [Matrix.] `n` by `length(wn)`.

@@ -102,7 +102,7 @@ A model trained on data standardized with \code{remove_water = TRUE} also reads
 the masked water bands, through its transform's windows beside them, so
 \code{new_data} must carry those columns too; and new data that masks a band
 the model was trained on is refused, since the model would read a band the
-data says is not to be modelled.
+data says is not to be modeled.
 
 Applicability-domain columns (\code{.ad_distance}, \code{.ad_flag}) are emitted per
 config when the object carries an AD bundle (\code{fit(compute_ad = TRUE)}). The

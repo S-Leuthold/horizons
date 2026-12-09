@@ -92,7 +92,7 @@ register_pls_engine <- function() {
 #'
 #' @description
 #' The fit function of the `"pls"` engine horizons registers for
-#' [parsnip::pls()]: [pls::plsr()] by NIPALS, with the predictors centred and
+#' [parsnip::pls()]: [pls::plsr()] by NIPALS, with the predictors centered and
 #' scaled (a constant column is left unscaled, so it contributes nothing).
 #' `ncomp` is capped at the number of predictors and at the rows less one, the
 #' most components the data can hold. A fit asked for more uses that many and
@@ -112,7 +112,7 @@ register_pls_engine <- function() {
 #' while
 #'
 #' - what is left of the outcome after `k - 1` components is more than
-#'   `PLS_TOL` of the centred outcome's norm (it is not yet fitted exactly);
+#'   `PLS_TOL` of the centered outcome's norm (it is not yet fitted exactly);
 #' - its weight and score are finite;
 #' - its score's norm is more than `PLS_TOL` of the scaled predictors' norm
 #'   (their rank is not spent, as a constant or an exactly collinear column
@@ -181,7 +181,7 @@ pls_fit <- function(x, y, ncomp = 2L) {
 #' Each column's standard deviation, and 1 for a column whose deviation is
 #' below `sqrt(.Machine$double.eps)` or not finite: `scale = TRUE` would
 #' divide a constant column by zero, which makes every prediction `NaN`. Also
-#' the Frobenius norm of the centred predictors once divided, which
+#' the Frobenius norm of the centered predictors once divided, which
 #' [pls_informative()] measures a component's score against.
 #'
 #' @param x Numeric matrix of predictors.
@@ -230,11 +230,11 @@ pls_plsr <- function(x, y, ncomp, sds) {
 #' The count of components before the first, from the second on, that fails
 #' one of four tests, read from the fit's documented `scores`,
 #' `loading.weights` and `residuals` (the outcome deflated by each component
-#' in turn, centred). With `f_j` what is left of the centred outcome after `j`
+#' in turn, centered). With `f_j` what is left of the centered outcome after `j`
 #' components and `t_k` component `k`'s score, component `k` is fitted only
 #' while
 #'
-#' 1. `||f_(k-1)||` is more than `PLS_TOL` times the centred outcome's norm:
+#' 1. `||f_(k-1)||` is more than `PLS_TOL` times the centered outcome's norm:
 #'    the outcome is not yet fitted exactly (LSQR's first test, Paige and
 #'    Saunders 1982);
 #' 2. (a) `||t_k||` is more than `PLS_TOL` times `x_norm`: the score is not
@@ -255,13 +255,13 @@ pls_plsr <- function(x, y, ncomp, sds) {
 #' The other PLS fits in horizons keep their own fits: CARS scores its
 #' subsets with pls's own cross-validation, which returns no segment's fit to
 #' test, and both it and `select_training(space = "pls")` fit spectral bands
-#' centred and unscaled after dropping near-constant ones, whose Krylov space
+#' centered and unscaled after dropping near-constant ones, whose Krylov space
 #' does not end before their caps; the similarity space's count is the
 #' user's `ncomp`.
 #'
 #' @param fit An `mvr` object from [pls_plsr()].
 #' @param y Numeric vector, the outcome it was fitted to.
-#' @param x_norm Numeric(1). The Frobenius norm of the centred, scaled
+#' @param x_norm Numeric(1). The Frobenius norm of the centered, scaled
 #'   predictors ([pls_scale()]).
 #' @return Integer: the components that pass, at least 1, at most
 #'   `fit$ncomp`.

@@ -114,7 +114,7 @@ build_warmstart_grid <- function(best_params, param_set, max_points) {
 #'
 #' A row is usable when it holds every tuned parameter with a value. A row
 #' with any value missing starts from the space-filling grid, as one with
-#' none does: a warm start centred on some parameters and spread across the
+#' none does: a warm start centered on some parameters and spread across the
 #' whole range of another would record `warm_start = TRUE` for a search that
 #' was not one (#229).
 #'
@@ -265,7 +265,7 @@ point_in_grid <- function(point, grid) {
 #' Numeric columns match within `sqrt(.Machine$double.eps)` relative to the
 #' point's value, others exactly. The tolerance is relative so that a value
 #' differing only in its last bits matches at any magnitude, while a penalty
-#' near 1e-9 does not match its neighbours on the log scale, which an
+#' near 1e-9 does not match its neighbors on the log scale, which an
 #' absolute tolerance of 1.5e-8 would take for the same point.
 #'
 #' @param point Single-row tibble, with no missing value.
@@ -380,7 +380,7 @@ tune_warmstart_bayes <- function(workflow,
       control   = tune::control_grid(
         save_pred     = FALSE,
         allow_par     = allow_par,
-        parallel_over = "resamples"   # what tune resolves NULL to here; explicit for visibility, no behaviour change
+        parallel_over = "resamples"   # what tune resolves NULL to here; explicit for visibility, no behavior change
       )
     ))
 
@@ -799,7 +799,7 @@ warm_start_size <- function(n_params) {
 #' @param models Character. The configured models, or the members'.
 #' @param iter,grid_size As [search_budget()] takes them.
 #' @param warm Logical(1). Whether the searches start from `evaluate()`'s
-#'   point and its neighbours ([warm_start_size()]) rather than a grid of
+#'   point and its neighbors ([warm_start_size()]) rather than a grid of
 #'   `grid_size`: fit()'s re-tune on the `evaluate()` path. Default `FALSE`.
 #' @return Character(1), e.g. `"raised to 20 for cubist, 50 for xgboost: at
 #'   least 10 points a tuned parameter"`, or `NULL` when no model's is.

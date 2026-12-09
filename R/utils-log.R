@@ -193,7 +193,7 @@ log_event <- function(collector, type, topic, message, ids, n, detail, .envir) {
 
   ## Render now, as plain text -------------------------------------------------
 
-  ### Pinned so the text is the same whatever the session's colours and width.
+  ### Pinned so the text is the same whatever the session's colors and width.
   old_opts <- options(cli.num_colors = 1L, cli.width = 100000L)
   on.exit(options(old_opts), add = TRUE)
 
@@ -491,7 +491,7 @@ flatten_message <- function(message) {
 #' would hit every unit the same way, so it propagates with its class, chain
 #' and backtrace intact. Nor is a systemic stop raised inside one: the run
 #' cannot go on. A package found missing mid-run, which reaches a unit in
-#' another package's classes, is recognised by [missing_package_signal()].
+#' another package's classes, is recognized by [missing_package_signal()].
 #'
 #' @keywords internal
 #' @noRd
@@ -569,7 +569,7 @@ TUNE_MISSING_PACKAGE <- "^(Some package installs are needed: |Package installs? 
 #' stop on it as systemic, with the work so far ([stop_on_worker_death()]),
 #' as they stop on a worker's death.
 #'
-#' @param cnd The condition [missing_package_signal()] recognised.
+#' @param cnd The condition [missing_package_signal()] recognized.
 #' @param unit,id The unit it arose in, as [run_unit()] was given them.
 #' @return Does not return.
 #' @keywords internal
@@ -685,7 +685,7 @@ UNIT_STEPS <- c(
 #' @param records The unit's records, shaped like [new_unit_records()]'s,
 #'   holding its failure.
 #' @param outside Character(1). What the unit is called when it failed
-#'   outside every labelled step, e.g. `"Evaluation"`; `NULL` for the cause
+#'   outside every labeled step, e.g. `"Evaluation"`; `NULL` for the cause
 #'   alone, when the unit's own condition says what failed (an add-on's data
 #'   too small to compute from).
 #' @return Character(1): the step's words (`UNIT_STEPS`), "failed: ", and
@@ -866,7 +866,7 @@ run_unit <- function(expr, unit, id, debug = FALSE, keep_traces = FALSE) {
     expr,
     warning = function(w) {
       record(w, "warning")
-      ### A warning signalled without a muffle restart cannot be muffled;
+      ### A warning signaled without a muffle restart cannot be muffled;
       ### declining lets it go on to the caller instead of becoming the
       ### unit's value.
       rlang::cnd_muffle(w)
@@ -895,7 +895,7 @@ run_unit <- function(expr, unit, id, debug = FALSE, keep_traces = FALSE) {
       ### to the same handler, and an upstream parent would be contained.
       if (rlang::cnd_inherits(e, NEVER_CONTAINED)) stop(e)
       ### Not the unit's failure, and the one place every unit's failure is
-      ### recorded, so the one place it is recognised
+      ### recorded, so the one place it is recognized
       if (missing_package_signal(e)) abort_missing_mid_run(e, unit, id)
       record(e, "failure")
       structure(list(), class = "horizons_unit_failed")
@@ -988,7 +988,7 @@ replay_unit_records <- function(records) {
 #' with the failure's message (the step's words and the cause,
 #' [unit_failure_message()]); it raises the parent's warning or note, which
 #' the parent's unit records. The add-on's own warnings and notes are the
-#' parent's: they come back relabelled with the parent's unit, for the
+#' parent's: they come back relabeled with the parent's unit, for the
 #' parent's row and its verb's log.
 #'
 #' @param expr The add-on's work.
@@ -1209,7 +1209,7 @@ chain_trace <- function(cnd) {
 #'
 #' @description
 #' A failure often arrives wrapped (`recipes_error_step`,
-#' `purrr_error_indexed`), so the outer class says how it travelled, not what
+#' `purrr_error_indexed`), so the outer class says how it traveled, not what
 #' went wrong. This is the class of the deepest condition in the parent
 #' chain.
 #'

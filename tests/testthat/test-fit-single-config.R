@@ -675,13 +675,13 @@ describe("fit_single_config() - failure paths", {
 
   })
 
-  it("names the cross-validated metrics when the folds cannot be summarised", {
+  it("names the cross-validated metrics when the folds cannot be summarized", {
 
     setup <- fsc()$setup
-    local_mocked_bindings(over_every_fold = function(...) stop("the folds could not be summarised"))
+    local_mocked_bindings(over_every_fold = function(...) stop("the folds could not be summarized"))
 
     expect_failed_at(run_on_shared(setup), "Cross-validated metrics",
-                     "the folds could not be summarised", warm_start = TRUE)
+                     "the folds could not be summarized", warm_start = TRUE)
 
   })
 
@@ -1372,7 +1372,7 @@ describe("fit_single_config() - the Bayesian budget per tuned parameter", {
     )
 
     ## rf tunes two: 20 points less the start of evaluate()'s point and its
-    ## two neighbours, not the grid of 2
+    ## two neighbors, not the grid of 2
     expect_identical(seen, 17L)
 
   })

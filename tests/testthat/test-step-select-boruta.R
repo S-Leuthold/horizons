@@ -6,7 +6,7 @@
 ## and handed it to every Boruta run. Boruta narrows the matrix each run, so
 ## once fewer than mtry / 2 attributes were left ranger aborted, and a
 ## tryCatch() swallowed the abort and selected the 50 columns most correlated
-## with the outcome instead. A config labelled "boruta" then ran a correlation
+## with the outcome instead. A config labeled "boruta" then ran a correlation
 ## filter with nothing saying so (#75). These tests pin what the step does
 ## now: Boruta runs to completion and its decisions are the selection, a
 ## failed run fails the step, and a run that confirms nothing says so. Others

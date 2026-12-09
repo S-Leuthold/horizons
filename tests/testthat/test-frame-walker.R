@@ -50,7 +50,7 @@ frame_walk_child <- function(helpers) {
     }, character(1))
   }
 
-  ## 280 simulated spectra at 10 cm-1, 260 modelled and 20 to predict: every
+  ## 280 simulated spectra at 10 cm-1, 260 modeled and 20 to predict: every
   ## table bound from the training rows has 100 rows or more (208 training,
   ## 166 fit, 110 in a fit fold's analysis part), and the data is over the
   ## half megabyte the walk reports

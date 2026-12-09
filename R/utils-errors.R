@@ -175,7 +175,7 @@ check_wn_range <- function(range,
 #'
 #' The one name reserved is `.flag`, the steps' record of the rows they could
 #' not use (`NA` for a clean row, else the step). The validator lets
-#' non-finite predictors through in a flagged row and the modelling verbs
+#' non-finite predictors through in a flagged row and the modeling verbs
 #' leave flagged rows out, so a column of that name brought in by the user
 #' would be read as that record.
 #'
@@ -360,7 +360,7 @@ check_reserved_columns <- function(columns,
 #'     could not draw for under `properties = NULL`, or a [validate()] check
 #'     that could not run.}
 #'   \item{`horizons_warning_flagged`}{A step kept samples it could not use;
-#'     modelling leaves them out. From [standardize()], the spectra it
+#'     modeling leaves them out. From [standardize()], the spectra it
 #'     flagged (`.flag`); from `step_transform_spectra()`, the spectra its
 #'     bake returned `NA`, with the field `step`. From `predict()`, the
 #'     rows it returned `NA` because they were flagged on arrival (`.flag`)
@@ -375,7 +375,7 @@ check_reserved_columns <- function(columns,
 #'   \item{`horizons_warning_applicability`}{Predictions or targets beyond
 #'     what the model or the library covers: `predict()`'s predictions
 #'     winsorized to the response bound, and [select_training()]'s targets
-#'     beyond the library's own nearest-neighbour spread. An out-of-domain
+#'     beyond the library's own nearest-neighbor spread. An out-of-domain
 #'     prediction is not warned: it is the `.ad_flag` column.}
 #'   \item{`horizons_warning_input`}{A request that is legal but risky enough
 #'     to say so, such as [configure()] discarding an evaluation or a fit, or
@@ -456,7 +456,7 @@ cli_escape <- function(x) {
 #' @noRd
 HORIZONS_OWN_CLASSES <- c("horizons_error", "horizons_warning", "horizons_note")
 
-#' Summarise a condition as one readable line
+#' Summarize a condition as one readable line
 #'
 #' @description
 #' Turns a caught condition into the text a results-table cell or a cli
@@ -468,7 +468,7 @@ HORIZONS_OWN_CLASSES <- c("horizons_error", "horizons_warning", "horizons_note")
 #' error in a `recipes_error_step` condition whose `$message` is empty, with
 #' the text in its parent chain, so capture sites that read `$message` stored
 #' `"Parameter finalization failed: "` and nothing after it (#96). The same
-#' error summarises as ``"boom from step (in `step_mutate()`)"``.
+#' error summarizes as ``"boom from step (in `step_mutate()`)"``.
 #'
 #' Each condition's own text comes from `rlang::cnd_message(inherit = FALSE)`,
 #' which renders base and rlang conditions alike, cli bodies included. The
@@ -596,7 +596,7 @@ condition_cause <- function(cnd) {
   ### With the rendering pinned rather than left to the session: unicode
   ### bullet glyphs, which clean_message_text() can tell from text (under
   ### testthat, or in a non-UTF-8 locale, cli would otherwise use the letters
-  ### "i", "x" and "v"), no colour, and no wrapping.
+  ### "i", "x" and "v"), no color, and no wrapping.
   old_opts <- options(cli.unicode = TRUE, cli.num_colors = 1L, cli.width = 100000L)
   on.exit(options(old_opts), add = TRUE)
 
@@ -814,7 +814,7 @@ valid_utf8 <- function(x) {
 #' recipe step that filters rows at bake drops rows from `predict()` and
 #' `bake()` alike, without an error. This checks the invariant just before
 #' the values are attached, so a change upstream fails loudly instead of
-#' labelling samples with another sample's values.
+#' labeling samples with another sample's values.
 #'
 #' Called with `n` and `n_expected`, it checks the count. Called with `ids`
 #' and `expected_ids` (`sample_id`s), it checks the count and the order. When

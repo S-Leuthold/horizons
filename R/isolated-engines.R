@@ -13,8 +13,8 @@
 ##
 ## Cubist 0.6.0 is the first. Its C code keeps two kinds of state across fits
 ## in a process: the stream of its own generator, KRandom(), which is never
-## reset and from which the neighbour step's distance (`maxd`) is drawn, so a
-## fit's predictions with neighbours depend on the fits before it; and two
+## reset and from which the neighbor step's distance (`maxd`) is drawn, so a
+## fit's predictions with neighbors depend on the fits before it; and two
 ## (p + 2) x (p + 2) matrices each fit leaves allocated, 44 MB a fit at 1,691
 ## predictors, which no collection returns. A process of its own starts each
 ## fit from the same state and gives the memory back when it exits.

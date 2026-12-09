@@ -53,7 +53,7 @@
 #' records, whatever the order of the configurations, the workers or the
 #' session's random number generator. That holds for `cubist` too because
 #' each Cubist fit runs in a process of its own (`control_horizons(isolate =
-#' )`): its tuning searches `neighbors` from 0 to 9, and the neighbour
+#' )`): its tuning searches `neighbors` from 0 to 9, and the neighbor
 #' distance cutoff comes from a generator inside the Cubist C code that no
 #' seed reaches and that carries on from every Cubist fit made before it in
 #' the same process, which also keeps memory from each fit. With
@@ -532,7 +532,7 @@ configure <- function(x,
 
   ## 1.5 Validate recipe settings ----------------------------------------------
 
-  ## The window is centred on a point, so it is odd. Its floor is 5 because
+  ## The window is centered on a point, so it is odd. Its floor is 5 because
   ## deriv2 and snv_deriv2 fit a cubic, and prospectr::savitzkyGolay() needs
   ## the window wider than the polynomial order; the setting is object-level,
   ## so it has to suit every method a grid might hold. The rule is the one
@@ -545,7 +545,7 @@ configure <- function(x,
     abort_horizons(c(
       "{.arg sg_window} must be an odd whole number of at least 5.",
       "x" = "Got {.code {paste(deparse(sg_window), collapse = ' ')}}.",
-      "i" = "The window is centred on a point, so its width is odd.",
+      "i" = "The window is centered on a point, so its width is odd.",
       "i" = "The second-derivative methods fit a cubic, which needs at least 5 points."
     ), kind = "input")
 
@@ -1461,10 +1461,10 @@ check_rank_metric_range <- function(metric, outcome_range, verb,
 ## Outcome variance: evaluate() and fit() refuse a constant outcome
 ## ---------------------------------------------------------------------------
 ## validate() reports a constant outcome (check P003), but nothing gates on
-## its verdict and running it is optional, so the modelling verbs refuse one
+## its verdict and running it is optional, so the modeling verbs refuse one
 ## themselves (#132): on the rows they model, before any split, and on the
 ## rows a model is fitted on, which the split, a response trim or fit()'s
-## calibration set can leave constant when the modelled rows are not.
+## calibration set can leave constant when the modeled rows are not.
 
 #' The one value a constant outcome takes
 #'
@@ -1549,7 +1549,7 @@ check_outcome_variance <- function(x, verb, call = rlang::caller_env()) {
 #' Refuse training rows whose outcome does not vary
 #'
 #' @description
-#' The modelled rows can vary while the rows a model is fitted on do not:
+#' The modeled rows can vary while the rows a model is fitted on do not:
 #' the few rows with another value can all fall in the test set, be trimmed
 #' as response outliers, or be drawn into `fit()`'s calibration set. Every
 #' model would then be fitted to a constant, and when the constant is a
@@ -1560,7 +1560,7 @@ check_outcome_variance <- function(x, verb, call = rlang::caller_env()) {
 #' models are fitted on, on either path, before its folds.
 #'
 #' @param train_values Outcome values of the rows the models are fitted on.
-#' @param held_out Named list of outcome vectors: the other modelled rows,
+#' @param held_out Named list of outcome vectors: the other modeled rows,
 #'   by where they went. Each name completes "<count> ...", e.g.
 #'   `"in the test set"`. A `NULL` element counts as no rows.
 #' @param outcome_col `character(1)`. The outcome column, named in the
@@ -1582,7 +1582,7 @@ check_training_outcome_variance <- function(train_values, held_out, outcome_col,
 
   value_text <- format_outcome_value(constant$value)
 
-  ## Where the modelled rows with another value went
+  ## Where the modeled rows with another value went
   n_other <- vapply(held_out, function(v) {
     sum(!is.na(v) & v != constant$value)
   }, integer(1))
@@ -1608,7 +1608,7 @@ check_training_outcome_variance <- function(train_values, held_out, outcome_col,
 
   abort_horizons(c(
     "{.fn {verb}} cannot fit {.field {outcome_col}}: all {constant$n} training rows have the value {value_text}.",
-    "x" = if (k_other > 0) "The {k_other} modelled row{?s} with another value {?is/are all} outside the training rows: {where}.",
+    "x" = if (k_other > 0) "The {k_other} modeled row{?s} with another value {?is/are all} outside the training rows: {where}.",
     "i" = "Every model would be fitted to a constant.",
     remedies
   ), kind = "input", call = call)

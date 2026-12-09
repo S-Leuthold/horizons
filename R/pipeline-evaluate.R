@@ -319,9 +319,9 @@
 #' not come back yet is evaluated again by a resumed run; a checkpoint is
 #' written whole or not at all, so one an interrupt reaches mid-write is
 #' either complete or absent. A run stopped while its fold preparations run
-#' cancels those still running the same way, at any width; a cancelled one
+#' cancels those still running the same way, at any width; a canceled one
 #' writes nothing, since this session writes each. A configuration on inner
-#' daemons ends them as its task is cancelled. A configuration in an
+#' daemons ends them as its task is canceled. A configuration in an
 #' isolated fit (each `cubist` fit; see "Isolated fits") stops at once, its
 #' fit's process ended with it. One inside another compiled fit (an xgboost
 #' fit, say) stops only when that fit returns, its daemon busy until then,
@@ -374,7 +374,7 @@
 #' A model whose engine keeps state from one fit to the next in the process
 #' that fits it is fitted in a process of its own, started for that one fit
 #' and ended once the fitted model is back: `cubist`, whose Cubist C code
-#' carries the generator behind its neighbour step's distance cutoff, and
+#' carries the generator behind its neighbor step's distance cutoff, and
 #' memory, across fits. Its results then depend on the seed alone, and a
 #' long run's memory does not grow with its fits. The fitted model comes
 #' back to the process that asked for it and predicts there. This holds
@@ -531,7 +531,7 @@
 #'   (a spacing over three times the median and over 30 cm-1, such as a band
 #'   deleted upstream; `standardize(remove_water = TRUE)` masks its bands
 #'   and leaves no gap), since the
-#'   window would run across the gap as if its two sides were neighbours
+#'   window would run across the gap as if its two sides were neighbors
 #'   (`"raw"` and `"snv"` run), and, with class
 #'   `horizons_error_input`, when an observed outcome lies outside
 #'   `outcome_range` or is infinite, or when `metric = "rrmse"` under a range
@@ -786,7 +786,7 @@ evaluate <- function(x,
   n_train    <- nrow(train_data)
   n_test     <- nrow(test_data)
 
-  ## The modelled rows vary (Step 2c), but when the few rows with another
+  ## The modeled rows vary (Step 2c), but when the few rows with another
   ## value all fall in the test part or are trimmed, every config would be
   ## tuned on a constant. Refused before the folds are drawn (#132).
   drawn_rows <- drawn$split$data
@@ -903,7 +903,7 @@ evaluate <- function(x,
 
   ## Whether the models MODEL_SPECS marks `isolate` were fitted each in a
   ## process of its own (control_horizons(isolate = )): for cubist that
-  ## decides its neighbour step's cutoff, and so its scores, so a row fitted
+  ## decides its neighbor step's cutoff, and so its scores, so a row fitted
   ## under the other setting is refused, and one written before the setting
   ## was recorded is re-evaluated. Recorded only when the grid fits such a
   ## model, so another grid's checkpoints resume as before.
@@ -1523,7 +1523,7 @@ evaluate <- function(x,
     ## sequential loop finishes it: the circuit breaker watches the first
     ## configurations to finish, this session writes the checkpoints it
     ## releases, and a trip or a write that fails stops the run with the
-    ## rows so far, the configurations in flight cancelled. The
+    ## rows so far, the configurations in flight canceled. The
     ## configurations still to run are those not yet collected, in flight or
     ## waiting; the window collects every row that came in together before
     ## it finishes any, those that did not fail first (dispatch_configs()).
@@ -3421,7 +3421,7 @@ log_unranked <- function(collector, candidates, ranked, metric) {
 }
 
 ## ---------------------------------------------------------------------------
-## modelling_rows — the one row rule every modelling verb shares
+## modelling_rows — the one row rule every modeling verb shares
 ## ---------------------------------------------------------------------------
 
 #' Keep the analysis rows a model can be fitted on
@@ -3429,7 +3429,7 @@ log_unranked <- function(collector, candidates, ranked, metric) {
 #' @description
 #' Leaves out the rows whose outcome is `NA` and the rows a step flagged
 #' (`.flag` not `NA`), keeping both in the object. This is the single rule for
-#' which rows the modelling verbs model (#67): `evaluate()` draws its split
+#' which rows the modeling verbs model (#67): `evaluate()` draws its split
 #' from the rows it returns, and `fit()` reuses that split and applies the
 #' same rule to check that the split's ids and outcomes still match the
 #' object's. A flagged row is a sample a step kept but could not use, so it is
@@ -3490,12 +3490,12 @@ modelling_rows <- function(analysis, outcome_col, call = rlang::caller_env()) {
 #' Which analysis rows a model can be fitted on
 #'
 #' @description
-#' The row rule [modelling_rows()] applies, as a mask: a row is modelled when
+#' The row rule [modelling_rows()] applies, as a mask: a row is modeled when
 #' its outcome is observed and no step flagged it ([flagged_rows()]). A check
-#' that reads the modelled rows without taking them, as `validate()`'s
+#' that reads the modeled rows without taking them, as `validate()`'s
 #' sample-size checks and the outcome's range and variance checks
 #' ([check_outcome_range()], [check_outcome_variance()]) do, reads them here,
-#' so it judges the rows the modelling verbs model.
+#' so it judges the rows the modeling verbs model.
 #'
 #' @param analysis Data frame. The object's analysis table.
 #' @param outcome_col Character. Name of the outcome column, which the door
@@ -3533,7 +3533,7 @@ flagged_rows <- function(data) {
 ## Small n is weak, not wrong, so it runs. The one sample size refused is a
 ## training part without more rows than folds, which rsample cannot split
 ## into folds that each have rows to fit on and to assess; a small
-## assessment fold warns. The trigger is the realised
+## assessment fold warns. The trigger is the realized
 ## folds, not the total n. validate() reports the same rule ahead of the
 ## verbs, on the training part their split leaves (training_part_rows()).
 
@@ -3559,7 +3559,7 @@ is_foldable <- function(n_train, cv_folds) {
 #'
 #' @description
 #' Draws the split `evaluate()` and `fit()` draw ([draw_eval_split()]) on the
-#' modelled rows ([modelling_mask()]) and counts its training part, so
+#' modeled rows ([modelling_mask()]) and counts its training part, so
 #' `validate()` checks the fold rule and the fold size on the count the verbs
 #' check them on, rather than restating rsample's arithmetic (a share of
 #' `SPLIT_PROP` of each stratum, rounded down). The count is before any
@@ -3577,7 +3577,7 @@ is_foldable <- function(n_train, cv_folds) {
 #' @param seed Integer. The root the split is drawn at.
 #' @param cv_folds Integer. `config$tuning$cv_folds`.
 #' @return Integer. The training part's rows: 0 when fewer than two rows can
-#'   be modelled, since a split needs a row on each side, which is where the
+#'   be modeled, since a split needs a row on each side, which is where the
 #'   verbs refuse ([draw_eval_split()]).
 #' @keywords internal
 #' @noRd
@@ -3606,7 +3606,7 @@ training_part_rows <- function(analysis, outcome_col, seed, cv_folds) {
 #' @param n_train Integer. Rows of the training part, after the split and
 #'   any response trim.
 #' @param cv_folds Integer. `config$tuning$cv_folds`.
-#' @param n_modelled,n_test,n_trimmed,n_calib Integer. The modelled rows,
+#' @param n_modelled,n_test,n_trimmed,n_calib Integer. The modeled rows,
 #'   and those the split held out for the test set, the trim left out or
 #'   `fit()` set aside for calibration, for the message. Read only when
 #'   `context` is `NULL`.
@@ -3778,7 +3778,7 @@ check_rank_metric_arg <- function(metric, call = rlang::caller_env()) {
 #'   `strata_error` (why it failed, or `NA`) and `strata_warnings` (what
 #'   rsample warned of during the stratified draw). Aborts as
 #'   [modelling_rows()] does, and with the fold rule's refusal
-#'   ([check_fold_rows()]) when one row is modelled, since a split leaves it
+#'   ([check_fold_rows()]) when one row is modeled, since a split leaves it
 #'   no training row.
 #' @keywords internal
 #' @noRd
@@ -3786,7 +3786,7 @@ draw_eval_split <- function(analysis, outcome_col, seed, cv_folds, call = rlang:
 
   modelled <- modelling_rows(analysis, outcome_col, call = call)
 
-  ## A split holds at least one row out for the test set, so one modelled
+  ## A split holds at least one row out for the test set, so one modeled
   ## row leaves none to train on, which rsample refuses unclassed. That is
   ## the fold rule's case, refused in its words before the draw.
   n_modelled <- nrow(modelled$data)
@@ -4080,7 +4080,7 @@ evaluation_recipe <- function(x, call = rlang::caller_env()) {
 #' @description
 #' The Savitzky-Golay methods ([WINDOW_PREPROCESSING]) convolve adjacent
 #' columns whatever their spacing, so on an axis with a gap in it the columns
-#' beside the gap hold a window that treats its two sides as neighbours. The
+#' beside the gap hold a window that treats its two sides as neighbors. The
 #' axis is the whole of it ([axis_columns()]): a masked band is no gap, since
 #' its columns are there for the window to read.
 #' A gap is `grid_summary()`'s, the rule `select_training()` refuses one by
@@ -4141,7 +4141,7 @@ check_window_gaps <- function(x, preprocessing = x$config$configs$preprocessing,
   abort_horizons(c(
     "The wavenumber axis has {n_gaps} gap{?s}, and {.val {methods}} {cli::qty(length(methods))}run{?s/} a window along it.",
     "x" = "{shown}.",
-    "i" = "A Savitzky-Golay window would run across each gap as if its two sides were neighbours, so the {n_beside} columns beside it would hold features that are not in the spectra.",
+    "i" = "A Savitzky-Golay window would run across each gap as if its two sides were neighbors, so the {n_beside} columns beside it would hold features that are not in the spectra.",
     "i" = "If an earlier {.code standardize(remove_water = TRUE)} deleted these bands, re-run the pipeline from {.fn spectra}: it now keeps the bands and masks them.",
     "i" = "Otherwise configure {.val raw} or {.val snv}, or trim the spectra to one side of each gap ({.fn standardize}'s {.arg trim})."
   ), kind = "input", call = call)

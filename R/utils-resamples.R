@@ -31,7 +31,7 @@
 ## supported yet" failure. After: 417.6 MB. Halving the spectral resolution
 ## brought the old payload to roughly 1,043 MB, just under the ceiling, which is
 ## why the 4 cm-1 resample in the experiment harness appeared to fix it and was
-## never a modelling decision.
+## never a modeling decision.
 ##
 ## Three fixes, in the order they matter: strip the recipe's selector
 ## environments (R/utils-recipes.R), send the table once with indices and rebuild
@@ -333,7 +333,7 @@ split_columns <- function(role_map) {
 #' its `data` to [split_columns()]. `evaluate()` and `fit()`'s cold start
 #' store the split through this.
 #'
-#' @param split An `rsplit` over the modelled rows.
+#' @param split An `rsplit` over the modeled rows.
 #' @param role_map The object's role map.
 #' @return The `rsplit`, its `data` the id and outcome columns.
 #' @keywords internal
@@ -352,7 +352,7 @@ slim_split <- function(split, role_map) {
 #' `evaluate()`'s split is what `fit()` is scored on and what `ensemble()`'s
 #' members predict, so both rebuild its rows here, by the rule
 #' [rebuild_resamples()] follows: positions plus one copy of the data. The
-#' rows are the object's modelled rows ([modelling_rows()]) less the training
+#' rows are the object's modeled rows ([modelling_rows()]) less the training
 #' rows `evaluate()`'s response trim (#77) recorded. They are the rows
 #' `evaluate()` recorded, not a fresh trim: fences recomputed here could fall
 #' on another set. An evaluation without the record (no trim requested)
@@ -385,7 +385,7 @@ rebuild_split <- function(x, call = rlang::caller_env()) {
   outcome_col <- role_map$variable[role_map$role == "outcome"]
   id_col      <- id_column(role_map)
 
-  ## The rows evaluate() modelled: the same rule on the same table (#67).
+  ## The rows evaluate() modeled: the same rule on the same table (#67).
   modelled <- modelling_rows(x$data$analysis, outcome_col, call = call)
 
   ### An rsplit: the eval validator at the door refuses anything else, and a

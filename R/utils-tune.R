@@ -84,7 +84,7 @@ create_failed_result <- function(config_id, error = NULL) {
 ## distinct_config_errors
 ## ---------------------------------------------------------------------------
 
-#' Summarise the distinct error messages in a results table as cli bullets
+#' Summarize the distinct error messages in a results table as cli bullets
 #'
 #' @description
 #' Groups the configs of a results table by their `error_message` and returns
@@ -244,7 +244,7 @@ capture_fold_warnings <- function(expr, fold) {
     expr,
     warning = function(w) {
       if (inherits(w, "horizons_warning")) return(invisible(NULL))
-      ### A warning signalled without a muffle restart cannot be muffled,
+      ### A warning signaled without a muffle restart cannot be muffled,
       ### so it goes on to the unit, which records it
       if (is.null(findRestart("muffleWarning"))) return(invisible(NULL))
       parts <- condition_parts(w)
@@ -584,7 +584,7 @@ resample_ids <- function(x) {
 #' Each line shows the variant seen most often, then in its parentheses the
 #' location, how many cross-validation folds raised it, `"test set"` when the
 #' final fit on the test set raised it, and `"numbers vary"` when the
-#' variants differ in their values. A test-set signal is labelled so it can
+#' variants differ in their values. A test-set signal is labeled so it can
 #' never be read as a cross-validation one.
 #'
 #' @param records Records shaped like [new_warning_log()]'s.
@@ -699,7 +699,7 @@ render_warning_log <- function(records, max_shown = 5L) {
 #' @description
 #' tune catches the errors and warnings raised inside `tune_grid()`,
 #' `tune_bayes()`, `fit_resamples()` and `last_fit()` and stores them in the
-#' result's `.notes` column instead of signalling them, so a capture site
+#' result's `.notes` column instead of signaling them, so a capture site
 #' that only watches for conditions never sees them. A model fit that fails
 #' or warns inside tuning, or a recipe step inside `last_fit()` (each fold's
 #' recipe is prepped before tuning, [prep_fold_entry()]), leaves its only trace
@@ -895,7 +895,7 @@ abort_tune_failure <- function(results, what, call = rlang::caller_env()) {
 #' @description
 #' One row per group of per-fold estimates: the mean over the folds with a
 #' value, its standard error (`sd / sqrt(n)`, as tune's), and `n`, the
-#' distinct resamples with a value. Both verbs summarise their folds through
+#' distinct resamples with a value. Both verbs summarize their folds through
 #' it: `evaluate()` a tune result's ([config_metrics()]), `fit()` a member's
 #' out-of-fold predictions scored fold by fold.
 #'

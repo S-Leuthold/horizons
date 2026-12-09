@@ -228,7 +228,7 @@ test_that("every verb that validates at its door refuses zero rows the same way,
                               verbose = FALSE), "add_response")
   expect_no_rows(standardize(raw, verbose = FALSE), "standardize")
 
-  ## The modelling verbs; none tunes a configuration
+  ## The modeling verbs; none tunes a configuration
   local_mocked_bindings(evaluate_single_config = function(...) stop("a configuration ran"),
                         fit_single_config      = function(...) stop("a member was fitted"))
 
@@ -917,7 +917,7 @@ test_that("validate_horizons_data accepts every role in the vocabulary", {
 
 
 ## ---------------------------------------------------------------------------
-## The masked role: kept on the axis, never modelled
+## The masked role: kept on the axis, never modeled
 ## ---------------------------------------------------------------------------
 
 describe("validate_horizons_data() on an axis with masked columns", {
@@ -2531,7 +2531,7 @@ test_that("validate_horizons_fit refuses a missing response_bound or selection_p
 
 test_that("the validators refuse a slot without the run's seed and its rule, with the remedy, or with either malformed", {
 
-  ## Every modelling verb records both, so a slot without them was made
+  ## Every modeling verb records both, so a slot without them was made
   ## before they were recorded, and is re-run
   cases <- list(
     evaluation = list(obj = make_valid_eval(),     check = validate_horizons_eval,     remedy = EVAL_REMEDY),
@@ -2844,7 +2844,7 @@ test_that("a refusal shows five findings, counts the rest, and keeps every one v
   err <- expect_error(validate_horizons_data(obj), class = "horizons_error_validation")
   expect_true(any(grepl("{x}", err$findings, fixed = TRUE)))
 
-  ## Plain text in a colour session, where cli styles the findings
+  ## Plain text in a color session, where cli styles the findings
   withr::local_options(cli.num_colors = 256)
   err <- expect_error(validate_horizons_data(obj), class = "horizons_error_validation")
   expect_false(any(grepl("\033[", err$findings, fixed = TRUE)))
@@ -3490,8 +3490,8 @@ test_that("summary() gives the best configuration with its model, its CV and tes
   expect_identical(ev$rank_metric, "rpd")
 
   ## The best configuration: the CV value of the rank metric, which ranked
-  ## it, beside its held-out test value, each labelled, then its other test
-  ## metrics, labelled as test metrics
+  ## it, beside its held-out test value, each labeled, then its other test
+  ## metrics, labeled as test metrics
   section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
   at      <- which(section == paste0("   ├─ Best: ", ev$best_config, " (Random Forest)"))
 
@@ -3861,7 +3861,7 @@ describe("the validators on an object edited by hand into the wrong shape", {
 
 describe("a configured object whose data was removed (#257)", {
 
-  ## No verb returns one: it takes a modelled object with its data removed
+  ## No verb returns one: it takes a modeled object with its data removed
   ## by hand. It is checked as a configured object, not passed as an empty one.
   strip_data <- function(obj) {
     obj$data$analysis <- NULL
@@ -3935,7 +3935,7 @@ describe("the class validators' new checks (#234)", {
                           finding_of(validate_horizons_eval(obj)), fixed = TRUE)))
 
     ## No configuration has the ranking metric: the evaluation is returned,
-    ## and it prints and summarises without a best configuration
+    ## and it prints and summarizes without a best configuration
     obj <- make_valid_eval()
     obj$evaluation$best_config <- NA_character_
     expect_identical(validate_horizons_eval(obj), obj)
@@ -4070,7 +4070,7 @@ describe("the class validators' new checks (#234)", {
 
   })
 
-  it("refuse an evaluation split stored with its modelling rows, as an earlier version stored it", {
+  it("refuse an evaluation split stored with its modeling rows, as an earlier version stored it", {
 
     obj      <- make_valid_eval()
     obj$data <- valid_data_slot()
