@@ -141,7 +141,11 @@
 #' cores a parallel run uses are the daemons set, and `threads` above one
 #' with `allow_par` is refused. It never sets, resizes or resets the
 #' daemons. With `control_horizons(debug = TRUE)` it runs in this session
-#' whatever `allow_par` says.
+#' whatever `allow_par` says. On Windows, `xgboost` and `lightgbm` fits can
+#' nearly stop while other processes keep every core busy, as more daemons
+#' than cores do, and resume once the cores are free; the engines do this
+#' outside horizons
+#' ([#302](https://github.com/S-Leuthold/horizons/issues/302)).
 #'
 #' How a parallel run is laid out is two settings, fixed for the run and
 #' printed in the progress tree as it starts:

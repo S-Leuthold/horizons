@@ -201,7 +201,11 @@ are the same on any number. On the daemons each fits on one thread, so the
 cores a parallel run uses are the daemons set, and \code{threads} above one
 with \code{allow_par} is refused. It never sets, resizes or resets the
 daemons. With \code{control_horizons(debug = TRUE)} it runs in this session
-whatever \code{allow_par} says.
+whatever \code{allow_par} says. On Windows, \code{xgboost} and \code{lightgbm} fits can
+nearly stop while other processes keep every core busy, as more daemons
+than cores do, and resume once the cores are free; the engines do this
+outside horizons
+(\href{https://github.com/S-Leuthold/horizons/issues/302}{#302}).
 
 How a parallel run is laid out is two settings, fixed for the run and
 printed in the progress tree as it starts:
