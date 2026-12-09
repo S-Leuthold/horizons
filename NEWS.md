@@ -1,5 +1,6 @@
 # horizons (development version)
 
+* Help pages, roxygen and messages now use American spelling. Function names, arguments and the values horizons records are unchanged.
 * On Windows, an interrupted parallel `evaluate()` without an `output_dir` no longer leaves its temporary directory behind; it waits up to five seconds for canceled tasks to release the run's files (#304).
 
 # horizons 0.13.0
