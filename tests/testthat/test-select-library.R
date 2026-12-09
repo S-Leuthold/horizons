@@ -666,7 +666,7 @@ test_that("targets on kssl's native grid reach its first-use consent, which cred
   expect_match(msg, "The \"kssl\" library is not cached yet.", fixed = TRUE)
   expect_match(msg, "horizons will download 436 MB of public source files", fixed = TRUE)
 
-  ## The credit, as approved, and the citation with its licence
+  ## The credit, as approved, and the citation with its license
   expect_match(msg, paste0(
     "horizons builds the kssl library from the Open Soil Spectral Library (OSSL v1.2). ",
     "This is only possible because of the hard work of the team at Soil Spectroscopy ",

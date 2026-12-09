@@ -473,7 +473,7 @@ check_finite_features <- function(x, what, call = rlang::caller_env()) {
 #' recipe (the same recipe the model was fit with, so new samples land in the
 #' identical feature space the centroid and covariance were estimated in,
 #' D4). Run by `predict_one_config()` as a unit of its own: a failure raises,
-#' labelled `ad_distance`, and the configuration's AD columns are `NA`, with
+#' labeled `ad_distance`, and the configuration's AD columns are `NA`, with
 #' one `skipped` warning. Rows that baked to non-finite values never reach
 #' here: `predict()` returns them as `NA`, flagged.
 #'

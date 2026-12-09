@@ -100,7 +100,7 @@ promoted_state <- function(x) {
 #'   because `validate()` recomputes them for the rows and outcome in front
 #'   of it.
 #' * `x$selection`. The `select_training()` record describes which rows were
-#'   drawn, not the outcome they are modelled for, and `fit()` reads its
+#'   drawn, not the outcome they are modeled for, and `fit()` reads its
 #'   presence into `models$selection_present`.
 #'
 #' `x$config` is the caller's to replace; `configure()` overwrites it.
@@ -355,7 +355,7 @@ set_analysis <- function(x, analysis, role_map = NULL) {
 #' The analysis table changes in two ways only: rows, or a rebuilt table,
 #' through [set_analysis()], and new columns through here. Nothing a
 #' promotion earns is keyed to a column that did not exist when it was
-#' earned, so a new column strands nothing as long as no modelling verb reads
+#' earned, so a new column strands nothing as long as no modeling verb reads
 #' it by role. `role` is therefore `"response"` or `"meta"`. A new predictor,
 #' outcome or id column would change what `configure()`, `evaluate()` and
 #' `fit()` see, and is written through [set_analysis()] on an unpromoted
@@ -396,7 +396,7 @@ add_columns <- function(x, columns, role, after = NULL) {
 
     abort_horizons(c(
       "{.arg role} must be {.val response} or {.val meta}.",
-      "i" = "A new predictor, outcome or id column changes what modelling reads; write it with {.fn set_analysis}."
+      "i" = "A new predictor, outcome or id column changes what modeling reads; write it with {.fn set_analysis}."
     ), kind = "internal")
 
   }
@@ -613,7 +613,7 @@ subset_rows <- function(x, keep) {
 #' @details
 #' Three things are recomputed. `membership` keeps only the rows whose
 #' `pool_id` survived, except for rows already marked `retained = FALSE` —
-#' those record a neighbour the union subtraction dropped, were never in the
+#' those record a neighbor the union subtraction dropped, were never in the
 #' analysis table, and are kept so the draw stays readable. Each group's
 #' `pool_ids` is filtered to the survivors and `n_rows` is recounted from it.
 #' `pool_sizes$drawn` is recounted per property from the retained membership
@@ -718,11 +718,11 @@ subset_selection <- function(selection, keep_ids, n_removed, analysis) {
 #' The spectral axis of a role map, and the columns on it that are masked
 #'
 #' @description
-#' A spectral column holds one of two roles. A `predictor` is modelled. A
-#' `masked` column is measured and kept on the axis but never modelled:
+#' A spectral column holds one of two roles. A `predictor` is modeled. A
+#' `masked` column is measured and kept on the axis but never modeled:
 #' `standardize(remove_water = TRUE)` gives the water bands that role, where
 #' it used to delete them, so the spectral transform's windows read real
-#' neighbours on either side of a band and the band is dropped after it.
+#' neighbors on either side of a band and the band is dropped after it.
 #' Together the two roles are the axis, in role-map order, which the
 #' validator holds to strictly decreasing wavenumber.
 #'
@@ -815,7 +815,7 @@ in_ranges <- function(wn, ranges) {
 #' @description
 #' Reorders the axis's columns ([axis_columns()]: the predictors and any
 #' masked columns) among themselves, in `data$analysis` and `data$role_map`
-#' alike, so a masked column keeps its place between its neighbours. Names,
+#' alike, so a masked column keeps its place between its neighbors. Names,
 #' values and roles are untouched and every other column keeps its place.
 #' Shared by [spectra()] and [standardize()]: both sort their axis on this
 #' helper, since a source can arrive in either order (a KSSL-shaped library

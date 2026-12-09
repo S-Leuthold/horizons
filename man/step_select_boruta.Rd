@@ -73,7 +73,7 @@ attribute, the step keeps all the variance-filtered columns and warns
 with class \code{horizons_warning_substitution}; otherwise it keeps the
 tentative ones and warns with class \code{horizons_warning_quality}.
 When Boruta itself fails, \code{prep()} aborts; there is no fallback selector, so
-a Boruta error never yields results labelled Boruta from another method.
+a Boruta error never yields results labeled Boruta from another method.
 The abort carries class \code{horizons_error_boruta} (kind \code{horizons_error_run})
 in its condition chain, with Boruta's error in its message.
 Through \code{recipes::prep()} the outer condition is recipes' own

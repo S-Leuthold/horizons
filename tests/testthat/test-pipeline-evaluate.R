@@ -170,7 +170,7 @@ describe("evaluate() - gate checks", {
     expect_match(msg, "3 rows have an observed outcome; the test set holds 1.", fixed = TRUE)
     expect_match(msg, "fewer `cv_folds`", fixed = TRUE)
 
-    ## Eight rows, five without an outcome: three can be modelled
+    ## Eight rows, five without an outcome: three can be modeled
     obj <- make_eval_object(n = 8)
     obj$data$analysis$SOC[1:5] <- NA_real_
 
@@ -208,7 +208,7 @@ describe("evaluate() - gate checks", {
       }
     )
 
-    ## Eight rows, three without an outcome: five modelled, four to train on
+    ## Eight rows, three without an outcome: five modeled, four to train on
     ## in three folds of one or two. Refused under 2 * cv_folds until 0.12.0.
     obj <- make_eval_object(n = 8)
     obj$data$analysis$SOC[1:3] <- NA_real_
@@ -1138,7 +1138,7 @@ describe("evaluate() - response outliers are trimmed from the training partition
     relabelled <- drawn$split
     relabelled$data$SOC[is_test] <- relabelled$data$SOC[is_test] * 50 + 400
 
-    ## Whole-table fences move under the relabelling, so a whole-table rule
+    ## Whole-table fences move under the relabeling, so a whole-table rule
     ## would trim otherwise
     expect_false(isTRUE(all.equal(fences_of(drawn$split$data$SOC),
                                   fences_of(relabelled$data$SOC))))
@@ -1150,7 +1150,7 @@ describe("evaluate() - response outliers are trimmed from the training partition
     expect_identical(b$record, a$record)
     expect_identical(rsample::training(b$split), rsample::training(a$split))
 
-    ## and the test part is the relabelled one, untrimmed
+    ## and the test part is the relabeled one, untrimmed
     expect_identical(rsample::testing(b$split)$sample_id,
                      rsample::testing(drawn$split)$sample_id)
     expect_identical(rsample::testing(b$split)$SOC, relabelled$data$SOC[is_test])
@@ -1891,7 +1891,7 @@ describe("evaluate() - recipe settings", {
 ## =========================================================================
 ## The window methods convolve adjacent columns whatever their spacing, so
 ## on an axis with a gap the columns beside it would hold a window that
-## treats the gap's two sides as neighbours. evaluate() refuses the call
+## treats the gap's two sides as neighbors. evaluate() refuses the call
 ## before a configuration runs; raw and snv read each column on its own.
 
 describe("evaluate() - no window method across a gap in the axis", {
@@ -2862,7 +2862,7 @@ describe("evaluate() - one checkpoint store (#42)", {
 
 ## A directory that rejects writes, for the test's duration. Running as root
 ## writes through the mode, which the test skips on: what the platform can do,
-## not the behaviour under test.
+## not the behavior under test.
 local_read_only_dir <- function(path, .env = parent.frame()) {
 
   Sys.chmod(path, "0555")
@@ -3165,7 +3165,7 @@ describe("evaluate() - tuning-settings provenance", {
 
   })
 
-  ## Isolation decides cubist's neighbour cutoff, and so its scores, so a grid
+  ## Isolation decides cubist's neighbor cutoff, and so its scores, so a grid
   ## that fits cubist records it; another grid does not, and resumes across
   ## a change of it.
 

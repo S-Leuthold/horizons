@@ -45,7 +45,7 @@ registered library is built on your machine from its public sources the
 first time it is used, after asking, and cached under
 \code{tools::R_user_dir("horizons", "cache")}; see "Registered libraries".}
 
-\item{k}{\code{integer.} Neighbours per target per property; a scalar, or a
+\item{k}{\code{integer.} Neighbors per target per property; a scalar, or a
 named vector with one entry per property. 100 is the 2026-09-29 defaults
 read: 400 was worse on every batch from another instrument and no better
 on KSSL. Default: \code{100}.}
@@ -81,7 +81,7 @@ is the objects' masks and nothing more. SNV takes its mean and spread
 from the columns left. \code{settings$mask} records the ranges the space ran
 with, sorted, a range that overlaps the next merged with it. A run of masked target columns is read as the range between its
 own ends, so on a finer library grid the library columns between a
-masked target column and its unmasked neighbour stay in the space.}
+masked target column and its unmasked neighbor stay in the space.}
 
 \item{space}{\code{character.} \code{"pca"} (unsupervised, of the pool) or
 \code{"pls"} (against one property; \code{properties} must name exactly one).
@@ -204,7 +204,7 @@ weighted. Drawing per property keeps \code{k} usable rows per target for
 every property, so a sparse property is reported honestly rather than
 silently thin.
 
-\strong{Scopes.} All four draw the same per-target neighbourhoods; they differ
+\strong{Scopes.} All four draw the same per-target neighborhoods; they differ
 in how those are grouped into training sets, and the grouping lives in
 the record (\code{x$selection$groups}), not in the shape of the return:
 \itemize{
@@ -233,7 +233,7 @@ after the subtraction.
 
 \strong{The similarity space.} Distances are measured in a space built for
 "similar soil", not "similar baseline", and it never reaches the model:
-a user who configures \code{preprocessing = "raw"} still gets neighbours
+a user who configures \code{preprocessing = "raw"} still gets neighbors
 chosen on derivative spectra. The default chain is SNV, a Savitzky-Golay
 first derivative (40 cm-1 wide, order 2), PCA of the pool to 99 \% of
 variance with a standard-deviation floor on the components retained, and
@@ -319,7 +319,7 @@ the \code{k} being drawn, so a cluster of replicate scans cannot set the very
 number it is measured against. The exclusion is recorded with its
 target, property, distance and reason. Except under \code{scope = "global"},
 no target takes any target's twin, under any property, since a row
-excluded from one neighbourhood would otherwise walk back into the
+excluded from one neighborhood would otherwise walk back into the
 returned object through any other target that drew it: every target
 takes its first \code{k} rows outside the twins, spares fetched for any it
 passed, and one that still cannot reach \code{k} is recorded in
@@ -332,7 +332,7 @@ global returns every row the others draw from, so a comparison that
 scores global against batch has to act on \code{x$selection$exclusions}
 itself. The membership table keeps the twins a target passed with
 \code{retained = FALSE} rather than dropping them, so the record still says
-what each neighbourhood was, and a target's \code{target_distances} are over
+what each neighborhood was, and a target's \code{target_distances} are over
 the rows it kept. When the subtraction leaves a property with
 no rows at all (every row drawn for it was some target's twin), the
 property is left out with one \code{horizons_warning_partial_failure} saying
@@ -359,9 +359,9 @@ gain difference of about 1.5x stays silent on purpose.
 
 A pure additive offset is deliberately not flagged. The similarity space
 begins with SNV and takes a derivative, and both remove a constant offset,
-so it cannot change which neighbours are drawn. It can still matter
+so it cannot change which neighbors are drawn. It can still matter
 downstream: a model preprocessing that preserves offset (\code{"raw"}, or a
-baseline method that does not centre) sees it, and that is the caller's
+baseline method that does not center) sees it, and that is the caller's
 check to make, not this one. The resemblance check below cannot do this
 job either, for the same reason: its space begins with SNV, so a pure unit
 difference leaves the scores identical.
@@ -387,7 +387,7 @@ library was drawn from, and its \code{build}.
 \strong{The draw's process.} From the library's load to the record, the draw
 runs in a process started for it, which ends once the training set is
 back, so the session never holds the library (2.8 to 3.2 GB for KSSL
-while it loads), the neighbour search's distances or a space build's
+while it loads), the neighbor search's distances or a space build's
 transform; it holds the targets, the training set returned and, while
 the draw runs, a copy of what it was sent, the library too when it is
 passed in memory. The process loads the horizons this session loaded,

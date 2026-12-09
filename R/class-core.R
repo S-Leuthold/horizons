@@ -46,7 +46,7 @@
 #' row per target-property-pool_id draw, with distance and rank), `groups`
 #' (one row per scope group, carrying its target and pool ids), `pool_sizes`
 #' (drawn and available per property), `target_distances`, `resemblance`,
-#' `exclusions` (twins dropped from a neighbourhood), `n_excluded_union` (twin
+#' `exclusions` (twins dropped from a neighborhood), `n_excluded_union` (twin
 #' rows removed from the union), `short_draws` (draws that fell short of `k`),
 #' `clustering` and `timestamp`. When rows leave afterwards, `set_analysis()`
 #' recomputes the row-level parts and records `rows_removed`.
@@ -307,7 +307,7 @@ new_horizons_data <- function(analysis = NULL,
 #'
 #' 5. **Spectral columns**: In a row not flagged (`.flag`), the columns of
 #'    the axis (role = "predictor", and role = "masked" for a band kept and
-#'    never modelled, [axis_columns()]) must not contain `NA` or `Inf`
+#'    never modeled, [axis_columns()]) must not contain `NA` or `Inf`
 #'    values, and the spectrum must have spread over its predictors: one
 #'    whose every value is equal is refused, by the rule `standardize()`
 #'    flags by ([unusable_spectra()]). An object with masked columns has at
@@ -353,7 +353,7 @@ new_horizons_data <- function(analysis = NULL,
 #'     to every consumer, so it fails here rather than silently. A
 #'     `covariate` role is refused with its own message, which points at
 #'     `meta`: horizons does not model covariates, and `meta` carries a
-#'     column without modelling it.
+#'     column without modeling it.
 #'
 #' 11. **Outcome cardinality**: At most one variable has role = "outcome"
 #'     (invariant I3).
@@ -448,7 +448,7 @@ validate_horizons_data <- function(x,
   ## One nothing has been done to, being built up, has only its selection
   ## record to check. One that is configured is checked as a configured
   ## object, with its configuration's findings, the outcome role it lacks
-  ## among them (#257): no verb returns one, so it is a modelled object with
+  ## among them (#257): no verb returns one, so it is a modeled object with
   ## its data removed by hand.
 
   if (is.null(x$data$analysis) && is.null(x$data$role_map)) {
@@ -553,7 +553,7 @@ validate_horizons_data <- function(x,
   ## Flagged rows ----
   ## A step that keeps a sample it cannot use marks it in .flag (NA for a
   ## clean row, else the step), a meta column that exists once a row is
-  ## flagged. Flagged rows may hold non-finite predictors; the modelling
+  ## flagged. Flagged rows may hold non-finite predictors; the modeling
   ## verbs leave them out (modelling_rows()).
 
   flagged <- rep(FALSE, nrow(analysis))
@@ -624,8 +624,8 @@ validate_horizons_data <- function(x,
 
   ## Wavelength column checks --------------------------------------------------
   ## Over the axis: the predictors and any masked columns between them
-  ## (axis_columns()). A masked column is measured and never modelled, but the
-  ## transform's windows read it beside its modelled neighbours.
+  ## (axis_columns()). A masked column is measured and never modeled, but the
+  ## transform's windows read it beside its modeled neighbors.
 
   predictor_vars <- role_map$variable[role_map$role %in% "predictor"]
   axis_vars      <- axis_columns(role_map)
@@ -652,7 +652,7 @@ validate_horizons_data <- function(x,
   if (length(masked_vars) > 0 && length(predictor_vars) == 0) {
 
     errors <- c(errors, cli::format_inline(
-      "{.field role_map} masks {length(masked_vars)} spectral column{?s} and has no predictor: at least one column of the axis must be modelled"
+      "{.field role_map} masks {length(masked_vars)} spectral column{?s} and has no predictor: at least one column of the axis must be modeled"
     ))
 
   }
@@ -717,7 +717,7 @@ validate_horizons_data <- function(x,
   # number (#121): the spectral steps and the grid comparisons read the axis
   # from the names, so a name that does not parse would leave its band's
   # place unchecked. The order holds across the two roles, so a masked band
-  # sits between its neighbours.
+  # sits between its neighbors.
 
   if (length(axis_vars) > 0) {
 
@@ -850,7 +850,7 @@ validate_horizons_data <- function(x,
 
   ## Role vocabulary checks ----------------------------------------------------
 
-  ## `masked` is a spectral column kept on the axis and never modelled
+  ## `masked` is a spectral column kept on the axis and never modeled
   ## (axis_columns()), which standardize(remove_water = TRUE) writes.
   valid_roles   <- c("id", "predictor", "masked", "outcome", "response", "meta")
 
@@ -863,7 +863,7 @@ validate_horizons_data <- function(x,
 
     n_cov  <- length(covariate_vars)
     errors <- c(errors, cli::format_inline(
-      "{cli::qty(n_cov)}Column{?s} with the {.field covariate} role, which horizons does not model: {shown_ids(covariate_vars)}. Give {cli::qty(n_cov)}{?it/them} the {.field meta} role, which carries a column without modelling it."
+      "{cli::qty(n_cov)}Column{?s} with the {.field covariate} role, which horizons does not model: {shown_ids(covariate_vars)}. Give {cli::qty(n_cov)}{?it/them} the {.field meta} role, which carries a column without modeling it."
     ))
 
   }
@@ -1292,7 +1292,7 @@ config_findings <- function(x) {
 #' invisible until a join silently drops rows.
 #'
 #' Membership rows marked `retained = FALSE` are exempt from containment.
-#' They record a neighbour the union subtraction removed, which was never in
+#' They record a neighbor the union subtraction removed, which was never in
 #' `data$analysis` by construction. A membership without the column fails
 #' the column check, and its containment is not checked.
 #'
@@ -1532,7 +1532,7 @@ describe_selection <- function(selection) {
     drawn          = drawn,
     space          = space,
     metric         = or_unknown(s$metric),
-    ## Flagged is per neighbourhood; removed is what actually left the union
+    ## Flagged is per neighborhood; removed is what actually left the union
     ## (batch and cluster subtract flagged ids; global keeps every row).
     twins          = if (is.data.frame(selection$exclusions)) {
       paste0(nrow(selection$exclusions), " flagged, ",
@@ -1623,7 +1623,7 @@ abort_findings <- function(findings, header, kind, remedy = NULL,
       if (n_more > 0) c("i" = paste0(n_more, " more finding", if (n_more > 1) "s", " not shown; all are in the error's `findings` field.")),
       if (!is.null(remedy)) c("i" = remedy)),
     kind     = kind,
-    ## Plain text: cli styles the findings in a colour session, and a field
+    ## Plain text: cli styles the findings in a color session, and a field
     ## is data a handler matches or writes out
     findings = cli::ansi_strip(findings),
     call     = call,
@@ -1809,7 +1809,7 @@ layout_findings <- function(layout) {
 #' The findings on a slot's seed record
 #'
 #' @description
-#' Every modelling verb records the run's root (`seed`) and the seeding
+#' Every modeling verb records the run's root (`seed`) and the seeding
 #' rule's version (`seed_rule`) on its slot: the root a whole number a verb's
 #' `seed` accepts, which later verbs take ([recorded_seed()]), and the
 #' version a whole number of at least 1. Each is checked when its key is
@@ -2277,7 +2277,7 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #' 4. **rank_metric**: a length-1 character naming one of the six metrics.
 #' 5. **split**: an `rsplit` (the train/test partition `fit()` reuses) whose
 #'    `data` holds exactly the id and outcome columns ([split_columns()]),
-#'    since the rows are `data$analysis`. A split carrying the modelling
+#'    since the rows are `data$analysis`. A split carrying the modeling
 #'    rows was stored by an earlier version and is refused.
 #' 6. **n_train / n_test**: single non-negative whole numbers.
 #' 7. **runtime_secs**: single non-negative numeric. **timestamp**: POSIXct.
@@ -2606,7 +2606,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
   ## split ----------------------------------------------------------------------
   ## The positions of the partition and the id and outcome columns that tell
   ## whether they still name the same rows; the rows themselves are
-  ## data$analysis (rebuild_split()). A split carrying the modelling rows was
+  ## data$analysis (rebuild_split()). A split carrying the modeling rows was
   ## stored by an earlier version, and a fit or ensemble on it holds those
   ## rows two or three times over.
 
@@ -2622,7 +2622,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
     if (length(setdiff(held_cols, split_cols)) > 0) {
 
       errors <- c(errors, cli::format_inline(
-        "{.field split} holds columns besides the id and the outcome ({.field {split_cols}}): it was stored by an earlier version, which kept the modelling rows in it."
+        "{.field split} holds columns besides the id and the outcome ({.field {split_cols}}): it was stored by an earlier version, which kept the modeling rows in it."
       ))
 
     } else if (!identical(held_cols, split_cols)) {
@@ -3502,8 +3502,8 @@ summary_log <- function(log) {
 #'
 #' @description
 #' The CV value of the rank metric, which ranked it (#50), then its held-out
-#' test value, each labelled: one line both methods print, so the two cannot
-#' give one "Best" two unlabelled values.
+#' test value, each labeled: one line both methods print, so the two cannot
+#' give one "Best" two unlabeled values.
 #'
 #' @param best_row One-row data frame: the best configuration's row of
 #'   `evaluation$results`, holding `metric` and `cv_<metric>`.
@@ -4098,7 +4098,7 @@ summary.horizons_data <- function(object, ...) {
 
         ## The rank metric's CV value, which ranked it, and its test value,
         ## as print() shows them, whatever the metric; then the other key
-        ## test metrics, labelled as test metrics
+        ## test metrics, labeled as test metrics
         lines <- character(0)
 
         if (metric %in% names(best_row)) {

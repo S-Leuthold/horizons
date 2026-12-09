@@ -25,7 +25,7 @@
 #'   window some method cannot run.
 #' @param masked Character or `NULL`. The names of the selected columns that
 #'   are masked: transformed with the rest of the axis, so a window beside
-#'   them reads real neighbours, and then dropped. `NULL` (the default)
+#'   them reads real neighbors, and then dropped. `NULL` (the default)
 #'   masks nothing.
 #' @param role Character. Role for output columns. Default "predictor".
 #' @param trained Logical. Internal recipes flag.
@@ -82,7 +82,7 @@ step_transform_spectra <- function(recipe,
 
   }
 
-  ## An even window has no centre point, and a window under 5 cannot fit the
+  ## An even window has no center point, and a window under 5 cannot fit the
   ## cubic deriv2 needs. Either would otherwise build, prep, and fail at bake
   ## inside prospectr (or, for raw and snv, trim a fractional edge).
   if (!is_valid_sg_window(window_size)) {
@@ -90,7 +90,7 @@ step_transform_spectra <- function(recipe,
     abort_horizons(c(
       "{.arg window_size} must be an odd whole number of at least {SG_WINDOW_MIN}.",
       "x" = "Got {.code {paste(deparse(window_size), collapse = ' ')}}.",
-      "i" = "The window is centred on a point, so its width is odd, and the second-derivative methods fit a cubic, which needs at least {SG_WINDOW_MIN} points."
+      "i" = "The window is centered on a point, so its width is odd, and the second-derivative methods fit a cubic, which needs at least {SG_WINDOW_MIN} points."
     ), kind = "input")
 
   }
@@ -414,7 +414,7 @@ check_transform_name_collision <- function(generated, passthrough, call = rlang:
 #' Is this a Savitzky-Golay window every preprocessing method can run?
 #'
 #' @description
-#' Odd, because the window is centred on a point, and at least
+#' Odd, because the window is centered on a point, and at least
 #' `SG_WINDOW_MIN`, because `deriv2` and `snv_deriv2` fit a cubic and
 #' `prospectr::savitzkyGolay()` needs the window wider than the polynomial
 #' order. `configure()` applies one window to every method in a grid, so the
@@ -584,7 +584,7 @@ transform_spectra_matrix <- function(X, preprocessing, window_size = 9, masked =
 #' Standard normal variate with its statistics from the unmasked columns
 #'
 #' @description
-#' Each spectrum is centred on its mean and scaled by its standard deviation
+#' Each spectrum is centered on its mean and scaled by its standard deviation
 #' (divisor `n - 1`), both taken over the unmasked columns alone, and the
 #' result is applied to every column, so a derivative after it has the
 #' masked columns too. This is prospectr's own arithmetic
@@ -601,7 +601,7 @@ transform_spectra_matrix <- function(X, preprocessing, window_size = 9, masked =
 #'
 #' @param M Numeric matrix, one spectrum per row.
 #' @param masked Logical, one per column of `M`.
-#' @return `M`, centred and scaled row by row, with its dimnames.
+#' @return `M`, centered and scaled row by row, with its dimnames.
 #' @keywords internal
 #' @noRd
 snv_unmasked <- function(M, masked) {

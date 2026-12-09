@@ -20,7 +20,7 @@
 #' Metrics on the scores: `"euclidean"`; `"mahalanobis"`, which is
 #' Euclidean after dividing each component by its standard deviation
 #' (`sdev`, from the similarity space); `"cosine"`, one minus the cosine of
-#' the angle between score vectors. The scores are mean-centred, so the
+#' the angle between score vectors. The scores are mean-centered, so the
 #' cosine is the angle about the pool's centroid, not the spectral angle
 #' about the origin a chemometrician would expect. A row on the centroid has
 #' no defined angle and gets an `NA` distance. A *target* on the centroid has
@@ -39,7 +39,7 @@
 #'
 #' @param St [Matrix.] Target scores, rows named.
 #' @param Sp [Matrix.] Pool scores, rows named, same columns as `St`.
-#' @param k [Integer.] Neighbours to keep per target.
+#' @param k [Integer.] Neighbors to keep per target.
 #' @param metric [Character.] `"euclidean"`, `"mahalanobis"` or `"cosine"`.
 #' @param sdev [Numeric or NULL.] Per-component sd, which `"mahalanobis"`
 #'   divides by. Default: `NULL`.
@@ -72,9 +72,9 @@ nearest_neighbours <- function(St, Sp, k,
 
   if (metric == "cosine") {
 
-    ## The scores are mean-centred, so this is the angle about the pool's
+    ## The scores are mean-centered, so this is the angle about the pool's
     ## centroid, not the spectral angle about the origin. A row sitting on
-    ## the centroid has zero norm and no defined angle; normalising it gives
+    ## the centroid has zero norm and no defined angle; normalizing it gives
     ## NaN, which propagates into order() as an unordered value. Leave those
     ## rows at NA: they sort last and carry a visible NA distance rather than
     ## a plausible-looking one.
@@ -193,7 +193,7 @@ collect_released <- function(bytes, at = SELECT_COLLECT_BYTES) {
 #' every target and property.
 #'
 #' @details
-#' The rule is neighbourhood-relative rather than a gap between the first and
+#' The rule is neighborhood-relative rather than a gap between the first and
 #' second nearest. A gap rule cannot see a pool that holds two or three
 #' replicate scans of one sample: every replicate distance is tiny, so
 #' `d1 / d2` is about one and nothing is flagged, which is the one case the
@@ -202,14 +202,14 @@ collect_released <- function(bytes, at = SELECT_COLLECT_BYTES) {
 #'
 #' The reference has to be wider than the cluster it is measuring, or the
 #' replicates set the number they are then compared against. With four
-#' self-rows among five neighbours, the median is a replicate distance and one
+#' self-rows among five neighbors, the median is a replicate distance and one
 #' row is flagged instead of four; the 75th percentile moves the break from
 #' half the columns to three quarters of them and no further. So the reference
 #' is taken over `k_ref` columns, which `draw_neighbours()` sets by
 #' `twin_reference_width()` regardless of the `k` being drawn, and the flag is
 #' then independent of how many rows the caller happens to want.
 #'
-#' @param d [Matrix.] Distances, targets by neighbours, increasing along the
+#' @param d [Matrix.] Distances, targets by neighbors, increasing along the
 #'   row.
 #' @param k_ref [Integer.] Columns to take the percentile over, the draw's
 #'   `twin_reference_width()`; capped at the columns `d` has.
@@ -239,7 +239,7 @@ twin_reference <- function(d, k_ref) {
 #' sweep does not move the flags. It has to stay local as well as wide,
 #' though. The threshold is a fraction of the reference, so a reference taken
 #' over most of the pool is a pool-wide spread and 5 % of that flags ordinary
-#' nearest neighbours. A quarter of the measured rows is the ceiling, which
+#' nearest neighbors. A quarter of the measured rows is the ceiling, which
 #' binds only on pools under `4 * twin_ref` rows; the floor of four keeps a
 #' percentile meaningful on a tiny pool, and the width never exceeds the rows
 #' there are.
@@ -268,7 +268,7 @@ twin_reference_width <- function(n_measured, twin_ref = SELECT_TWIN_REF) {
 #' defined angle, and `NA` flags would silently become no flags in `which()`
 #' while still being `NA` in any logical the caller wrote.
 #'
-#' @param d [Matrix.] Distances, targets by neighbours.
+#' @param d [Matrix.] Distances, targets by neighbors.
 #' @param reference [Numeric.] One reference distance per target row.
 #' @param ratio [Numeric.] Fraction of the reference below which a distance
 #'   is a twin. Default: `SELECT_TWIN_RATIO`.
@@ -290,7 +290,7 @@ twin_flags <- function(d, reference, ratio = SELECT_TWIN_RATIO) {
 #' The same spectrum reaching the similarity space by two paths, once as a
 #' pool row and once projected as a target, lands at about 1e-16 rather
 #' than exactly 0, so an exact test would call most real copies
-#' neighbourhood twins. A distance at or below `sqrt(.Machine$double.eps)`
+#' neighborhood twins. A distance at or below `sqrt(.Machine$double.eps)`
 #' times the target's reference distance is a copy: no `twin_ratio` could
 #' unflag it. The one rule for the exclusion record's `reason` and for
 #' `select_training()`'s error when copies empty a draw.
@@ -426,7 +426,7 @@ missing_k <- function(k, properties) {
 #' @description
 #' For each requested property, restricts the pool to rows where it is
 #' measured, finds every target's nearest rows, and keeps the first `k` that
-#' are no target's twin under the neighbourhood-relative rule. Rows are
+#' are no target's twin under the neighborhood-relative rule. Rows are
 #' drawn per property so the sparse-property case is honest rather than
 #' silently small.
 #'
@@ -441,12 +441,12 @@ missing_k <- function(k, properties) {
 #' target's flagged rows are its exclusions.
 #'
 #' **The twins of every target.** `select_training()` takes every flagged row
-#' out of the training set, since a row excluded from one neighbourhood
+#' out of the training set, since a row excluded from one neighborhood
 #' would otherwise walk back in through any other target that drew it (#149).
 #' So no target takes any target's twin, under any property: each takes its
 #' first `k` rows outside that set, and the rows of it a target passed on the
 #' way (another target's twins) are kept in its membership with
-#' `retained = FALSE`, so the record still says what the neighbourhood was.
+#' `retained = FALSE`, so the record still says what the neighborhood was.
 #' The set does not depend on `k`.
 #'
 #' **Pass 2, only when needed.** A target short of `k` inside its fetch
@@ -457,7 +457,7 @@ missing_k <- function(k, properties) {
 #' twins, and when the targets are in the pool every target is short and
 #' the twins are as many as the targets. One that cannot reach `k` (the
 #' property has too few measured rows left) is recorded in `short_draws`
-#' rather than silently returning a thinner neighbourhood. So is a target
+#' rather than silently returning a thinner neighborhood. So is a target
 #' whose distances are all `NA`, which `metric = "cosine"` produces for a row
 #' on the pool's centroid: the ordering behind such a draw is the pool's own
 #' row order, so nothing is drawn for it at all. `select_training()` reports
@@ -472,7 +472,7 @@ missing_k <- function(k, properties) {
 #' @param properties [Character.] Properties to draw for.
 #' @param metric,sdev,chunk_size Passed to `nearest_neighbours()`.
 #' @param twin_ratio [Numeric.] Fraction of the reference distance below
-#'   which a neighbour is a twin. Default: `SELECT_TWIN_RATIO`.
+#'   which a neighbor is a twin. Default: `SELECT_TWIN_RATIO`.
 #' @param twin_ref [Integer.] Columns the twin rule's reference percentile is
 #'   taken over, capped at a quarter of the measured rows so the reference
 #'   stays local. Default: `SELECT_TWIN_REF`.
@@ -505,7 +505,7 @@ draw_neighbours <- function(St, Sp, responses, k, properties,
 
   ### select_training() draws only for a property with at least k measured
   ### rows (its Step 2), so nearest_neighbours() is never asked for more.
-  ### The reference is not the neighbourhood: it is a fixed width, so the
+  ### The reference is not the neighborhood: it is a fixed width, so the
   ### same pool row is or is not a twin of the same target whatever k was
   ### asked for, and a replicate cluster cannot set its own reference.
   ### twin_reference_width() holds the rule and its local cap.
@@ -576,7 +576,7 @@ draw_neighbours <- function(St, Sp, responses, k, properties,
 
       ## A target with no defined distance to anything is not a thin draw, it
       ## is a failed one: order() fell back on the pool's own row order, so
-      ## the "neighbours" would be pool rows 1..k. Draw nothing.
+      ## the "neighbors" would be pool rows 1..k. Draw nothing.
 
       if (all(is.na(dist))) {
 
@@ -595,7 +595,7 @@ draw_neighbours <- function(St, Sp, responses, k, properties,
       take_at <- utils::head(which(!twin), kp)
 
       ### The rows this target passed on its way to k. A row further out than
-      ### its k-th was never in its neighbourhood, so recording it would
+      ### its k-th was never in its neighborhood, so recording it would
       ### inflate the record. A short target passed everything it fetched.
 
       limit     <- if (length(take_at) == kp) max(take_at) else length(ids)

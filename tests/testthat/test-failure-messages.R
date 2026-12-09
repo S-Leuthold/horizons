@@ -3,8 +3,8 @@
 ## ---------------------------------------------------------------------------
 ## recipes wraps every step error in a `recipes_error_step` condition whose
 ## `$message` is empty, and tune keeps the errors and warnings raised inside
-## its resampling in `.notes` rather than signalling them. Capture sites that
-## read `$message`, or only watched for signalled conditions, stored
+## its resampling in `.notes` rather than signaling them. Capture sites that
+## read `$message`, or only watched for signaled conditions, stored
 ## "Parameter finalization failed: " with nothing after it and recorded no
 ## warnings at all. These tests pin the cause into the stored text.
 

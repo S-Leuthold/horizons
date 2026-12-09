@@ -87,7 +87,7 @@ CONTRACT_DEADLINE <- 600
 ## another row count moves the stream Cubist's C code keeps, and at 300
 ## predictors the leak it leaves is about 1.4 MB a fit. The 40 rows to
 ## predict are drawn at 1 to 1.3 times the training rows' spread, so some lie
-## past the edge of the training cloud: Cubist's neighbour cutoff (`maxd`)
+## past the edge of the training cloud: Cubist's neighbor cutoff (`maxd`)
 ## reaches only a case whose nearest training rows lie near it.
 build_contract_data <- function() {
 

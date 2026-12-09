@@ -1,5 +1,5 @@
 ## ---------------------------------------------------------------------------
-## Test helper: memoised fixtures
+## Test helper: memoized fixtures
 ## ---------------------------------------------------------------------------
 ## memo_fixture() builds an expensive test object on its first use in an R
 ## process and serves the same value to every later caller. memo_dir() does
@@ -47,7 +47,7 @@
 ##      taken at build time and aborts on any change. Verify mode turns R's
 ##      JIT compiler off for the rest of the process (memo_reset() turns it
 ##      back on), because compiling a stored closure when a test first calls
-##      it changes how the closure serialises.
+##      it changes how the closure serializes.
 ##   6. A memo_dir() builder writes into the directory it is given. Paths in
 ##      the returned value point at the shared template, so tests work in
 ##      `$dir`, their own copy, and never write through `$value`.
@@ -55,7 +55,7 @@
 ## On a miss, the RNG state after the build is stored and restored on every
 ## hit, so a hit leaves the RNG where a rebuild would (a builder that leaves
 ## the RNG untouched leaves the caller's stream alone). A build error is
-## cached and re-signalled to each caller as `horizons_fixture_error`, with
+## cached and re-signaled to each caller as `horizons_fixture_error`, with
 ## the original error as its parent. A skip during a build propagates and is
 ## not cached.
 ##
@@ -140,7 +140,7 @@ memo_dir <- function(.name, .build, ..., .env = parent.frame()) {
 
 }
 
-#' Clear every memoised fixture and template directory in this process
+#' Clear every memoized fixture and template directory in this process
 #'
 #' @description
 #' Also turns the JIT compiler back on if verify mode turned it off.
@@ -346,7 +346,7 @@ memo_jit_off <- function() {
   ## The JIT compiles a closure in place on an early call, replacing its body
   ## with bytecode and setting flags that serialize() writes, so a stored
   ## closure a test merely calls would read as modified. With the JIT off a
-  ## closure serialises the same before and after a call. The level before
+  ## closure serializes the same before and after a call. The level before
   ## the first switch-off is kept for memo_reset().
   old <- compiler::enableJIT(0)
 
@@ -384,7 +384,7 @@ memo_verify <- function(entry) {
                  entry$digest)) {
     cli::cli_abort(
       c("Fixture {.val {entry$name}} was modified in place after it was built.",
-        "i" = "A test that used it changed it; memoised values are read-only."),
+        "i" = "A test that used it changed it; memoized values are read-only."),
       class = "horizons_fixture_modified", call = NULL
     )
   }

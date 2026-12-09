@@ -332,7 +332,7 @@ describe("run_unit()", {
 
   })
 
-  it("records a warning signalled without a muffle restart once, lets it go on to the caller, and returns the unit's value", {
+  it("records a warning signaled without a muffle restart once, lets it go on to the caller, and returns the unit's value", {
 
     ## warn = -1: the warning goes on past the unit, as it should, and
     ## testthat would otherwise report it as the test's
@@ -787,8 +787,8 @@ describe("note_in_unit()", {
     ## Outside a unit nothing handles it: no message, no warning
     expect_silent(note_in_unit("Nobody listens."))
 
-    ## The same text whatever colours the session reports: cli quotes a file
-    ## name only when it cannot colour it
+    ## The same text whatever colors the session reports: cli quotes a file
+    ## name only when it cannot color it
     withr::local_envvar(R_CLI_NUM_COLORS = "256")
     coloured <- run_unit(note_in_unit("Read {.file notes.txt}."), "member", "cfg_1")
     expect_identical(coloured$records$message, "Read 'notes.txt'.")
@@ -865,7 +865,7 @@ describe("missing_package_signal() - tune's refusals", {
     workflows::add_formula(mpg ~ .) |>
     workflows::add_model(parsnip::linear_reg() |> parsnip::set_engine("lm"))
 
-  it("recognises tune's refusal of the packages a workflow and its recipe require", {
+  it("recognizes tune's refusal of the packages a workflow and its recipe require", {
 
     set.seed(1)
     folds <- rsample::vfold_cv(mtcars, v = 2)
@@ -890,7 +890,7 @@ describe("missing_package_signal() - tune's refusals", {
 
   })
 
-  it("recognises tune's refusal of a model's engine packages", {
+  it("recognizes tune's refusal of a model's engine packages", {
 
     set.seed(1)
     folds <- rsample::vfold_cv(mtcars, v = 2)

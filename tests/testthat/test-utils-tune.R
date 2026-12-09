@@ -27,7 +27,7 @@ describe("capture_fold_warnings()", {
 
   })
 
-  it("lets a warning signalled without a muffle restart go on to the unit, recording nothing", {
+  it("lets a warning signaled without a muffle restart go on to the unit, recording nothing", {
 
     ## warn = -1: the warning goes on past the helper, as it should, and
     ## testthat would otherwise report it as the test's

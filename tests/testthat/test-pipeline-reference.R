@@ -124,7 +124,7 @@ plsr_hand_predict <- function(fit, x_new, ncomp) {
   matrix(stats::predict(fit, newdata = new_data, ncomp = ncomp), nrow = nrow(x_new))
 }
 
-## PCA estimated on `x_fit` alone, centred and scaled, kept to the share of
+## PCA estimated on `x_fit` alone, centered and scaled, kept to the share of
 ## variance `threshold`
 pca_hand <- function(x_fit, threshold) {
   pc   <- stats::prcomp(x_fit, center = TRUE, scale. = TRUE)

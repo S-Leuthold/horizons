@@ -34,7 +34,7 @@
 #'   water regions usually cited (1580-1720 and 3100-3700 cm-1) also carry
 #'   the clay-OH structural stretch near 3620-3700 cm-1, so masking them
 #'   removes one of the most texture-diagnostic regions from the space that
-#'   chooses a texture model's neighbours.
+#'   chooses a texture model's neighbors.
 #' @param min_cols [Integer.] Fewest columns the transform may leave, so the
 #'   decomposition is not reached with too little to decompose. Default:
 #'   `1L`; `build_similarity_space()` passes what its component count
@@ -184,7 +184,7 @@ similarity_min_cols <- function(ncomp) {
 #' proportion of variance, capped at `max_comp`; an integer retains that
 #' many. For `space = "pls"`, `ncomp` must be an integer and `y` must be
 #' given; the fit uses the rows where `y` is measured and every row is
-#' scored by projection. The fit is [pls::plsr()] by NIPALS on centred,
+#' scored by projection. The fit is [pls::plsr()] by NIPALS on centered,
 #' unscaled spectra.
 #'
 #' `sdev_floor` is the noise floor on the retained set. Cumulative variance
@@ -280,13 +280,13 @@ build_similarity_space <- function(tr, wn,
   row_ids <- rownames(tr$matrix)
   collect_released(8 * nrow(tr$matrix) * length(wn))
 
-  ## A pool with no spread has no components to rank neighbours by, however
+  ## A pool with no spread has no components to rank neighbors by, however
   ## many are asked for, so it is refused here rather than decomposed
   if (all(apply(tr$matrix, 2, stats::var) == 0)) {
 
     abort_horizons(c(
-      "Every pool spectrum is the same after the similarity transform, so the space has no spread to rank neighbours by.",
-      "i" = "Check the pool: identical spectra give no neighbours to choose between."
+      "Every pool spectrum is the same after the similarity transform, so the space has no spread to rank neighbors by.",
+      "i" = "Check the pool: identical spectra give no neighbors to choose between."
     ), kind = "input", call = call)
 
   }
@@ -338,7 +338,7 @@ build_similarity_space <- function(tr, wn,
     colnames(X) <- paste0("v", seq_len(ncol(X)))
     k    <- as.integer(ncomp)
 
-    ### NIPALS on centred, unscaled spectra: the transform has put them on
+    ### NIPALS on centered, unscaled spectra: the transform has put them on
     ### one scale already. model = FALSE and a formula outside this frame
     ### keep the library's rows out of the stored fit.
     fml <- y ~ x

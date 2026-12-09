@@ -1300,12 +1300,12 @@ isolated_deaths <- function(on_daemons) {
 #' cancels every task still in flight (`mirai::stop_mirai()`). It is an
 #' `on.exit()`, not a calling handler, so it runs on all three. A daemon
 #' writes nothing (this session writes what each unit returns), so a unit
-#' cancelled or still running leaves nothing behind and its value is never
+#' canceled or still running leaves nothing behind and its value is never
 #' read. A configuration in an isolated fit stops at once, since its daemon
 #' waits on the fit's process in R, and the process is ended as the wait is
 #' left ([run_isolated()]); one inside another compiled fit stops only when
 #' that fit returns, since the interrupt is raised once R checks for it.
-#' Cancelling needs mirai's dispatcher: without it `stop_mirai()` does
+#' Canceling needs mirai's dispatcher: without it `stop_mirai()` does
 #' nothing and the task runs to its end, its value never read, which the verb
 #' warns of ([daemons_dispatch()]).
 #'
@@ -1447,7 +1447,7 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 #' what it says of its inner daemons ([evaluate_config_worker()]) to
 #' `finished$inner`, by configuration. Once a pass has collected every row
 #' that came in, each is handed to `finish`, which writes its checkpoint
-#' here, in this session, and may stop the run, the window cancelling what is
+#' here, in this session, and may stop the run, the window canceling what is
 #' in flight as it exits: so a stop carries every row of the pass. Those that
 #' did not fail are handed first, so a success that came in with failures
 #' disarms the circuit breaker before they can trip it, and what the breaker

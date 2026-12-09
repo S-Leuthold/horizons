@@ -228,7 +228,7 @@ rounding_noise <- function() memo_fixture("rounding_noise", build_rounding_noise
 ## Spectra of rank 3 with no noise (a baseline and two peaks), and an
 ## outcome that is exactly the first peak's height rescaled, through plsr on
 ## raw spectra tuned at 5 to 10 components, as given or with rounding-scale
-## noise. Centred, the spectra hold two components, so every fit stops
+## noise. Centered, the spectra hold two components, so every fit stops
 ## there, and a later component would be formed from rounding error.
 build_exact_rank <- function(rounding = FALSE) {
 
@@ -303,10 +303,10 @@ collinear <- function(model, kind) {
 }
 
 ## ---------------------------------------------------------------------------
-## Relabelled sample ids
+## Relabeled sample ids
 ## ---------------------------------------------------------------------------
 
-describe("relations - relabelled sample ids", {
+describe("relations - relabeled sample ids", {
 
   it("give identical results through evaluate(), fit() and predict()", {
 
@@ -421,7 +421,7 @@ describe("relations - wavenumber order", {
 ## An outcome in other units, the same values times a constant, scales the
 ## errors by that constant and leaves every unitless metric and the choice
 ## as they were, for an engine whose fit is equivariant to the outcome's
-## scale: plsr centres and scales the outcome, and a forest's split on a
+## scale: plsr centers and scales the outcome, and a forest's split on a
 ## positive rescaling is the same split. A factor of 8, a power of two,
 ## scales every floating-point value exactly, so any difference is a real
 ## dependence on the units; at a factor of 10 plsr holds to rounding, while
@@ -713,8 +713,8 @@ describe("relations - seeds", {
 ## Exact collinearity
 ## ---------------------------------------------------------------------------
 ## Spectra are collinear by nature, so exactly collinear predictors are
-## valid data, and every engine fits them: one band a copy of its neighbour
-## and one exactly twice its neighbour. So is a predictor exactly equal to
+## valid data, and every engine fits them: one band a copy of its neighbor
+## and one exactly twice its neighbor. So is a predictor exactly equal to
 ## the outcome, on every engine but plsr. An exact fit has an infinite RPD,
 ## so for that case the errors are what must be finite. A later engine, or a
 ## check at a door, that refused such data fails here.

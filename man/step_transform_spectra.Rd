@@ -31,7 +31,7 @@ window some method cannot run.}
 
 \item{masked}{Character or \code{NULL}. The names of the selected columns that
 are masked: transformed with the rest of the axis, so a window beside
-them reads real neighbours, and then dropped. \code{NULL} (the default)
+them reads real neighbors, and then dropped. \code{NULL} (the default)
 masks nothing.}
 
 \item{role}{Character. Role for output columns. Default "predictor".}

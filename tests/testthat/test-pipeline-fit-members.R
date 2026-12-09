@@ -887,7 +887,7 @@ describe("fit() - each member is one unit", {
     ## interrupt's unwind, so without the record the search's first iteration
     ## came back as the member's result.
     ##
-    ## The warm start is centred on a min_n the 32 rows a fold trains on can
+    ## The warm start is centered on a min_n the 32 rows a fold trains on can
     ## split: around evaluate()'s min_n of 40, every starting candidate
     ## predicts a constant, their scores tie, and tune's search stops before
     ## its first iteration.
@@ -1822,7 +1822,7 @@ describe("fit() - the members axis on daemons (#60)", {
     expect_identical(err$results$config_id, "cfg_001")
     expect_identical(err$results$status, "success")
 
-    ## The second member was cancelled, not run on: once the daemon left is
+    ## The second member was canceled, not run on: once the daemon left is
     ## idle, it has not finished
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 60)
     expect_setequal(list.files(marks), c("cfg_001-started", "cfg_001-done", "cfg_002-started", "cfg_003-started"))

@@ -1,5 +1,5 @@
 ## ---------------------------------------------------------------------------
-## Tests: memoised fixtures (helper-memo.R)
+## Tests: memoized fixtures (helper-memo.R)
 ## ---------------------------------------------------------------------------
 ## Each test runs against an empty cache of its own, so these tests neither
 ## see nor clear fixtures that other files in the same process have built.

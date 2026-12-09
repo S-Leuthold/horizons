@@ -5,7 +5,7 @@
     Condition
       Error:
       ! `fit()` cannot fit SOC: all 12 training rows have the value 0.
-      x The 3 modelled rows with another value are all outside the training rows: 1 in the test set, 2 in the calibration set.
+      x The 3 modeled rows with another value are all outside the training rows: 1 in the test set, 2 in the calibration set.
       i Every model would be fitted to a constant.
       i To keep the calibration rows in training, fit with `compute_uq = FALSE, compute_ad = FALSE`.
       i Otherwise SOC needs more samples where it varies.
@@ -17,7 +17,7 @@
     Condition
       Error:
       ! `evaluate()` cannot fit SOC: all 12 training rows have the value 0.
-      x The 1 modelled row with another value is outside the training rows: 1 trimmed as response outliers.
+      x The 1 modeled row with another value is outside the training rows: 1 trimmed as response outliers.
       i Every model would be fitted to a constant.
       i To keep the trimmed rows in training, re-run `validate()` without `remove_outliers = "response"`, then `evaluate()`.
       i Otherwise SOC needs more samples where it varies.
@@ -29,7 +29,7 @@
     Condition
       Error:
       ! `evaluate()` cannot fit SOC: all 12 training rows have the value 0.
-      x The 1 modelled row with another value is outside the training rows: 1 in the test set.
+      x The 1 modeled row with another value is outside the training rows: 1 in the test set.
       i Every model would be fitted to a constant.
       i SOC needs more samples where it varies.
 

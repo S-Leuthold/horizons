@@ -262,7 +262,7 @@ describe("cv_panel_at()", {
 
   })
 
-  it("summarises each candidate's folds as tune does: the same mean, count and standard error", {
+  it("summarizes each candidate's folds as tune does: the same mean, count and standard error", {
 
     ## The summary fit() also reads its members' folds through
     ours  <- config_metrics(tr)
@@ -653,7 +653,7 @@ describe("evaluate_single_config() - tuning on the original scale", {
   ## Overwrite the fixture's outcome with a strong log-linear one, keeping
   ## the split/fold row membership from make_eval_setup(). The signal is the
   ## peak's apex and its flanks (bands 15 to 17 of 30, make_signal_spectra()),
-  ## interior wavenumbers the SG window (9) does not trim away, centred so
+  ## interior wavenumbers the SG window (9) does not trim away, centered so
   ## log1p(SOC) spreads about 1.5 with a standard deviation near 0.5. The
   ## elastic net is linear in log space, so original-scale test RPD lands
   ## around 8 when the grid is scored honestly; scored cross-scale the same
@@ -727,7 +727,7 @@ describe("evaluate_single_config() - tuning on the original scale", {
 ## =========================================================================
 ## The gate decides whether to skip Bayesian optimization. With
 ## bayesian_iter = 0 there is none to skip, yet a config below the threshold
-## was labelled "pruned", and evaluate() and fit() treat that label as a
+## was labeled "pruned", and evaluate() and fit() treat that label as a
 ## fallback rank.
 
 describe("evaluate_single_config() - prune gate at bayesian_iter = 0 (#38)", {
@@ -1266,7 +1266,7 @@ describe("evaluate_single_config() - the Bayesian search's stopping rule", {
 ## Each stage's failure exit
 ## =========================================================================
 ## The recipe and model stages' exits are pinned by the failure-path tests
-## above. Each later stage is a labelled step of the configuration's unit and,
+## above. Each later stage is a labeled step of the configuration's unit and,
 ## when it errors, the failed row names the stage; each case asserts the stage
 ## and the cause.
 
@@ -1325,7 +1325,7 @@ describe("evaluate_single_config() - each stage's failure exit", {
 
   it("names the configuration's evaluation when a failure arises outside every stage", {
 
-    ## The tuning metric set is built between the labelled stages
+    ## The tuning metric set is built between the labeled stages
     local_mocked_bindings(tuning_metric_set = function(...) stop("no metric set"))
 
     expect_failed_at(run_on_shared(), "Evaluation", "no metric set")

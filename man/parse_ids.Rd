@@ -95,7 +95,7 @@ filenames that did not match are reported, under \code{too_few = "na"}). Use
 \code{\link[=average]{average()}} to collapse the replicates before anything downstream that
 requires unique ids.
 
-\strong{Before modelling only:} \code{parse_ids()} rewrites \code{sample_id}, and the
+\strong{Before modeling only:} \code{parse_ids()} rewrites \code{sample_id}, and the
 splits and models that \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}} and \code{\link[=ensemble]{ensemble()}} store are
 keyed to it, so an evaluated, fitted or ensembled object is refused. Parse
 the ids before \code{evaluate()}. For the same reason a parse that would

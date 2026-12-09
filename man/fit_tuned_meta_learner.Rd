@@ -61,7 +61,7 @@ or a candidate left out for a missing fold, stops the call.}
 \value{
 The ensemble contract list from \code{\link[=build_ensemble_contract]{build_ensemble_contract()}}, with
 what the run recorded as attributes (\code{with_run_records()}). Runs inside
-\code{ensemble()}'s meta-learner unit, each step labelled: every candidate
+\code{ensemble()}'s meta-learner unit, each step labeled: every candidate
 failing, no candidate scored on every fold, or an out-of-fold pass that
 misses a fold is a run failure of the unit. Aborts with class
 \code{horizons_error_internal} when the meta-model returns a different number

@@ -466,7 +466,7 @@ describe("validate()'s sample-size checks and evaluate()'s fold rule", {
 
   })
 
-  it("fails one modelled row, a training part of none, which evaluate() refuses by the same rule", {
+  it("fails one modeled row, a training part of none, which evaluate() refuses by the same rule", {
 
     obj <- make_eval_object(n = 10)
     obj$config$tuning$cv_folds <- 5L
@@ -1145,7 +1145,7 @@ describe("validate() response outlier detection", {
 
   test_that("P006 leaves flagged rows out of its fences and its flags", {
 
-    ## An extreme label on a flagged row: modelling never reads it
+    ## An extreme label on a flagged row: modeling never reads it
     outcome_vals <- c(1000, seq(10, 20, length.out = 99))
     hd <- make_configured_hd(outcome_values = outcome_vals)
     hd$data$analysis$.flag <- c("standardize", rep(NA_character_, 99))
@@ -1443,7 +1443,7 @@ describe("validate() outlier removal", {
 
     }
 
-    ## A flagged row is never removed nor modelled, so it leaves nothing either
+    ## A flagged row is never removed nor modeled, so it leaves nothing either
     ten$data$analysis$.flag <- c("standardize", rep(NA_character_, 9))
     ten$data$role_map <- tibble::add_row(ten$data$role_map, variable = ".flag", role = "meta")
     expect_length(quiet_validate(ten, spectral_threshold = 0.05)$validation$outliers$spectral_ids, 9L)

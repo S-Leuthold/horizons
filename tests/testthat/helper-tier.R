@@ -11,7 +11,7 @@
 ##   HORIZONS_SLOW_TESTS=true Rscript -e 'devtools::test()'
 ##
 ## Make skip_unless_slow_tier() the first line of a tiered test, before any
-## other skip and before any memoised fixture accessor (helper-memo.R), so the
+## other skip and before any memoized fixture accessor (helper-memo.R), so the
 ## fast tier never builds a fixture that only tiered tests read.
 ##
 ## The skip reason is pinned by test-helper-tier.R. CI fails a run that should

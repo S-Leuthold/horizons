@@ -241,7 +241,7 @@ recipe_roles <- function(train_data, role_map) {
 
   ## Sibling responses: every lab-measured property joined by add_response()
   ## that configure() did not promote to outcome. They are in the analysis
-  ## table but must never be modelled.
+  ## table but must never be modeled.
   response_cols  <- setdiff(
     role_map$variable[role_map$role == "response"],
     outcome_col
@@ -553,7 +553,7 @@ select_generated_spectra <- function(pattern = "^spec[0-9]+$") {
 #' whose selector matches nothing has nothing to select, which is a
 #' configuration error rather than a degenerate-but-valid case: with no columns
 #' the step trains on an empty matrix and, depending on the algorithm, either
-#' errors deep inside a modelling package or falls through its
+#' errors deep inside a modeling package or falls through its
 #' "retain everything" branch and silently becomes a no-op.
 #'
 #' In `build_recipe()` the selector is the name pattern the transform step's

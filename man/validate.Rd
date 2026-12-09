@@ -47,7 +47,7 @@ both the whole-table flags and the training-partition fences
 \code{horizons_data}. Same object with \code{validation} section populated:
 \itemize{
 \item \code{validation$passed}: \code{TRUE} if no ERROR checks failed. A record of
-this report; no modelling verb reads it
+this report; no modeling verb reads it
 \item \code{validation$checks}: tibble of check results
 \item \code{validation$outliers}: the ids this call flagged (\code{spectral_ids},
 and \code{response_ids}, flagged on the whole table for information and
@@ -82,7 +82,7 @@ ERROR-severity checks failed.
 after any spectral removal it makes, except the two outlier detections
 and the near-zero-variance check, which read the rows the screen ran on.
 The sample-size and outcome-variance checks count its rows that the
-modelling verbs model: those with an observed outcome that no step flagged
+modeling verbs model: those with an observed outcome that no step flagged
 (\code{.flag}). The fold checks read the training part
 \code{evaluate()}'s train/test split leaves of them, on the rule the verbs
 apply: P001b is an ERROR when it has no more rows than CV folds, which
@@ -106,11 +106,11 @@ Spectral outliers are detected via Mahalanobis distance on PCA scores
 of the raw (unpreprocessed) spectral matrix, scaled to unit variance per
 wavenumber. Each sample's squared distance is compared with its exact
 in-sample reference distribution, a scaled Beta (Tracy, Young and Mason
-1992), rather than chi-squared, which ignores that the centre and
+1992), rather than chi-squared, which ignores that the center and
 covariance are estimated from the same samples and cannot flag any sample
 when many components are kept for the sample count. The check runs from
 three samples. Rows a step flagged (\code{.flag}) are left out of it, and of
-the near-zero-variance check, as modelling leaves them out; a flagged row
+the near-zero-variance check, as modeling leaves them out; a flagged row
 is never removed as an outlier. Response outliers use IQR-based Tukey
 fences on the outcome variable, over the unflagged rows too.
 
@@ -154,7 +154,7 @@ instead: rows an earlier call removed are gone from the object and stay
 gone, so their ids and detail rows are kept and this call's removals are
 added to them. Re-validation operates on the reduced dataset.
 
-\strong{Removal before modelling only:} removing outliers changes the rows the
+\strong{Removal before modeling only:} removing outliers changes the rows the
 splits and models of \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}} and \code{\link[=ensemble]{ensemble()}} are keyed to,
 so an evaluated, fitted or ensembled object is refused when there is
 something to remove. Detection alone runs on one.

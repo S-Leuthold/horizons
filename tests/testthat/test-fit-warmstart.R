@@ -445,7 +445,7 @@ describe("build_warmstart_grid() - max_points truncation", {
 
   })
 
-  it("holds max_points rows at a best penalty near 1e-9, whose log-scale neighbours are other points", {
+  it("holds max_points rows at a best penalty near 1e-9, whose log-scale neighbors are other points", {
 
     ## Matched at an absolute tolerance of 1.5e-8, every candidate penalty
     ## from 10^-9.5 to 10^-8.5 was taken for the best point, so five rows

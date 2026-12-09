@@ -20,7 +20,7 @@
 #' differs from it wherever a model extrapolated past the range (#53). The
 #' response bound is a different thing, applied by `predict()` to served
 #' point predictions only ([apply_response_bound()]), because fit-time
-#' ranking must see raw upper-tail behaviour.
+#' ranking must see raw upper-tail behavior.
 #'
 #' A negative value on the square-root scale is set to 0 before squaring, so
 #' it cannot square into a wrong positive. That is correctness, not a
@@ -78,7 +78,7 @@ back_transform_predictions <- function(predictions, transformation,
   )
 
   ## Physical range: a value outside the outcome's range is not a model
-  ## behaviour worth scoring or serving. The default range is non-negative,
+  ## behavior worth scoring or serving. The default range is non-negative,
   ## the floor #53 applied; a signed property configures a range with no
   ## floor (#76). Applied uniformly after the switch so every transform
   ## (including "none") is covered, and

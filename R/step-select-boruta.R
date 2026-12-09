@@ -48,7 +48,7 @@
 #' with class `horizons_warning_substitution`; otherwise it keeps the
 #' tentative ones and warns with class `horizons_warning_quality`.
 #' When Boruta itself fails, `prep()` aborts; there is no fallback selector, so
-#' a Boruta error never yields results labelled Boruta from another method.
+#' a Boruta error never yields results labeled Boruta from another method.
 #' The abort carries class `horizons_error_boruta` (kind `horizons_error_run`)
 #' in its condition chain, with Boruta's error in its message.
 #' Through `recipes::prep()` the outer condition is recipes' own
@@ -288,7 +288,7 @@ prep.step_select_boruta <- function(x, training, info = NULL, ...) {
   ## -------------------------------------------------------------------------
 
   ### There is no fallback selector. The step used to fall back to the 50
-  ### columns most correlated with the outcome, so a config labelled "boruta"
+  ### columns most correlated with the outcome, so a config labeled "boruta"
   ### ran a correlation filter with nothing in the results saying so. An
   ### error here stops the step with Boruta's error in its message, as every
   ### contained run error carries its cause: with Boruta's error as a parent,

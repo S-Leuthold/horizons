@@ -30,7 +30,7 @@ baseline correction. Without resampling, columns outside the range are
 dropped. Use \code{NULL} to skip trimming.}
 
 \item{remove_water}{\code{logical.} Mask the water absorption bands
-(1580-1720, 3100-3700 cm⁻¹), so they are kept and never modelled?
+(1580-1720, 3100-3700 cm⁻¹), so they are kept and never modeled?
 Default \code{FALSE}. See Details.}
 
 \item{baseline}{\code{logical.} Apply convex hull baseline correction?
@@ -182,7 +182,7 @@ keeps its flag.
 recommended); as you asked for it, that is reported in verbose output and
 in a note on the log rather than warned.
 
-\strong{Before modelling only:} past that unchanged return, \code{standardize()}
+\strong{Before modeling only:} past that unchanged return, \code{standardize()}
 rewrites the spectra the splits and models of \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}} and
 \code{\link[=ensemble]{ensemble()}} are keyed to, so an evaluated, fitted or ensembled object is
 refused.

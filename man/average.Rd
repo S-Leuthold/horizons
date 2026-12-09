@@ -34,7 +34,7 @@ a replicate to pass QC. Default: \code{0.996}. Changing this is rarely needed.}
 \item{qc_range}{\code{numeric(2)} or \code{NULL}. The wavenumber range, in cm-1 and
 inclusive, whose bands quality control correlates over; the averaged
 spectra keep every band. \code{NULL} (the default) is the range the spectra
-are modelled over, whichever order \code{average()} and \code{\link[=standardize]{standardize()}} run
+are modeled over, whichever order \code{average()} and \code{\link[=standardize]{standardize()}} run
 in: on spectra \code{standardize()} has run on, every band they have; on
 spectra it has not, the bands inside its default \code{trim}, 600 to 4000
 cm-1. A correlation needs at least three bands, so a range given that
@@ -44,7 +44,7 @@ correlates over every band, and a note on the log says so. The call's
 note names the bands quality control used. An instrument whose axis
 only partly overlaps 600 to 4000 cm-1 is checked over the overlap,
 which that note names, and can set \code{qc_range} to the range it is
-modelled over.}
+modeled over.}
 
 \item{on_all_outliers}{Character. Behavior when all replicates fail QC:
 \itemize{
@@ -105,11 +105,11 @@ correlation does not change with an offset or a gain between two scans,
 so a replicate that differs from the others only by a baseline offset or
 a scale factor passes whether or not a baseline has been corrected; one
 whose baseline differs in slope or curvature correlates lower. The check
-reads the range the spectra are modelled over, whichever order the two
+reads the range the spectra are modeled over, whichever order the two
 verbs run in (\code{qc_range}): on spectra \code{standardize()} has not run on, the
 bands inside its default \code{trim}, 600 to 4000 cm-1; on spectra it has run
 on, every band it kept and does not mask (\code{remove_water = TRUE} masks the
-water bands, which are not modelled). At the defaults the check reads the
+water bands, which are not modeled). At the defaults the check reads the
 same range in either order, and the averaged spectra keep every band,
 masked ones included.
 
@@ -147,11 +147,11 @@ A replicate a step flagged (\code{.flag}, from \code{\link[=standardize]{standar
 could not use, so it is left out of quality control and the mean, as
 every verb that computes over predictors leaves a flagged row out. A
 sample is flagged only when every replicate is: it is kept as one row,
-with the replicates' step in \code{.flag}, and modelling leaves it out. The
+with the replicates' step in \code{.flag}, and modeling leaves it out. The
 verbose output counts both; \code{standardize()} has already warned about the
 spectra. The result has a \code{.flag} column only when a sample is flagged.
 
-\strong{Before modelling only:} averaging rebuilds the rows the splits and
+\strong{Before modeling only:} averaging rebuilds the rows the splits and
 models of \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}} and \code{\link[=ensemble]{ensemble()}} are keyed to, so an
 evaluated, fitted or ensembled object is refused. Average before
 \code{evaluate()}.

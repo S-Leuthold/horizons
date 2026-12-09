@@ -26,7 +26,7 @@
 #' every property, so a sparse property is reported honestly rather than
 #' silently thin.
 #'
-#' **Scopes.** All four draw the same per-target neighbourhoods; they differ
+#' **Scopes.** All four draw the same per-target neighborhoods; they differ
 #' in how those are grouped into training sets, and the grouping lives in
 #' the record (`x$selection$groups`), not in the shape of the return:
 #'
@@ -54,7 +54,7 @@
 #'
 #' **The similarity space.** Distances are measured in a space built for
 #' "similar soil", not "similar baseline", and it never reaches the model:
-#' a user who configures `preprocessing = "raw"` still gets neighbours
+#' a user who configures `preprocessing = "raw"` still gets neighbors
 #' chosen on derivative spectra. The default chain is SNV, a Savitzky-Golay
 #' first derivative (40 cm-1 wide, order 2), PCA of the pool to 99 % of
 #' variance with a standard-deviation floor on the components retained, and
@@ -140,7 +140,7 @@
 #' number it is measured against. The exclusion is recorded with its
 #' target, property, distance and reason. Except under `scope = "global"`,
 #' no target takes any target's twin, under any property, since a row
-#' excluded from one neighbourhood would otherwise walk back into the
+#' excluded from one neighborhood would otherwise walk back into the
 #' returned object through any other target that drew it: every target
 #' takes its first `k` rows outside the twins, spares fetched for any it
 #' passed, and one that still cannot reach `k` is recorded in
@@ -153,7 +153,7 @@
 #' scores global against batch has to act on `x$selection$exclusions`
 #' itself. The membership table keeps the twins a target passed with
 #' `retained = FALSE` rather than dropping them, so the record still says
-#' what each neighbourhood was, and a target's `target_distances` are over
+#' what each neighborhood was, and a target's `target_distances` are over
 #' the rows it kept. When the subtraction leaves a property with
 #' no rows at all (every row drawn for it was some target's twin), the
 #' property is left out with one `horizons_warning_partial_failure` saying
@@ -180,9 +180,9 @@
 #'
 #' A pure additive offset is deliberately not flagged. The similarity space
 #' begins with SNV and takes a derivative, and both remove a constant offset,
-#' so it cannot change which neighbours are drawn. It can still matter
+#' so it cannot change which neighbors are drawn. It can still matter
 #' downstream: a model preprocessing that preserves offset (`"raw"`, or a
-#' baseline method that does not centre) sees it, and that is the caller's
+#' baseline method that does not center) sees it, and that is the caller's
 #' check to make, not this one. The resemblance check below cannot do this
 #' job either, for the same reason: its space begins with SNV, so a pure unit
 #' difference leaves the scores identical.
@@ -208,7 +208,7 @@
 #' **The draw's process.** From the library's load to the record, the draw
 #' runs in a process started for it, which ends once the training set is
 #' back, so the session never holds the library (2.8 to 3.2 GB for KSSL
-#' while it loads), the neighbour search's distances or a space build's
+#' while it loads), the neighbor search's distances or a space build's
 #' transform; it holds the targets, the training set returned and, while
 #' the draw runs, a copy of what it was sent, the library too when it is
 #' passed in memory. The process loads the horizons this session loaded,
@@ -257,7 +257,7 @@
 #'   registered library is built on your machine from its public sources the
 #'   first time it is used, after asking, and cached under
 #'   `tools::R_user_dir("horizons", "cache")`; see "Registered libraries".
-#' @param k `integer.` Neighbours per target per property; a scalar, or a
+#' @param k `integer.` Neighbors per target per property; a scalar, or a
 #'   named vector with one entry per property. 100 is the 2026-09-29 defaults
 #'   read: 400 was worse on every batch from another instrument and no better
 #'   on KSSL. Default: `100`.
@@ -287,7 +287,7 @@
 #'   from the columns left. `settings$mask` records the ranges the space ran
 #'   with, sorted, a range that overlaps the next merged with it. A run of masked target columns is read as the range between its
 #'   own ends, so on a finer library grid the library columns between a
-#'   masked target column and its unmasked neighbour stay in the space.
+#'   masked target column and its unmasked neighbor stay in the space.
 #' @param space `character.` `"pca"` (unsupervised, of the pool) or
 #'   `"pls"` (against one property; `properties` must name exactly one).
 #'   Default: `"pca"`.
@@ -491,7 +491,7 @@ select_training <- function(x, library,
 
   ## A twin sits below this fraction of its reference distance. At 1 or more
   ## the threshold reaches the reference itself and flags ordinary
-  ## neighbours, and global's claim to hold every twin in its fetch (Step 3)
+  ## neighbors, and global's claim to hold every twin in its fetch (Step 3)
   ## rests on the threshold sitting below the reference.
 
   ratio_ok <- is.numeric(twin_ratio) && length(twin_ratio) == 1L &&
@@ -756,7 +756,7 @@ select_training <- function(x, library,
 
   ## From the library's load to the record, in a process started for the
   ## draw (run_draw()), so this session never holds the library, the
-  ## neighbour search's distances or a space build's transform: it keeps the
+  ## neighbor search's distances or a space build's transform: it keeps the
   ## training set returned. The draw's tree is printed and its log rows are
   ## this call's, as when it runs here. When it runs here instead, as asked
   ## or because a process of its own would not run this session's horizons,
@@ -806,7 +806,7 @@ select_training <- function(x, library,
     log_warning(collector, "coverage", c(
       "{nrow(sd_tbl)} target-property draw{?s} could not reach k.",
       "i" = if (nrow(thin)) "{nrow(thin)} after twin exclusions, with too few measured rows left. Smallest: {min(thin$k_drawn)} of {max(thin$k_requested)} rows, on {.field {unique(thin$property)}}.",
-      "i" = if (length(no_angle)) "{length(no_angle)} target{?s} had no defined distance to any pool row, so nothing was drawn for {?it/them}: {shown_ids(no_angle)}. {.code metric = \"cosine\"} has no angle for a row on the pool's centroid, since the scores are mean-centred; use {.val euclidean} or {.val mahalanobis} for these targets.",
+      "i" = if (length(no_angle)) "{length(no_angle)} target{?s} had no defined distance to any pool row, so nothing was drawn for {?it/them}: {shown_ids(no_angle)}. {.code metric = \"cosine\"} has no angle for a row on the pool's centroid, since the scores are mean-centered; use {.val euclidean} or {.val mahalanobis} for these targets.",
       "i" = "See {.code x$selection$short_draws}."
     ), ids = unique(sd_tbl$target_id))
 
@@ -828,7 +828,7 @@ select_training <- function(x, library,
   if (nrow(beyond)) {
 
     log_warning(collector, "applicability", c(
-      "{nrow(beyond)} target{?s} sit{?s/} beyond the pool's own nearest-neighbour spread.",
+      "{nrow(beyond)} target{?s} sit{?s/} beyond the pool's own nearest-neighbor spread.",
       "i" = "{shown_ids(beyond$target_id)}.",
       "i" = "Selection proceeds; treat their predictions with care. The check is made after SNV, so it cannot see a unit mismatch; that is reported separately."
     ), ids = beyond$target_id)
@@ -863,7 +863,7 @@ select_training <- function(x, library,
 #' @description
 #' `select_training()`'s Steps 1 to 5, after its door: the library resolved
 #' and certified, its columns and standardization against the targets', the
-#' similarity space built or read, the neighbour search, the grouping, the
+#' similarity space built or read, the neighbor search, the grouping, the
 #' training set assembled, the resemblance check and the record. It takes
 #' plain values and returns plain values, so it runs the same in this session
 #' and in a process of its own ([run_draw()]), where it is called by name. Its
@@ -1028,7 +1028,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## Rows an earlier step flagged leave the space and the draw first, as
   ## every verb that computes over predictors leaves them (decision 5): they
   ## may hold values the search's resampling cannot take. A target left out
-  ## gets no training set, and is named; the library's are its modelling
+  ## gets no training set, and is named; the library's are its modeling
   ## data, left out as evaluate() and fit() leave flagged rows, with a line
   ## in the tree.
 
@@ -1526,8 +1526,8 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## Step 5: Assemble the return
   ## ---------------------------------------------------------------------------
 
-  ## A twin excluded from one target's neighbourhood would walk straight back
-  ## into the union through any other target whose neighbourhood it falls
+  ## A twin excluded from one target's neighborhood would walk straight back
+  ## into the union through any other target whose neighborhood it falls
   ## in, so the draw gives no target any target's twin, and fetches spares
   ## for the targets that pass one (#149). That holds under sample too: the
   ## return is one object, nothing downstream consumes selection$groups yet,
@@ -1535,7 +1535,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## would otherwise train on every target's own replicates. Only global
   ## keeps them, because global returns every row the others draw from, by
   ## definition, and says so. membership keeps the twins a target passed,
-  ## marked retained = FALSE, as the record of what each neighbourhood was,
+  ## marked retained = FALSE, as the record of what each neighborhood was,
   ## and the union is its retained rows: the subtraction below counts the
   ## twins it holds.
 
@@ -1556,7 +1556,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## rows left. The property is the unit (decision 5): it is left out with a
   ## partial_failure warning saying why, and the call fails only when every
   ## property is emptied. At a twin_ratio near 1 the threshold reaches
-  ## ordinary neighbours and this is what happens, so the warning says so.
+  ## ordinary neighbors and this is what happens, so the warning says so.
 
   emptied <- character()
 
@@ -1588,7 +1588,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
     causes <- cli::ansi_strip(ifelse(
       is_copy,
       cli::format_inline("Each row was a target's own copy, at distance zero, so the targets are in the pool; a lower {.arg twin_ratio} cannot help. Remove the targets from the pool."),
-      cli::format_inline("A twin sits below {.arg twin_ratio} = {twin_ratio} times its target's reference distance, and at this value ordinary neighbours are being flagged; lower it (the default is {SELECT_TWIN_RATIO}).")
+      cli::format_inline("A twin sits below {.arg twin_ratio} = {twin_ratio} times its target's reference distance, and at this value ordinary neighbors are being flagged; lower it (the default is {SELECT_TWIN_RATIO}).")
     ))
 
     ### One bullet per cause, naming its properties
@@ -1679,7 +1679,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## A column masked on either side is masked in the training set: the
   ## library's keep their role, and a shared column the targets mask takes
   ## it, so the model never reads a band either side declared out, and the
-  ## targets, whose modelled columns cover the model's, predict from it
+  ## targets, whose modeled columns cover the model's, predict from it
   from_library <- intersect(masked_columns(role_map), cols$shared)
   from_targets <- setdiff(intersect(masked_columns(x$data$role_map), cols$shared), from_library)
 
@@ -1694,7 +1694,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
 
     cat(paste0("\u2502  \u251C\u2500 Masked: ", length(from_library) + length(from_targets),
                " of the training set's ", length(cols$shared), " spectral columns (",
-               paste(sides, collapse = ", "), "), kept and never modelled\n"))
+               paste(sides, collapse = ", "), "), kept and never modeled\n"))
 
   }
 
@@ -1709,7 +1709,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## Pool sizes per property ------------------------------------------------
 
   ## drawn counts the rows that survived into the return, not the rows the
-  ## neighbourhoods named, so it agrees with n_rows after the twin
+  ## neighborhoods named, so it agrees with n_rows after the twin
   ## subtraction. Under global, which draws every eligible row, it counts
   ## those that carry the property, the set available counts (#153).
 
@@ -1740,7 +1740,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   rm(pool, resolved)
   collect_released(released)
 
-  ## Resemblance: targets beyond the pool's own nearest-neighbour spread ----
+  ## Resemblance: targets beyond the pool's own nearest-neighbor spread ----
 
   resemblance <- check_resemblance(sp, St, metric = metric, chunk_size = chunk_size, seed = seed,
                                    eligible = eligible, min_rows = control$min_resemblance_rows)
@@ -1997,7 +1997,7 @@ log_draw_in_session <- function(collector, in_session) {
 
   log_note(collector, paste0(
     "The draw ran in this session, ", draw_in_session_reason(in_session, markup = TRUE),
-    ", rather than in a process of its own, so this session held the library and the neighbour search while it drew."
+    ", rather than in a process of its own, so this session held the library and the neighbor search while it drew."
   ))
 
 }
@@ -2028,7 +2028,7 @@ in_session_library <- function() {
 #' writes are this session's; the download's (`timeout`, and the method,
 #' extra arguments and user agent `utils::download.file()` reads, which a
 #' session behind a proxy may set); and what its tree is printed under
-#' (cli's colours and unicode, R's number formatting), so the tree reads as
+#' (cli's colors and unicode, R's number formatting), so the tree reads as
 #' it would have here.
 #'
 #' @return Named list.
@@ -2267,7 +2267,7 @@ validate_select_input <- function(obj, arg, what, call = rlang::caller_env()) {
 
 
 ## ---------------------------------------------------------------------------
-## check_pool_unpromoted() — The pool must be data, not a modelling object
+## check_pool_unpromoted() — The pool must be data, not a modeling object
 ## ---------------------------------------------------------------------------
 
 #' Refuse a pool that carries state from later in the pipeline
@@ -2461,7 +2461,7 @@ check_same_standardization <- function(pool_record, target_record, pool_step, ta
 #' zero have a pooled median near zero, and its sign is then a coin flip
 #' between two sample sets in identical units. The bar for trusting a median
 #' is therefore that it dominates its own spread: `|median| >= IQR`, which
-#' ordinary absorbance clears easily and a centred set does not.
+#' ordinary absorbance clears easily and a centered set does not.
 #'
 #' A mismatch is flagged when the IQRs differ by more than `ratio` fold, or
 #' when both medians dominate their spread and differ by more than `ratio`
@@ -2796,7 +2796,7 @@ build_groups <- function(group_of_target, membership, pool_ids, scope) {
 #' Compare each target's nearest-pool distance to the pool's own
 #'
 #' @description
-#' The pool's nearest-neighbour distances (self excluded), on a sample of
+#' The pool's nearest-neighbor distances (self excluded), on a sample of
 #' up to 2,000 pool rows when the pool is larger, give a reference
 #' distribution; targets whose nearest-pool distance exceeds its 99th
 #' percentile are named. A warning, never a stop.
@@ -2933,7 +2933,7 @@ report_selection <- function(sel, n_targets, seed_line = NULL, draw_line = NULL)
   }
 
   ## Two counts, because they answer different questions: how many
-  ## neighbourhood slots a twin was removed from, and how many rows that
+  ## neighborhood slots a twin was removed from, and how many rows that
   ## actually kept out of the training set.
 
   n_tw <- nrow(sel$exclusions)

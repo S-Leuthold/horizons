@@ -107,7 +107,7 @@ without_time <- function(log) {
 #'
 #' @param results A `tune_bayes()` result.
 #' @param n_iter Integer. The iterations the search began.
-#' @param metric Character(1). The metric tune optimised.
+#' @param metric Character(1). The metric tune optimized.
 #'
 #' @return Logical, one per iteration.
 improved_each <- function(results, n_iter, metric = "rmse") {

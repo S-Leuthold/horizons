@@ -104,7 +104,7 @@ describe("the pls engine", {
 
   })
 
-  it("fits pls::plsr() by NIPALS on centred, scaled predictors and predicts at its components", {
+  it("fits pls::plsr() by NIPALS on centered, scaled predictors and predicts at its components", {
 
     d   <- make_pls_data()
     fit <- pls_fit(d$x, d$y, ncomp = 5L)
@@ -153,7 +153,7 @@ describe("the pls engine", {
     expect_false(anyNA(pls_predict(fit, d$x)))
     expect_equal(unname(fit$scale[3]), 1)
 
-    ## The norm the stop compares against is that of the centred predictors
+    ## The norm the stop compares against is that of the centered predictors
     ## at those scales, the constant one included
     sc <- pls_scale(d$x)
     expect_equal(sc$norm, sqrt(sum(scale(d$x, scale = sc$sds)^2)))
@@ -300,7 +300,7 @@ describe("pls_fit() - the stop at the components that carry information", {
 
   it("stops where a constant column spends the predictors' rank, with coefficients of the data's size", {
 
-    ## Centred, the constant column is zero, so the centred predictors have
+    ## Centered, the constant column is zero, so the centered predictors have
     ## rank 4 against the cap of 5: the fifth component would be formed from
     ## the rounding left after four, its weight unit length and its score
     ## rounding too

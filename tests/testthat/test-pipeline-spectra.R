@@ -1530,7 +1530,7 @@ test_that("spectra() sorts predictor columns into decreasing order when given in
   expect_identical(names(result$data$analysis)[2:4], c("wn_602", "wn_601", "wn_600"))
   expect_no_error(validate_horizons_data(result))
 
-  ## The values travelled with their names through the sort
+  ## The values traveled with their names through the sort
   expect_identical(result$data$analysis$wn_600, c(0.1, 0.2))
   expect_identical(result$data$analysis$wn_602, c(0.5, 0.6))
 

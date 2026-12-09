@@ -21,7 +21,7 @@
 #' after any spectral removal it makes, except the two outlier detections
 #' and the near-zero-variance check, which read the rows the screen ran on.
 #' The sample-size and outcome-variance checks count its rows that the
-#' modelling verbs model: those with an observed outcome that no step flagged
+#' modeling verbs model: those with an observed outcome that no step flagged
 #' (`.flag`). The fold checks read the training part
 #' `evaluate()`'s train/test split leaves of them, on the rule the verbs
 #' apply: P001b is an ERROR when it has no more rows than CV folds, which
@@ -44,11 +44,11 @@
 #' of the raw (unpreprocessed) spectral matrix, scaled to unit variance per
 #' wavenumber. Each sample's squared distance is compared with its exact
 #' in-sample reference distribution, a scaled Beta (Tracy, Young and Mason
-#' 1992), rather than chi-squared, which ignores that the centre and
+#' 1992), rather than chi-squared, which ignores that the center and
 #' covariance are estimated from the same samples and cannot flag any sample
 #' when many components are kept for the sample count. The check runs from
 #' three samples. Rows a step flagged (`.flag`) are left out of it, and of
-#' the near-zero-variance check, as modelling leaves them out; a flagged row
+#' the near-zero-variance check, as modeling leaves them out; a flagged row
 #' is never removed as an outlier. Response outliers use IQR-based Tukey
 #' fences on the outcome variable, over the unflagged rows too.
 #'
@@ -92,7 +92,7 @@
 #' gone, so their ids and detail rows are kept and this call's removals are
 #' added to them. Re-validation operates on the reduced dataset.
 #'
-#' **Removal before modelling only:** removing outliers changes the rows the
+#' **Removal before modeling only:** removing outliers changes the rows the
 #' splits and models of [evaluate()], [fit()] and [ensemble()] are keyed to,
 #' so an evaluated, fitted or ensembled object is refused when there is
 #' something to remove. Detection alone runs on one.
@@ -121,7 +121,7 @@
 #'
 #' @return `horizons_data`. Same object with `validation` section populated:
 #'   - `validation$passed`: `TRUE` if no ERROR checks failed. A record of
-#'     this report; no modelling verb reads it
+#'     this report; no modeling verb reads it
 #'   - `validation$checks`: tibble of check results
 #'   - `validation$outliers`: the ids this call flagged (`spectral_ids`,
 #'     and `response_ids`, flagged on the whole table for information and
@@ -310,7 +310,7 @@ validate <- function(x,
   predictor_cols <- x$data$role_map$variable[x$data$role_map$role == "predictor"]
   predictor_cols <- intersect(predictor_cols, names(analysis))
 
-  ## A flagged row is one a step could not use, and modelling leaves it out,
+  ## A flagged row is one a step could not use, and modeling leaves it out,
   ## so the predictor checks and the spectral outlier check read the other
   ## rows. The same rows in both, so the columns the PCA scales are the ones
   ## that vary among the rows it sees. A flagged row is never removed as an
@@ -379,7 +379,7 @@ validate <- function(x,
     ## A low threshold can flag every row the check saw, and removing them
     ## would leave nothing to model. The threshold is the user's, so it is
     ## refused here, by name, rather than reaching subset_rows()'s tripwire
-    ## as a bug. Flagged rows are never removed, and never modelled either.
+    ## as a bug. Flagged rows are never removed, and never modeled either.
     if (length(spectral_outlier_ids) == nrow(clean_analysis)) {
 
       abort_horizons(c(
@@ -681,7 +681,7 @@ validate <- function(x,
     p001 <- checks[checks$check_id == "P001", ]
     sym  <- if (p001$status == "pass") cli::col_green("\u2713") else cli::col_yellow("\u26A0")
     cat(paste0("\u2502  \u251C\u2500 ", sym, " Samples: ", n_model,
-               if (n_model < n_total) paste0(" of ", n_total, " modelled"),
+               if (n_model < n_total) paste0(" of ", n_total, " modeled"),
                " (\u2265 50)\n"))
 
     p001b <- checks[checks$check_id == "P001b", ]
@@ -792,7 +792,7 @@ validate <- function(x,
 #' quantile of its exact in-sample reference distribution.
 #'
 #' @details
-#' The centre and covariance are estimated from the same samples the
+#' The center and covariance are estimated from the same samples the
 #' distances are computed for, so the distances are not chi-squared: each
 #' is `(n - 1)^2 / n` times a Beta(`k / 2`, `(n - k - 1) / 2`) variable
 #' (Tracy, Young and Mason 1992), bounded above by `(n - 1)^2 / n`. The

@@ -694,7 +694,7 @@ test_that("add_response() reports and records non-missing counts, not only key m
   expect_match(note$message, "4 of 4 samples matched", fixed = TRUE)
   expect_match(note$message, "measured values per variable: clay 2, oc 4.", fixed = TRUE)
 
-  ## Rows are kept; NA outcomes are dropped per outcome when modelled
+  ## Rows are kept; NA outcomes are dropped per outcome when modeled
   expect_equal(nrow(result$data$analysis), 4)
 
   ## The whole tree, a line per variable

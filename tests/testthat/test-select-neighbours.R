@@ -262,11 +262,11 @@ test_that("the twin rule flags the exact twin and nothing else", {
 })
 
 
-test_that("the twin reference is the 75th percentile, and each neighbour is measured against it", {
+test_that("the twin reference is the 75th percentile, and each neighbor is measured against it", {
 
   ## Arrange: a pool of three measured rows, whose width is all three. Target
   ## a has one close row against a 75th percentile of 1.1; target b's
-  ## neighbourhood is uniformly tight.
+  ## neighborhood is uniformly tight.
   d     <- rbind(a = c(0.10, 1.00, 1.2), b = c(0.5, 0.6, 0.7))
   n_ref <- twin_reference_width(3L)
 
@@ -433,7 +433,7 @@ test_that("twin_reference_width() is the fixed width, capped at a quarter of the
 ## resolve_k()
 ## =============================================================================
 
-test_that("resolve_k() expands a scalar and honours a named vector", {
+test_that("resolve_k() expands a scalar and honors a named vector", {
 
   expect_identical(resolve_k(5, c("clay", "oc")),               c(clay = 5L, oc = 5L))
   expect_identical(resolve_k(c(clay = 12, oc = 6), c("clay", "oc")), c(clay = 12L, oc = 6L))
@@ -527,12 +527,12 @@ test_that("draw_neighbours() excludes the twin from its target's rows and report
 
 test_that("draw_neighbours() flags the whole replicate cluster at k below its size", {
 
-  ## The regression: with four self-rows in a neighbourhood of five, the
+  ## The regression: with four self-rows in a neighborhood of five, the
   ## reference the rule used to take was itself a replicate distance, and one
   ## row was flagged instead of four. The reference is now a fixed width,
   ## wider than the cluster and independent of k, so the same four rows are
   ## flagged whether k is 3, 5 or 10, none of them is in the twin target's
-  ## neighbourhood, and the draw still reaches k with no short draw.
+  ## neighborhood, and the draw still reaches k with no short draw.
 
   fxr <- select_fixture(n_pool = 60, seed = 3, n_replicates = 3)
   rc  <- pool_on_targets(fxr)
@@ -662,7 +662,7 @@ test_that("draw_neighbours() records the nearest and mean-of-k distance per targ
 })
 
 
-test_that("draw_neighbours() records a short draw rather than returning a thin neighbourhood", {
+test_that("draw_neighbours() records a short draw rather than returning a thin neighborhood", {
 
   ## Arrange: k equal to the measured rows, so there is no spare to replace
   ## the twin with.
@@ -697,7 +697,7 @@ test_that("draw_neighbours() records a short draw rather than returning a thin n
 test_that("draw_neighbours() fetches spares for a target that drew another target's twin (#149)", {
 
   ## Two targets, one of which is a pool row's copy. The other drew that
-  ## row as an ordinary neighbour; it is the first target's twin, so no
+  ## row as an ordinary neighbor; it is the first target's twin, so no
   ## target keeps it, and the second target takes a spare instead
   Sp <- cbind(c(0, 1, 2, 3, 4, 5, 6, 7, 8, 9), 0)
   rownames(Sp) <- sprintf("P%02d", 1:10)
@@ -962,7 +962,7 @@ test_that("cluster_targets() runs the k-means at each count as the unit select_t
   s <- fixture_scores(n_pool = 100)
 
   ## Each k-means starts from its unit's stream: the search's at every count,
-  ## and a specified count's. Its 25 starts find the same labelled solution
+  ## and a specified count's. Its 25 starts find the same labeled solution
   ## from most streams on this fixture, so the stream itself is compared.
   started <- list()
   real    <- stats::kmeans

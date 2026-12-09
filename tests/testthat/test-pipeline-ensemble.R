@@ -370,7 +370,7 @@ describe("ensemble() - preflight validation", {
 
   })
 
-  it("refuses an object whose modelled rows changed since evaluate() split them", {
+  it("refuses an object whose modeled rows changed since evaluate() split them", {
 
     ## The split keeps the ids and outcomes it was drawn on; an outcome edited
     ## since no longer matches, and ensemble() takes its test rows through
@@ -630,11 +630,11 @@ describe("ensemble() - the meta-learner as one unit", {
 
   })
 
-  it("names a failure outside its labelled steps by the meta-learner itself", {
+  it("names a failure outside its labeled steps by the meta-learner itself", {
 
     fitted <- ens_fitted()
 
-    ## The engine fails before any of its labelled steps begins
+    ## The engine fails before any of its labeled steps begins
     local_mocked_bindings(fit_ensemble_weighted = function(...) stop("the engine broke"))
 
     err <- expect_error(
@@ -2279,8 +2279,8 @@ describe("ensemble() - the summary it prints", {
     )
   }
 
-  ## Snapshots record no colour, so the improvement line is also read with
-  ## colours on: yellow when the ensemble does not beat its best member
+  ## Snapshots record no color, so the improvement line is also read with
+  ## colors on: yellow when the ensemble does not beat its best member
   improvement_line <- function(contract) {
     withr::local_options(cli.num_colors = 256L)
     out <- utils::capture.output(render_ensemble_summary(contract, "rpd"))

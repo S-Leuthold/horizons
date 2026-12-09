@@ -56,7 +56,7 @@ describe("fit() - NA-outcome rows (#67)", {
 
 describe("fit() - NA-outcome rows with UQ on (#67)", {
 
-  ## n = 300 with 40 NA outcomes leaves 260 modelled rows, enough for the
+  ## n = 300 with 40 NA outcomes leaves 260 modeled rows, enough for the
   ## calibration split to clear N_CALIB_MIN.
   obj <- make_fit_object(n = 300, n_configs = 1, seed = 42, n_na = 40L)
   obj$config$tuning$final_bayesian_iter <- 0L

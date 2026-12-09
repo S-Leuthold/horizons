@@ -111,7 +111,7 @@ axis_wavenumbers <- function(x) {
 #' range, and one mask is one cache key however it arrives.
 #'
 #' @param mask [Matrix or NULL.] `select_training()`'s argument.
-#' @param ... [horizons_data.] The objects whose masks the space honours.
+#' @param ... [horizons_data.] The objects whose masks the space honors.
 #'
 #' @return [Matrix or NULL.] Two columns, low then high, one range per row,
 #'   in increasing order and none overlapping; `NULL` when nothing is masked.
@@ -143,7 +143,7 @@ space_mask <- function(mask, ...) {
 ## grid_summary() — Range, resolution, count of a wavenumber grid
 ## ---------------------------------------------------------------------------
 
-#' Summarise a wavenumber grid for the axis checks and the record
+#' Summarize a wavenumber grid for the axis checks and the record
 #'
 #' @details
 #' A gap has to clear both a ratio and an absolute width. The ratio alone
@@ -217,7 +217,7 @@ shown_gaps <- function(gaps, n_show = 5L) {
 #'
 #' @description
 #' `select_training()`'s door for each axis, the targets' before the library
-#' resolves and the library's after. One column has no spacing to summarise
+#' resolves and the library's after. One column has no spacing to summarize
 #' and no spectrum to take a derivative along. A grid with a deleted band is
 #' spline-filled across the hole when the targets are put on the library's
 #' grid for the search, and differentiated across it by
@@ -523,7 +523,7 @@ returned_standardization <- function(pool_record, wn, n_library) {
 ## search_axis() — the targets on the library's grid, for the search only
 ## ---------------------------------------------------------------------------
 
-#' Put the targets on the library's grid for the neighbour search
+#' Put the targets on the library's grid for the neighbor search
 #'
 #' @description
 #' Distances are measured in the library's own similarity space, on the

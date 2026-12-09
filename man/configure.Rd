@@ -183,7 +183,7 @@ Every draw \code{evaluate()}, \code{fit()} and \code{ensemble()} make is seeded 
 run's seed and the draw's own name, so a run repeats from the seed it
 records, whatever the order of the configurations, the workers or the
 session's random number generator. That holds for \code{cubist} too because
-each Cubist fit runs in a process of its own (\code{control_horizons(isolate = )}): its tuning searches \code{neighbors} from 0 to 9, and the neighbour
+each Cubist fit runs in a process of its own (\code{control_horizons(isolate = )}): its tuning searches \code{neighbors} from 0 to 9, and the neighbor
 distance cutoff comes from a generator inside the Cubist C code that no
 seed reaches and that carries on from every Cubist fit made before it in
 the same process, which also keeps memory from each fit. With

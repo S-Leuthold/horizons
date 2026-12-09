@@ -1121,7 +1121,7 @@ test_that("a single sample standardizes as its row of a batch, under every optio
 ## =============================================================================
 ## Spectra standardize() cannot use: kept and flagged
 ## =============================================================================
-## Rows are removed only where modelling happens, so a spectrum standardize()
+## Rows are removed only where modeling happens, so a spectrum standardize()
 ## cannot use is flagged in .flag, which every verb that computes over
 ## predictors reads (flagged_rows()), and one flagged warning names it.
 
@@ -1500,7 +1500,7 @@ test_that("a value missing inside a spectrum's own range flags it on every path,
       expect_match(msg, '1 has a value missing inside its own range, or not finite: "s2".', fixed = TRUE, info = what)
       expect_no_match(msg, "trim", fixed = TRUE, info = what)
 
-      ## No grid point between its neighbours is given a value
+      ## No grid point between its neighbors is given a value
       low  <- OFFGRID_WN[999]
       high <- OFFGRID_WN[1000 + case$run]
       gwn  <- as.numeric(sub("^wn_", "", predictor_names(out)))

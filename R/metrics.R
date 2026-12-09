@@ -237,7 +237,7 @@ ccc <- yardstick::new_numeric_metric(
 #' `truth` column tune scores against stays on the original scale while the
 #' model's predictions are on the transformed scale. Without this wrapper every
 #' tuning metric is a cross-scale comparison: `select_best()`, the
-#' `tune_bayes()` acquisition target, and the prune gate all optimise a number
+#' `tune_bayes()` acquisition target, and the prune gate all optimize a number
 #' dominated by the scale offset rather than by model quality (issue #49).
 #'
 #' Scoring on the original scale, rather than forward-transforming `truth` to
@@ -256,7 +256,7 @@ ccc <- yardstick::new_numeric_metric(
 #' Metric names and directions are preserved exactly (`.metric == "rmse"`
 #' stays `"rmse"`, `rpd` stays `"maximize"`), so callers that select or rank
 #' by name need no change. The first metric in `metrics` is the one
-#' `tune_bayes()` optimises; keep `"rmse"` first where that matters.
+#' `tune_bayes()` optimizes; keep `"rmse"` first where that matters.
 #'
 #' @param transformation Character scalar: `"none"`, `"log"`, `"log10"` or
 #'   `"sqrt"`. The same vocabulary as [back_transform_predictions()]; the door

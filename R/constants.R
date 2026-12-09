@@ -41,7 +41,7 @@
 #   through its engine's isolated twin, each fit in a process of its own
 #   (model_engine(), register_isolated_engines(), R/isolated-engines.R),
 #   unless control_horizons(isolate = FALSE). Cubist's C code keeps its
-#   generator's stream behind the neighbour step's distance, so a fit's
+#   generator's stream behind the neighbor step's distance, so a fit's
 #   predictions depend on the fits before it (`repeats`), and leaks two
 #   (p + 2)^2 matrices a fit (`memory`). The contract test checks that each
 #   reason still holds without isolation, so a reason the engine's own fix
@@ -512,7 +512,7 @@ FOLD_PREP_ARG_NAMES <- c(
 )
 
 # The keys of what a member's task carries on fit()'s members axis
-# (fit_member_worker()), which has no payload file: the modelled rows once
+# (fit_member_worker()), which has no payload file: the modeled rows once
 # and the training rows a response trim left out, the positions its split,
 # calibration rows and folds are rebuilt from, the role map, the settings
 # every member is fitted with (one list, fit()'s `member_settings`, which the
@@ -687,7 +687,7 @@ EVAL_MANIFEST_SCHEMA <- 7L
 # The smallest cross-validation assessment fold, in rows, below which
 # evaluate(), fit() and ensemble()'s meta-learner warn (quality) that the
 # cross-validated metrics rest on few rows. A warning only, so no override:
-# small samples run. Judgement, not a published standard; an RMSE over fewer
+# small samples run. Judgment, not a published standard; an RMSE over fewer
 # than ten rows is a weak estimate.
 SMALL_FOLD_ROWS <- 10L
 
@@ -720,7 +720,7 @@ SELECT_PCA_MAX_COMP <- 100L
 # percentile of the target's nearest twin_reference_width() measured rows
 # (SELECT_TWIN_REF below, capped at a quarter of the measured rows), the same
 # under every scope. An exact match (distance 0) is always a twin. The rule is
-# neighbourhood-relative rather than first-to-second-nearest so that a pool
+# neighborhood-relative rather than first-to-second-nearest so that a pool
 # holding two or three replicate scans of the same sample is caught: with a
 # gap rule every replicate distance is tiny, the gap never opens, and nothing
 # is flagged (2026-09-21 review, leakage critical 1). PLACEHOLDER: the spec
@@ -732,14 +732,14 @@ SELECT_TWIN_RATIO <- 0.05
 # select_training(): columns of the distance matrix that define the twin
 # rule's reference distance. The reference has to be wider than any plausible
 # replicate cluster, or the replicates set the very number they are being
-# measured against: with four self-rows in a neighbourhood of five, the 75th
+# measured against: with four self-rows in a neighborhood of five, the 75th
 # percentile of those five distances is itself a replicate distance and one
 # row is flagged instead of four. A dozen scans of one sample is the most a
 # real library holds, so 50 leaves the reference untouched by them at any k
 # a caller would ask for (2026-09-21 re-review, leakage). The reference also
 # has to stay local: the twin threshold is a fraction of it, so a reference
 # taken over most of the pool is a pool-wide spread and 5 % of that flags
-# ordinary nearest neighbours. twin_reference_width() therefore caps it at a
+# ordinary nearest neighbors. twin_reference_width() therefore caps it at a
 # quarter of the measured rows, which binds only on pools under 200, and every
 # scope, global included, takes its width from there.
 SELECT_TWIN_REF <- 50L
@@ -753,7 +753,7 @@ SELECT_TWIN_REF <- 50L
 # critical). Measured on a 20,000-row KSSL sample at 4 cm-1 with the water
 # mask: the 0.99 variance rule retained 33 components, sd/PC1 at PC33 = 0.038,
 # a 26x amplification; a floor of 0.10 keeps 13 components, 0.05 keeps 27.
-# Set to 0 to disable the floor and recover the pre-2026-09-21 behaviour.
+# Set to 0 to disable the floor and recover the pre-2026-09-21 behavior.
 SELECT_SDEV_FLOOR <- 0.10
 
 # select_training(): depth = "topsoil" draws only from library rows whose
@@ -778,7 +778,7 @@ SELECT_SG_WINDOW_CM <- 40
 # fall that low, and the check is then recorded as skipped.
 SELECT_RESEMBLANCE_MIN_ROWS <- 30L
 
-# select_training(): targets per chunk in the neighbour search, the memory
+# select_training(): targets per chunk in the neighbor search, the memory
 # the distance block takes against the calls it makes
 # (control_horizons(chunk_size = )).
 SELECT_CHUNK_SIZE <- 500L
@@ -810,7 +810,7 @@ SELECT_SPACE_CACHE_VERSION <- 3L
 # never refuses or skips, so it has no override.
 WN_SNAP_FRACTION <- 0.01
 
-## The modelled range ------------------------------------------------------------
+## The modeled range ------------------------------------------------------------
 
 # The standard mid-infrared range, in cm-1: standardize()'s default `trim`,
 # and the bands average()'s quality check correlates over on spectra not yet

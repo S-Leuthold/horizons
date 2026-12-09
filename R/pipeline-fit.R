@@ -276,7 +276,7 @@
 #' there); the preparations are held in this session and dropped when the
 #' call returns. With `control_horizons(allow_par = TRUE)` they are prepared
 #' on the daemons, one task each, longest first, each carrying its rows, and
-#' those still running are cancelled when the call stops, as the members'
+#' those still running are canceled when the call stops, as the members'
 #' tasks are when each member is a task (below); both need mirai's dispatcher, so
 #' on daemons set with `dispatcher = FALSE` `fit()` warns of it once, with class `horizons_warning_input`, as [evaluate()] does, the
 #' warning a row of the object's `log` and "no dispatcher" on the progress
@@ -296,7 +296,7 @@
 #'   as groups fit. Its result comes back to this session when it is done,
 #'   and the members keep their rank whatever order they finish in. Each
 #'   task carries its member's rows, as the fold preparations' tasks do, so
-#'   this session holds a copy of the modelled rows for each member in
+#'   this session holds a copy of the modeled rows for each member in
 #'   flight. A member whose inner daemon stops runs again on its own daemon
 #'   without them, as a configuration does. The progress tree prints each
 #'   member's block, in rank order, once every member is in. At the default
@@ -332,7 +332,7 @@
 #' as a member starts (tune would fit it sequentially) the call stops with
 #' `horizons_error_no_daemons`; below it read from the member's
 #' task, which ends in mirai's `errorValue` 19, and the members in flight are
-#' cancelled, as a pool left with no daemon stops the call with
+#' canceled, as a pool left with no daemon stops the call with
 #' `horizons_error_no_daemons`. The finished members' rows are the error's
 #' `results` and their models are not kept, since `fit()` has no
 #' checkpoints: a run after the stop fits every member again. A pool whose
@@ -369,7 +369,7 @@
 #' On either path, before anything is drawn, `fit()` aborts with class
 #' `horizons_error_input` when every observed outcome has the same value, as
 #' `evaluate()` does. It also aborts, before any model is fitted, when the
-#' modelled rows vary but the rows its models are fitted on do not, because
+#' modeled rows vary but the rows its models are fitted on do not, because
 #' the rows with another value all fell in the test set or the calibration
 #' set, or among the training rows a response trim left out. Every member
 #' would otherwise be fitted to a constant. The message names the outcome,
@@ -807,7 +807,7 @@ fit <- function(x,
 
   }
 
-  ## The modelled rows vary, but the rows every member is fitted on can
+  ## The modeled rows vary, but the rows every member is fitted on can
   ## still be constant: the few rows with another value can all be test
   ## rows, calibration rows or trimmed rows. When the constant is a finite
   ## lower bound of outcome_range the response bound equals it, and the fit
@@ -1202,7 +1202,7 @@ fit <- function(x,
     ## the run's width, on inner daemons its task starts when that is more
     ## than one, within the daemons set, each member's result collected into
     ## its rank's place
-    ## as it finishes, and those in flight cancelled when the call stops. A
+    ## as it finishes, and those in flight canceled when the call stops. A
     ## daemon that dies, or a pool left with none, stops the call as systemic
     ## with the members so far, as on every axis; a member whose inner daemon
     ## dies runs again on its own daemon in its task. fit() has no
@@ -1700,14 +1700,14 @@ fit_member <- function(config_row, best_params_eval, fold_entries, inputs, setti
 #'
 #' @description
 #' The part of a member's task ([fit_member_worker()]) that is the same for
-#' every member: the modelled rows once, with the training rows a response
+#' every member: the modeled rows once, with the training rows a response
 #' trim left out when a calibration set is drawn from them, the positions
 #' its split, fit rows, calibration rows and folds are rebuilt from
 #' ([resample_indices()]), the role map, `fit()`'s `member_settings` and
 #' this session's version. Each member's task adds its own part
 #' ([member_task_payload()]).
 #'
-#' @param split_F `fit()`'s split, pointed at the modelled rows.
+#' @param split_F `fit()`'s split, pointed at the modeled rows.
 #' @param trimmed_rows The training rows a response trim left out, or `NULL`:
 #'   carried once, for the calibration pool to take in and the fit rows to
 #'   drop ([calibration_parts()]).
@@ -1780,7 +1780,7 @@ member_task_payload <- function(shared, config_row, best_params, fold_entries) {
 #' draws are units named by the member, so they give the same numbers on any
 #' axis.
 #'
-#' @param payload List with the keys `FIT_ARG_NAMES`: `data` (the modelled
+#' @param payload List with the keys `FIT_ARG_NAMES`: `data` (the modeled
 #'   rows less those a response trim left out), `trimmed` (those, or
 #'   `NULL`), `resample_idx` ([resample_indices()], with the calibration
 #'   split when there is one), `role_map`, `settings` (`fit()`'s
@@ -1949,7 +1949,7 @@ render_member_block <- function(config_result, last, cold_start, final_bayesian_
 
   cont <- if (last) "   " else "\u2502  "
 
-  ## A re-tune with no usable parameters to centre on starts from a
+  ## A re-tune with no usable parameters to center on starts from a
   ## space-filling grid. On a cold start that is by design; on the
   ## evaluate() path it means evaluate()'s parameters were unusable.
   if (isFALSE(config_result$warm_start)) {
@@ -2140,7 +2140,7 @@ retune_off_text <- function() {
 #' @param iter Integer: the budget the members' tuning runs.
 #' @param tuning List: `config$tuning`.
 #' @param warm Logical(1): whether the searches start from `evaluate()`'s
-#'   point and its neighbours (the re-tune), not from the grid.
+#'   point and its neighbors (the re-tune), not from the grid.
 #' @return List: `whole` and `searched` (character), `raised` (character(1)
 #'   or `NULL`).
 #' @keywords internal
@@ -2276,7 +2276,7 @@ retune_kept_line <- function(moved) {
 #'   `strata_error` (why) and `strata_warnings` (what rsample warned of), as
 #'   [draw_eval_split()] returns them. It runs no sample-size check: `fit()`
 #'   checks the rows its folds are drawn from, which refuses every case a
-#'   check here would, and the split refuses one modelled row by the same
+#'   check here would, and the split refuses one modeled row by the same
 #'   rule, since it would leave no training row. Aborts with class
 #'   `horizons_error_input` when the object has no configuration or more than
 #'   one, the window is at least as
@@ -2339,7 +2339,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
   ## The sample-size rule is fit()'s own check on the rows its folds are
   ## drawn from, which are this training part less any calibration rows, so
   ## it refuses every case a check here would, as evaluate() refuses them.
-  ## One modelled row, which leaves the split no training row, the draw
+  ## One modeled row, which leaves the split no training row, the draw
   ## above refuses by the same rule.
 
   ## The shape of an evaluate() results row (create_failed_result()'s
@@ -2502,7 +2502,7 @@ check_trim_request <- function(x, call = rlang::caller_env()) {
   } else {
 
     ### The door validator refuses a request for another outcome than the
-    ### one modelled, which is the one evaluate() trimmed.
+    ### one modeled, which is the one evaluate() trimmed.
     c(
       if (!identical(requested$method, applied$method)) {
         c("x" = "The request's method is {.val {requested$method}}; {.fn evaluate} used {.val {applied$method}}.")

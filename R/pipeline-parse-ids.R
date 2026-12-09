@@ -89,7 +89,7 @@ SAMPLEID_VARIANTS <- c("sampleid", "sample_id", "SampleID", "Sample_ID", "sample
 #' [average()] to collapse the replicates before anything downstream that
 #' requires unique ids.
 #'
-#' **Before modelling only:** `parse_ids()` rewrites `sample_id`, and the
+#' **Before modeling only:** `parse_ids()` rewrites `sample_id`, and the
 #' splits and models that [evaluate()], [fit()] and [ensemble()] store are
 #' keyed to it, so an evaluated, fitted or ensembled object is refused. Parse
 #' the ids before `evaluate()`. For the same reason a parse that would

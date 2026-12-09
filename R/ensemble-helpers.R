@@ -422,7 +422,7 @@ meta_learner_spec <- function(method, optimize) {
 #'
 #' @return The ensemble contract list from [build_ensemble_contract()], with
 #'   what the run recorded as attributes (`with_run_records()`). Runs inside
-#'   `ensemble()`'s meta-learner unit, each step labelled: every candidate
+#'   `ensemble()`'s meta-learner unit, each step labeled: every candidate
 #'   failing, no candidate scored on every fold, or an out-of-fold pass that
 #'   misses a fold is a run failure of the unit. Aborts with class
 #'   `horizons_error_internal` when the meta-model returns a different number

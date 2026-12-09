@@ -147,7 +147,7 @@ as a member's prediction intervals, a response \code{\link[=select_training]{sel
 could not draw for under \code{properties = NULL}, or a \code{\link[=validate]{validate()}} check
 that could not run.}
 \item{\code{horizons_warning_flagged}}{A step kept samples it could not use;
-modelling leaves them out. From \code{\link[=standardize]{standardize()}}, the spectra it
+modeling leaves them out. From \code{\link[=standardize]{standardize()}}, the spectra it
 flagged (\code{.flag}); from \code{step_transform_spectra()}, the spectra its
 bake returned \code{NA}, with the field \code{step}. From \code{predict()}, the
 rows it returned \code{NA} because they were flagged on arrival (\code{.flag})
@@ -162,7 +162,7 @@ matching fewer than half the samples.}
 \item{\code{horizons_warning_applicability}}{Predictions or targets beyond
 what the model or the library covers: \code{predict()}'s predictions
 winsorized to the response bound, and \code{\link[=select_training]{select_training()}}'s targets
-beyond the library's own nearest-neighbour spread. An out-of-domain
+beyond the library's own nearest-neighbor spread. An out-of-domain
 prediction is not warned: it is the \code{.ad_flag} column.}
 \item{\code{horizons_warning_input}}{A request that is legal but risky enough
 to say so, such as \code{\link[=configure]{configure()}} discarding an evaluation or a fit, or

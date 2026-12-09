@@ -71,7 +71,7 @@ control_check_off_or_count <- function(floor) {
 }
 
 ### A count of at least one, within R's integer range as a verb's own counts
-### are (fit()'s n_best): the neighbour search's targets per chunk, the
+### are (fit()'s n_best): the neighbor search's targets per chunk, the
 ### threads a sequential run's engines fit on, the workers each
 ### configuration's folds run on
 control_check_count <- function(x, arg, call) {
@@ -266,7 +266,7 @@ CONTROL_FIELDS <- list(
 #'   `tempdir()`, which local daemons reach (see [evaluate()]). Default none.
 #' @param debug `logical(1)`. Stop at the first failure with its full
 #'   backtrace, instead of recording the failed unit and going on. Warnings
-#'   are still recorded. Default `FALSE`. All four verbs; each honours it as
+#'   are still recorded. Default `FALSE`. All four verbs; each honors it as
 #'   its failures are contained unit by unit.
 #' @param breaker A whole number of at least 2, or `FALSE`. When the first
 #'   configurations to finish all fail with the same cause, this many of them
@@ -279,7 +279,7 @@ CONTROL_FIELDS <- list(
 #'   of the results. Default `FALSE`. [evaluate()], [fit()], [ensemble()]:
 #'   [select_training()] has no unit that leaves a row to keep one on.
 #' @param chunk_size A whole number. Targets per chunk in
-#'   [select_training()]'s neighbour search. Default 500.
+#'   [select_training()]'s neighbor search. Default 500.
 #' @param min_calib_rows A whole number of at least 9. The fewest calibration
 #'   rows [fit()]'s intervals and applicability domain, and [ensemble()]'s
 #'   CV+ intervals, are computed from; below it they are skipped. Default 30.

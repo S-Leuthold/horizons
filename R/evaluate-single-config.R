@@ -64,7 +64,7 @@
 #'   does, skip Bayesian optimization and label the config `"pruned"`. With
 #'   no Bayesian stage (`bayesian_iter = 0`, or a grid that holds the whole
 #'   space, `exhaustive_grid()`) there is nothing to skip, so the config is
-#'   labelled `"success"` and only `below_prune_threshold` carries the
+#'   labeled `"success"` and only `below_prune_threshold` carries the
 #'   reading.
 #' @param prune_threshold Numeric. RPD threshold for pruning, on the original
 #'   response scale (tuning metrics are scored there via
@@ -307,7 +307,7 @@ evaluate_single_config <- function(config_row,
     ## skip = TRUE recipe step, so tune never applies it to the assessment set;
     ## tuning_metric_set() back-transforms the estimate inside each metric so
     ## select_best(), tune_bayes() and the prune gate all see the same scale the
-    ## leaderboard reports. rmse stays first: tune_bayes() optimises the first
+    ## leaderboard reports. rmse stays first: tune_bayes() optimizes the first
     ## metric in the set. See #49. The back-transform clamps to the outcome's
     ## range, as the test-set scoring below does (#76).
     tune_metrics <- tuning_metric_set(transformation, outcome_range = outcome_range)
@@ -392,7 +392,7 @@ evaluate_single_config <- function(config_row,
     ## which fit() reads to warn when every member it fits fell below it. The
     ## "pruned" status means only that Bayesian refinement was skipped, so with
     ## bayesian_iter = 0, where there is nothing to skip, a config below the
-    ## threshold is a success. It used to be labelled "pruned" anyway, which
+    ## threshold is a success. It used to be labeled "pruned" anyway, which
     ## evaluate() and fit() rank only as a fallback.
 
     skip_bayesian         <- FALSE

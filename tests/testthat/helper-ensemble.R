@@ -33,7 +33,7 @@ build_ens_fitted <- function() {
 
 #' The fixture's held-out test set (Split F's assessment rows, rebuilt)
 #'
-#' @return Tibble. Cheap to take, so not memoised.
+#' @return Tibble. Cheap to take, so not memoized.
 #' @noRd
 ens_test_set <- function() rsample::assessment(rebuild_split(ens_fitted())$split)
 

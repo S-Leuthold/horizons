@@ -793,7 +793,7 @@ describe("fit() - no window method across a gap in the axis", {
 
 
 ## =========================================================================
-## No modelling verb reads a masked column
+## No modeling verb reads a masked column
 ## =========================================================================
 
 describe("evaluate(), fit() and predict() - masked columns are never read", {
@@ -802,7 +802,7 @@ describe("evaluate(), fit() and predict() - masked columns are never read", {
 
     skip_unless_slow_tier()
 
-    ## Thirty bands, five masked; raw and snv read no neighbour, so a masked
+    ## Thirty bands, five masked; raw and snv read no neighbor, so a masked
     ## value reaches nothing they compute
     masked_cols <- paste0("wn_", seq(3962, 3954, by = -2))
     base        <- mask_axis_columns(make_eval_object(n = 200, n_wn = 30, n_configs = 2), masked_cols)
@@ -934,7 +934,7 @@ describe("fit() - scores on evaluate()'s split", {
 
   })
 
-  it("partitions the modelled rows into test, calibration and fit rows", {
+  it("partitions the modeled rows into test, calibration and fit rows", {
 
     shared <- fit250_uq()
     obj    <- shared$obj
@@ -1252,7 +1252,7 @@ describe("fit() - allow_par without a usable backend", {
 ## so the result does not depend on that.
 ##
 ## rf and cubist, fit60()'s members. Each cubist fit runs in a process of its
-## own, so its neighbour cutoff does not depend on the fits made before it,
+## own, so its neighbor cutoff does not depend on the fits made before it,
 ## here or on a daemon. The cubist member is end-to-end cover of that path,
 ## not its guard: on this fixture's ten predictors the cutoff can come out
 ## the same with isolation off. The guard is the direct test at 300

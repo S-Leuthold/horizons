@@ -75,7 +75,7 @@ falls below \code{prune_threshold} (\code{below_prune_threshold}), and when it
 does, skip Bayesian optimization and label the config \code{"pruned"}. With
 no Bayesian stage (\code{bayesian_iter = 0}, or a grid that holds the whole
 space, \code{exhaustive_grid()}) there is nothing to skip, so the config is
-labelled \code{"success"} and only \code{below_prune_threshold} carries the
+labeled \code{"success"} and only \code{below_prune_threshold} carries the
 reading.}
 
 \item{prune_threshold}{Numeric. RPD threshold for pruning, on the original

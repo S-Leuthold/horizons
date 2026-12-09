@@ -37,7 +37,7 @@
 #' identifying minimal wavelength sets that maintain predictive performance.
 #'
 #' CARS runs as its authors' code runs it (libPLS's `carspls`, with the
-#' randomised sampling of Li et al. 2009) on at most 150 cluster
+#' randomized sampling of Li et al. 2009) on at most 150 cluster
 #' representatives of the selected columns (correlation clustering), after
 #' dropping near-constant columns (a variance not finite, zero, or at most a
 #' hundred-millionth of the median band's), for 50 iterations. Each iteration
@@ -250,7 +250,7 @@ prep.step_select_cars <- function(x, training, info = NULL, ...) {
   ## Stage 3: Run CARS
   ## ---------------------------------------------------------------------------
   ## As the authors' code runs it (libPLS's carspls, with the paper's
-  ## randomised sampling; Li et al. 2009). Each iteration fits PLS on a Monte
+  ## randomized sampling; Li et al. 2009). Each iteration fits PLS on a Monte
   ## Carlo sample of the rows, using the bands entering it, only to weight
   ## them: the coefficients weight the bands afresh, the exponentially
   ## decreasing function keeps the K most heavily weighted (EDF), and

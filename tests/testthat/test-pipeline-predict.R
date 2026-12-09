@@ -485,7 +485,7 @@ describe("predict.horizons_fit() - schema gate", {
 ## ---------------------------------------------------------------------------
 ## A model trained with masked columns
 ## ---------------------------------------------------------------------------
-## Its transform reads the masked columns beside the modelled ones, so new
+## Its transform reads the masked columns beside the modeled ones, so new
 ## data must carry them; new data that masks a column the model was trained
 ## on is refused.
 
@@ -507,7 +507,7 @@ describe("predict.horizons_fit() - a model trained with masked columns", {
     if (length(masked)) mask_axis_columns(hd, masked) else hd
   }
 
-  it("records the modelled columns as its schema, and needs the masked ones in new data too", {
+  it("records the modeled columns as its schema, and needs the masked ones in new data too", {
 
     expect_identical(masked_fit$models$predictor_schema,
                      setdiff(grep("^wn_", names(new_df), value = TRUE), masked_cols))
@@ -876,7 +876,7 @@ describe("check_predict_dots()", {
 ## A row flagged on arrival, or non-finite after a configuration's recipe, is
 ## returned as NA in every column and named in one flagged warning; no engine,
 ## forest or distance sees it (conditions.md, rows are removed only where
-## modelling happens).
+## modeling happens).
 
 describe("predict.horizons_fit() - one row of new_data", {
 
@@ -1110,7 +1110,7 @@ describe("predict.horizons_fit() - empirical coverage", {
 
   it("achieves approximately nominal coverage on held-out data", {
 
-    ## Hold out a labelled test set the model never saw, predict 90% intervals,
+    ## Hold out a labeled test set the model never saw, predict 90% intervals,
     ## and check the fraction covered is in a tolerance band around 0.90. This
     ## is the test that would catch a double-transform scale bug or a broken
     ## conformal margin. Data-size gated for safety.
@@ -1757,7 +1757,7 @@ describe("ensure_predict_namespaces() - per-model coverage", {
     ## regardless of what else the object stores.
     expect_no_error(ensure_predict_namespaces(obj, config_ids = "cfg_rf"))
 
-    ## An unscoped check (every stored config, the pre-fix behaviour) aborts
+    ## An unscoped check (every stored config, the pre-fix behavior) aborts
     ## naming mars's package even though only cfg_rf was ever requested.
     expect_error(
       ensure_predict_namespaces(obj, config_ids = c("cfg_rf", "cfg_mars")),

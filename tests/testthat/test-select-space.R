@@ -81,7 +81,7 @@ test_that("transform_similarity(snv = FALSE, derivative = 0) is the identity", {
 })
 
 
-test_that("transform_similarity() honours window, poly and the second derivative", {
+test_that("transform_similarity() honors window, poly and the second derivative", {
 
   fx <- select_fixture(n_pool = 30)
   pm <- axis_matrix(fx$pool)
@@ -392,7 +392,7 @@ test_that("build_similarity_space() records the settings its transform used", {
 
 #' A matrix with singular values we chose, so the retained count is known
 #'
-#' Column-centred by construction (the left singular vectors of a centred
+#' Column-centered by construction (the left singular vectors of a centered
 #' matrix are themselves mean-zero), so `prcomp()`'s sdev is `d` up to the
 #' shared factor `sqrt(n - 1)` and `sdev / sdev[1]` is exactly `d / d[1]`.
 #' @noRd
@@ -474,8 +474,8 @@ test_that("sdev_floor never empties the space and never adds components", {
 
 test_that("a pool with no spread is refused, whether ncomp is a count or a proportion", {
 
-  ## Identical rows centre to zero, so no component has spread. Small
-  ## integers keep the centring exact on any platform.
+  ## Identical rows center to zero, so no component has spread. Small
+  ## integers keep the centering exact on any platform.
   M  <- matrix(rep(seq_len(20), each = 10), nrow = 10,
                dimnames = list(sprintf("D%02d", seq_len(10)), NULL))
   wn <- seq(4000, by = -4, length.out = ncol(M))
@@ -499,7 +499,7 @@ test_that("the default floor trims the fixture's variance-chosen set", {
   none <- space_on(pm$matrix, pm$wavenumbers, sdev_floor = 0)
   dflt <- space_on(pm$matrix, pm$wavenumbers)
 
-  ## Today's behaviour, exactly, at sdev_floor = 0
+  ## Today's behavior, exactly, at sdev_floor = 0
   ref <- reference_space(pm$matrix, pm$wavenumbers)
   expect_identical(none$ncomp, ref$ncomp)
   expect_identical(none$ncomp_variance, ref$ncomp)

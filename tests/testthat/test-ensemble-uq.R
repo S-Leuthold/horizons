@@ -229,7 +229,7 @@ describe("fit_ensemble_uq() - fold honesty and Route B", {
   it("the calibration partition differs from the tuning partition (Route B)", {
 
     ## xgb: a meta-learner that draws folds of its own, for its out-of-fold
-    ## pass (and its tuning, when optimised)
+    ## pass (and its tuning, when optimized)
     ens_ref <- ens_built("xgb")
     uq  <- ens_ref$ensemble$uq
     oof <- build_oof_matrix(ens_ref, ens_ref$ensemble$weights$member)
@@ -784,7 +784,7 @@ describe("predict.horizons_ensemble() - CV+ intervals", {
 ## On real signal the penalized engine must assign non-zero member weights;
 ## intercept-only (all coefs 0) is the degenerate failure the synthetic data
 ## produced and is NOT acceptable here. These read the grid's penalized
-## optimize = TRUE build; a memoised build is shared only within one process,
+## optimize = TRUE build; a memoized build is shared only within one process,
 ## so every reader of it sits in this file.
 
 describe("ensemble() penalized - non-degenerate on real signal", {
