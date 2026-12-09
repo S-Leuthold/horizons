@@ -930,9 +930,6 @@ describe("evaluate() - the run's files without an output_dir", {
     skip_unless_slow_tier()
     skip_on_cran()
     skip_if_dev_package()
-    skip_if(.Platform$OS.type == "windows", paste0(
-      "an interrupted run's directory can be left on Windows while a cancelled task still holds its file ",
-      "(https://github.com/S-Leuthold/horizons/issues/304)"))
 
     obj <- make_eval_object(n = 60, n_configs = 4)
     obj$config$configs$model <- "plsr"
@@ -953,6 +950,66 @@ describe("evaluate() - the run's files without an output_dir", {
 
     expect_identical(got, "interrupted")
     expect_identical(left(), before)
+
+  })
+
+})
+
+describe("remove_run_paths()", {
+
+  ## A file in a directory without write permission, which unlink() cannot
+  ## remove, standing in for a run file a daemon holds open on Windows.
+  ## Skipped where permissions do not stop a deletion (Windows, or root).
+  locked_file <- function(.env = parent.frame()) {
+    dir  <- withr::local_tempdir(.local_envir = .env)
+    file <- file.path(dir, "payload.rds")
+    writeLines("x", file)
+    Sys.chmod(dir, "555")
+    withr::defer(Sys.chmod(dir, "755"), envir = .env)
+    unlink(file)
+    if (!file.exists(file)) skip("permissions do not stop a deletion here")
+    list(dir = dir, file = file)
+  }
+
+  it("removes files and directories with their contents at once, and raises nothing for a path already gone", {
+
+    dir  <- withr::local_tempdir()
+    file <- file.path(dir, "payload.rds")
+    sub  <- file.path(dir, "run")
+    dir.create(sub)
+    writeLines("x", file)
+    writeLines("x", file.path(sub, "fold-1.rds"))
+
+    expect_no_condition(remove_run_paths(c(file, sub, file.path(dir, "never-made")), wait = 0))
+    expect_false(file.exists(file))
+    expect_false(dir.exists(sub))
+
+  })
+
+  it("keeps trying while a path cannot be removed, and removes it once it can", {
+
+    locked <- locked_file()
+
+    ## The file can be removed half a second after the process starts
+    unlock <- callr::r_bg(function(dir) { Sys.sleep(0.5); Sys.chmod(dir, "755") }, args = list(dir = locked$dir))
+    withr::defer(unlock$kill())
+
+    expect_no_condition(remove_run_paths(locked$file, wait = 30))
+    expect_false(file.exists(locked$file))
+
+  })
+
+  it("gives up once its wait has passed, raising nothing and leaving the path", {
+
+    locked <- locked_file()
+
+    t0 <- Sys.time()
+    expect_no_condition(remove_run_paths(locked$file, wait = 0.5))
+    took <- as.numeric(Sys.time() - t0, units = "secs")
+
+    expect_true(file.exists(locked$file))
+    expect_gte(took, 0.5)
+    expect_lt(took, 5)
 
   })
 

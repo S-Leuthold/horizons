@@ -1138,7 +1138,7 @@ evaluate <- function(x,
     tempfile("horizons-run-")
   }
 
-  if (is.null(output_dir) && !is.null(run_dir)) on.exit(unlink(run_dir, recursive = TRUE), add = TRUE)
+  if (is.null(output_dir) && !is.null(run_dir)) on.exit(remove_run_paths(run_dir), add = TRUE)
 
   ## -----------------------------------------------------------------------
   ## Step 7c: The configs axis's payload
@@ -2171,9 +2171,9 @@ run_files_dir <- function(output_dir) {
 #'
 #' @description
 #' Called as `evaluate()` exits, however it exits, so it raises nothing: a
-#' file already gone is left so, and on Windows a file a daemon still has
-#' open is not removed, and stays until the next call into `output_dir`
-#' removes it ([clear_run_files()]).
+#' file already gone is left so, and on Windows a file a daemon still holds
+#' past the wait for its release ([remove_run_paths()]) stays until the next
+#' call into `output_dir` removes it ([clear_run_files()]).
 #'
 #' @param path The file.
 #' @return `NULL`, invisibly.
@@ -2181,8 +2181,39 @@ run_files_dir <- function(output_dir) {
 #' @noRd
 remove_run_file <- function(path) {
 
-  unlink(path)
+  remove_run_paths(path)
   remove_empty_dir(dirname(path))
+
+}
+
+#' Remove run files, waiting briefly for a daemon to let go of them
+#'
+#' @description
+#' Called as `evaluate()` exits, however it exits, so it raises nothing. On
+#' an interrupt or a stop, the dispatch window cancels the tasks in flight
+#' before this runs ([dispatch_units()]), but a cancelled task can still have
+#' a run file open for a moment, and Windows does not delete a file another
+#' process holds open. So the removal is tried again every
+#' `DISPATCH_POLL_SECONDS` until the paths are gone or `wait` seconds have
+#' passed. Elsewhere the first try removes them, so nothing waits. A path
+#' still there after the wait stays: under `tempdir()` until R exits, in
+#' `output_dir` until the next call into it removes it ([clear_run_files()]).
+#'
+#' @param paths Character. Files, or directories, which go with their
+#'   contents.
+#' @param wait Numeric(1). Seconds to keep trying.
+#' @return `NULL`, invisibly.
+#' @keywords internal
+#' @noRd
+remove_run_paths <- function(paths, wait = RUN_FILES_RELEASE_SECONDS) {
+
+  deadline <- Sys.time() + wait
+
+  repeat {
+    unlink(paths, recursive = TRUE)
+    if (!any(file.exists(paths)) || Sys.time() >= deadline) return(invisible(NULL))
+    Sys.sleep(DISPATCH_POLL_SECONDS)
+  }
 
 }
 
@@ -2198,7 +2229,8 @@ remove_run_file <- function(path) {
 #' call removes its own payload as it exits, and its fold preparations once
 #' every configuration has its row, by this clearing keeping nothing, so
 #' these are left by a call that was interrupted or killed, or on Windows by
-#' one whose daemon still had the file open. Any other file in `tmp/` is
+#' one whose daemon held the file past the wait for its release
+#' ([remove_run_paths()]). Any other file in `tmp/` is
 #' left alone; the directory goes when it is left empty.
 #'
 #' @param output_dir The run's `output_dir`.
