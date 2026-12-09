@@ -829,7 +829,7 @@ describe("evaluate() - saying what the inner daemons did", {
 
 describe("evaluate() - the run's files without an output_dir", {
 
-  it("keeps the payload and the fold preparations in a directory of its own under tempdir(), which the tasks read, and removes it as it returns", {
+  it("keeps the payload and the fold preparations in a directory of its own under tempdir(), which the tasks read, and removes it in one removal as it returns", {
 
     ## Each task runs here as it is sent; a configuration's task records,
     ## as it is sent, the payload's path, the fold preparations' directory
@@ -852,6 +852,14 @@ describe("evaluate() - the run's files without an output_dir", {
       }
       list(data = eval(.expr, .args))
     }, .package = "mirai")
+
+    ## Every removal evaluate() makes as it exits, which still runs
+    removed           <- list()
+    real_remove_paths <- remove_run_paths
+    local_mocked_bindings(remove_run_paths = function(paths, wait = RUN_FILES_RELEASE_SECONDS) {
+      removed[[length(removed) + 1L]] <<- paths
+      real_remove_paths(paths, wait)
+    })
 
     obj <- make_eval_object(n = 60, n_configs = 4)
     obj$config$configs$model                  <- "plsr"
@@ -882,6 +890,11 @@ describe("evaluate() - the run's files without an output_dir", {
     expect_identical(nrow(result$evaluation$results), 4L)
     expect_false(dir.exists(dir))
     expect_identical(left(), before)
+
+    ## by one removal, the directory's, which takes the payload with it, so
+    ## a held file is waited on once
+    expect_length(removed, 1L)
+    expect_identical(basename(removed[[1]]), basename(dir))
 
   })
 
@@ -930,9 +943,6 @@ describe("evaluate() - the run's files without an output_dir", {
     skip_unless_slow_tier()
     skip_on_cran()
     skip_if_dev_package()
-    skip_if(.Platform$OS.type == "windows", paste0(
-      "an interrupted run's directory can be left on Windows while a cancelled task still holds its file ",
-      "(https://github.com/S-Leuthold/horizons/issues/304)"))
 
     obj <- make_eval_object(n = 60, n_configs = 4)
     obj$config$configs$model <- "plsr"
@@ -953,6 +963,66 @@ describe("evaluate() - the run's files without an output_dir", {
 
     expect_identical(got, "interrupted")
     expect_identical(left(), before)
+
+  })
+
+})
+
+describe("remove_run_paths()", {
+
+  ## A file in a directory without write permission, which unlink() cannot
+  ## remove, standing in for a run file a daemon holds open on Windows.
+  ## Skipped where permissions do not stop a deletion (Windows, or root).
+  locked_file <- function(.env = parent.frame()) {
+    dir  <- withr::local_tempdir(.local_envir = .env)
+    file <- file.path(dir, "payload.rds")
+    writeLines("x", file)
+    Sys.chmod(dir, "555")
+    withr::defer(Sys.chmod(dir, "755"), envir = .env)
+    unlink(file)
+    if (!file.exists(file)) skip("permissions do not stop a deletion here")
+    list(dir = dir, file = file)
+  }
+
+  it("removes files and directories with their contents at once, and raises nothing for a path already gone", {
+
+    dir  <- withr::local_tempdir()
+    file <- file.path(dir, "payload.rds")
+    sub  <- file.path(dir, "run")
+    dir.create(sub)
+    writeLines("x", file)
+    writeLines("x", file.path(sub, "fold-1.rds"))
+
+    expect_no_condition(remove_run_paths(c(file, sub, file.path(dir, "never-made")), wait = 0))
+    expect_false(file.exists(file))
+    expect_false(dir.exists(sub))
+
+  })
+
+  it("keeps trying while a path cannot be removed, and removes it once it can", {
+
+    locked <- locked_file()
+
+    ## The file can be removed half a second after the process starts
+    unlock <- callr::r_bg(function(dir) { Sys.sleep(0.5); Sys.chmod(dir, "755") }, args = list(dir = locked$dir))
+    withr::defer(unlock$kill())
+
+    expect_no_condition(with_deadline(remove_run_paths(locked$file, wait = 10), 20))
+    expect_false(file.exists(locked$file))
+
+  })
+
+  it("gives up once its wait has passed, raising nothing and leaving the path", {
+
+    locked <- locked_file()
+
+    t0 <- Sys.time()
+    expect_no_condition(with_deadline(remove_run_paths(locked$file, wait = 0.5), 10))
+    took <- as.numeric(Sys.time() - t0, units = "secs")
+
+    expect_true(file.exists(locked$file))
+    expect_gte(took, 0.5)
+    expect_lt(took, 5)
 
   })
 

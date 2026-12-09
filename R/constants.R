@@ -544,6 +544,12 @@ PROCESS_DIED <- "The process horizons started for"
 # hours.
 DISPATCH_POLL_SECONDS <- 0.1
 
+# Seconds evaluate() keeps trying to remove its run files as it exits, while
+# a canceled task still holds one open, which only Windows refuses to delete
+# (remove_run_paths(), R/pipeline-evaluate.R). Elsewhere the first try
+# removes them, so nothing waits.
+RUN_FILES_RELEASE_SECONDS <- 5
+
 # Seconds a configuration's inner daemons have to connect once launched on
 # its daemon (start_inner_daemons(), R/utils-parallel.R); past it the
 # configuration runs its folds on its own daemon, with a note. They connect
