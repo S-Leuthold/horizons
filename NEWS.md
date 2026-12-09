@@ -1,5 +1,7 @@
 # horizons (development version)
 
+* `print()`, `summary()` and `spectra()`'s column detection read wavenumber names in scientific notation as the validator does, so such an axis shows its range and is detected whole; a header mixing `4e3` with `3998` no longer keeps `4e3` as metadata (#307).
+* `select_training(isolate = TRUE)` no longer passes on a warning from reading horizons' own DESCRIPTION after the package was removed from its library mid-session (#308).
 * Help pages, roxygen and messages now use American spelling. Function names, arguments and the values horizons records are unchanged.
 * On Windows, an interrupted parallel `evaluate()` without an `output_dir` no longer leaves its temporary directory behind; it waits up to five seconds for canceled tasks to release the run's files (#304).
 
