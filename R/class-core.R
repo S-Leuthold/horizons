@@ -3596,20 +3596,20 @@ print.horizons_data <- function(x, ...) {
     # Predictors with wavenumber range
     if (!is.null(x$data$n_predictors) && x$data$n_predictors > 0) {
 
-      ## The range is the axis's, masked bands included, and the masked
-      ## columns are counted beside the predictors
-      predictor_vars <- axis_columns(x$data$role_map)
-      wn_candidates  <- predictor_vars[grepl("^(wn_)?[0-9.]+$", predictor_vars)]
-      wn_values      <- as.numeric(gsub("^wn_", "", wn_candidates))
+      ## The range is the axis's, masked bands included, read as every
+      ## reader reads it (axis_wavenumbers()), and the masked columns are
+      ## counted beside the predictors
+      axis_wn        <- axis_wavenumbers(x)
+      axis_wn        <- axis_wn[!is.na(axis_wn)]
       n_masked       <- length(masked_columns(x$data$role_map))
       masked_str     <- if (n_masked > 0) paste0(", ", n_masked, " masked") else ""
 
       has_more <- has_outcome || has_responses
       branch   <- if (has_more) "\u251C\u2500" else "\u2514\u2500"
 
-      if (length(wn_values) > 0) {
+      if (length(axis_wn) > 0) {
 
-        wn_range  <- range(wn_values)
+        wn_range  <- range(axis_wn)
         range_str <- paste0(" (", wn_range[2], "\u2013", wn_range[1], " cm\u207B\u00B9", masked_str, ")")
         cat(paste0("   ", branch, " Predictors: ", x$data$n_predictors, range_str, "\n"))
 
@@ -3877,19 +3877,19 @@ summary.horizons_data <- function(object, ...) {
 
     if (!is.null(x$data$n_predictors) && x$data$n_predictors > 0) {
 
-      ## The range and step are the axis's, masked bands included, and the
-      ## masked columns are counted beside the predictors
-      predictor_vars <- axis_columns(x$data$role_map)
-      wn_candidates  <- predictor_vars[grepl("^(wn_)?[0-9.]+$", predictor_vars)]
-      wn_values      <- as.numeric(gsub("^wn_", "", wn_candidates))
+      ## The range and step are the axis's, masked bands included, read as
+      ## every reader reads it (axis_wavenumbers()), and the masked columns
+      ## are counted beside the predictors
+      axis_wn        <- axis_wavenumbers(x)
+      axis_wn        <- axis_wn[!is.na(axis_wn)]
       n_masked       <- length(masked_columns(x$data$role_map))
 
       cat(paste0("   \u251C\u2500 Predictors: ", x$data$n_predictors,
                  if (n_masked > 0) paste0(" (", n_masked, " masked)"), "\n"))
 
-      if (length(wn_values) > 1) {
+      if (length(axis_wn) > 1) {
 
-        wn_range <- range(wn_values)
+        wn_range <- range(axis_wn)
 
         ### The axis's spacing as every other reader takes it, the median
         ### step, so a drifted first step does not stand for the axis

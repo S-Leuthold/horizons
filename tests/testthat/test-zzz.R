@@ -140,5 +140,14 @@ describe("read_built()", {
 
   })
 
+  it("reads NA, raising nothing, when the DESCRIPTION cannot be opened, as after the package is removed from its library (#308)", {
+
+    dir <- withr::local_tempdir()
+
+    expect_no_condition(built <- read_built(dir))
+    expect_identical(built, NA_character_)
+
+  })
+
 })
 

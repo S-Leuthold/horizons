@@ -1448,6 +1448,22 @@ test_that("print() and summary() count the masked columns beside the predictors,
 
 })
 
+test_that("print() and summary() give the axis's range for wavenumbers named in scientific notation, as the validator reads them (#307)", {
+
+  d <- data.frame(sample_id = c("a", "b", "c"),
+                  `4e3` = c(0.1, 0.2, 0.3), `3.998e3` = c(0.2, 0.3, 0.4), `3.996e3` = c(0.3, 0.4, 0.5),
+                  check.names = FALSE)
+  obj <- spectra(d, wavelength_cols = c("4e3", "3.998e3", "3.996e3"), verbose = FALSE)
+
+  printed <- capture.output(print(obj))
+  summed  <- capture.output(summary(obj))
+
+  expect_true(any(grepl("Predictors: 3 (4000–3996 cm⁻¹)", printed, fixed = TRUE)))
+  expect_true(any(grepl("Range: 4000–3996 cm⁻¹", summed, fixed = TRUE)))
+  expect_true(any(grepl("Step: 2 cm⁻¹", summed, fixed = TRUE)))
+
+})
+
 test_that("summary() gives the axis's spacing, the median step, not the step between its first two columns", {
 
   ## A 4 cm-1 step at the top of the axis, then 2 cm-1 down to 3900
