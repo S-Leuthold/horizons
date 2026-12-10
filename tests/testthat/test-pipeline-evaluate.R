@@ -3119,19 +3119,25 @@ describe("evaluate() - tuning-settings provenance", {
     obj    <- ck$value$obj
     tmpdir <- ck$dir
 
-    first <- ck$value$first
-    expect_true(all(vapply(first$evaluation$results$settings, `[[`, character(1), "metric") == "rmse"))
+    first    <- ck$value$first
+    recorded <- vapply(first$evaluation$results$settings, function(s) s[["metric"]] %||% NA_character_,
+                       character(1))
+    expect_identical(unique(recorded), "rmse")
 
     ## The metric chose each row's hyperparameters, so a row tuned by
-    ## another is another configuration's choice, refused as every setting is
-    err <- tryCatch(
+    ## another is another configuration's choice, refused as every setting
+    ## is. The call runs inside the expectation, so a resume that should have
+    ## refused fails the expectations below rather than erroring.
+    err <- NULL
+    expect_no_error(err <- tryCatch(
       suppressWarnings(evaluate(obj, prune = FALSE, metric = "rpd", seed = 42L,
                                 control = control_horizons(output_dir = tmpdir))),
       horizons_error_input = function(e) e
-    )
+    ))
 
     expect_s3_class(err, "horizons_error_input")
-    expect_match(flat_message(err), "metric = rmse (this run: rpd)", fixed = TRUE)
+    expect_match(if (inherits(err, "condition")) flat_message(err) else "",
+                 "metric = rmse (this run: rpd)", fixed = TRUE)
 
     caught <- collect_warnings(
       evaluate(obj, prune = FALSE, metric = "rmse", seed = 42L, control = control_horizons(output_dir = tmpdir))
