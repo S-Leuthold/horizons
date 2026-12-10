@@ -82,6 +82,120 @@ make_signal_spectra <- function(n, n_wn = 10, outcome_noise = 0.4) {
 
 
 ## ---------------------------------------------------------------------------
+## Synthetic spectra whose sites and regions carry shared signal
+## ---------------------------------------------------------------------------
+
+#' Synthetic spectra from sites grouped into regions, for tests of grouped
+#' resampling and of evaluation by group. Rows come in sites of `site_sizes`
+#' rows each, in site order, and site `i` belongs to region
+#' `((i - 1) %% n_regions) + 1`. `lone_site = TRUE` appends one site of a
+#' single row, which falls in the first region beside other sites.
+#'
+#' Each row has the shape make_signal_spectra() gives (a shared baseline and
+#' a peak whose height varies by row) and the same within-site outcome,
+#' 1 + 2 * height plus uniform noise within `outcome_noise`. On top of that,
+#' each region and each site raises one band of its own by 0.15, five times
+#' the band noise, and shifts the outcome: each site sits `site_effect` above
+#' or below its region's level, and each region `region_effect` above or
+#' below. The sites' signs are shuffled inside each region, so every region
+#' with two or more sites holds a site above and a site below, and the
+#' regions' signs are shuffled the same way, so both occur. A constant
+#' `site_effect + region_effect` keeps the outcome positive, inside the
+#' default outcome_range.
+#'
+#' What makes it a grouped fixture: a model learns a site's effect from the
+#' site's band only when that site's other rows are in training. For a site
+#' it has never seen, the band held only noise in training, so the site's
+#' effect cannot be predicted from the other sites, and a random split scores
+#' better than one that keeps each site, or each region, whole.
+#'
+#' What it promises, and test-helper-fixtures.R holds it to: at the default
+#' sizes, with or without the one-row site, a linear model and a random
+#' forest on raw spectra score worse under site-grouped five-fold,
+#' leave-one-site-out and leave-region-out splits than under random
+#' five-fold. It promises nothing at other sizes, and nothing about the order
+#' of leave-region-out against leave-site-out, which depends on how the data
+#' are built. Setting `site_effect` to zero alone does not remove the gap,
+#' since a model reads part of a region's effect off its sites' bands and a
+#' held-out site loses that part.
+#'
+#' The axis is derived from the groups, not chosen: the four bands at each
+#' edge that the default window trims (DEFAULT_SG_WINDOW, 9), the peak's
+#' flank, apex and flank, then a band per region and a band per site, so 27
+#' bands at the defaults and 28 with the one-row site. Draws from the
+#' session's random stream, so the caller seeds it. Returns `spectra`, a
+#' matrix named on the fixtures' wavenumber axis; `outcome`; `site` and
+#' `region`, one label per row; `within`, the within-site part of the
+#' outcome; and `site_effect` and `region_effect`, each site's and each
+#' region's shift, named by label.
+make_grouped_spectra <- function(site_sizes = c(5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 16, 24),
+                                 n_regions = 4, lone_site = FALSE,
+                                 site_effect = 1, region_effect = 1,
+                                 outcome_noise = 0.4) {
+
+  stopifnot(length(site_sizes) >= n_regions)
+
+  ## Sites in row order, each in one region
+  if (lone_site) site_sizes <- c(site_sizes, 1)
+  n_sites   <- length(site_sizes)
+  n         <- sum(site_sizes)
+  region_of <- (seq_len(n_sites) - 1) %% n_regions + 1
+  site_ix   <- rep(seq_len(n_sites), times = site_sizes)
+  region_ix <- region_of[site_ix]
+
+  ## The axis: 4 trimmed bands ((DEFAULT_SG_WINDOW - 1) / 2), the peak's
+  ## flank, apex (band 6) and flank, a band per region, a band per site, and
+  ## 4 trimmed bands
+  n_wn        <- 4 + 3 + n_regions + n_sites + 4
+  band        <- seq_len(n_wn)
+  region_band <- 7 + seq_len(n_regions)
+  site_band   <- 7 + n_regions + seq_len(n_sites)
+
+  baseline <- cos(pi * (band - 1) / (n_wn - 1))
+  peak     <- exp(-(band - 6)^2 / 2)
+  height   <- stats::runif(n)
+
+  ## Signs alternate from a random start and are then shuffled, so any two or
+  ## more groups hold both. sample.int() keeps a group of one from being read
+  ## as sample(n).
+  shuffle <- function(x) x[sample.int(length(x))]
+  signs   <- function(k) shuffle(rep_len(shuffle(c(-1, 1)), k))
+
+  site_sign <- numeric(n_sites)
+  for (r in seq_len(n_regions)) {
+    in_region            <- which(region_of == r)
+    site_sign[in_region] <- signs(length(in_region))
+  }
+  region_sign <- signs(n_regions)
+
+  ## Each row raises its region's band and its site's band
+  marks <- matrix(0, n, n_wn)
+  marks[cbind(seq_len(n), region_band[region_ix])] <- 0.15
+  marks[cbind(seq_len(n), site_band[site_ix])]     <- 0.15
+
+  spectra <- outer(rep(1, n), baseline) + outer(height, peak) + marks +
+    matrix(stats::rnorm(n * n_wn, sd = 0.03), nrow = n)
+  colnames(spectra) <- paste0("wn_", seq(4000, by = -2, length.out = n_wn))
+
+  within        <- 1 + 2 * height + stats::runif(n, -outcome_noise, outcome_noise)
+  site_shift    <- site_effect * site_sign
+  region_shift  <- region_effect * region_sign
+  site_labels   <- sprintf("site_%02d", seq_len(n_sites))
+  region_labels <- sprintf("region_%d", seq_len(n_regions))
+
+  list(spectra       = spectra,
+       outcome       = site_effect + region_effect + within +
+                       site_shift[site_ix] + region_shift[region_ix],
+       site          = site_labels[site_ix],
+       region        = region_labels[region_ix],
+       within        = within,
+       site_effect   = stats::setNames(site_shift, site_labels),
+       region_effect = stats::setNames(region_shift, region_labels))
+
+}
+
+
+## ---------------------------------------------------------------------------
 ## Evaluate Test Object
 ## ---------------------------------------------------------------------------
 
