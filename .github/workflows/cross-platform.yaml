@@ -1,0 +1,182 @@
+# The parallel layer end to end on Windows and macOS
+# (.github/scripts/parallel-end-to-end.R): evaluate(), fit() and predict() on
+# mirai daemons at each workers_per_config width, compared with the same run
+# made sequentially; an interrupted run and its resume; the inner daemons'
+# start-up; and the engine contract tests. R-CMD-check.yaml runs the suite on
+# Linux only, and processes, signals and library paths are where the
+# platforms differ. Public data only: 500 KSSL samples from OSSL, downloaded
+# on first use and cached between runs.
+#
+# Runs on GitHub's hosted runners (windows-latest: 4 cores, 16 GB; macos-latest:
+# 3 cores, 7 GB, arm64; macos-26-intel: x64, for when the arm64 runners are
+# short) and takes from about 30 minutes to two and a half hours. It installs
+# horizons from the checked-out source, so a run checks the code it was
+# started on. It runs:
+#   - by hand from the Actions tab, with the branch, tag or SHA and the runner;
+#   - on a pull request that changes the check's own files, on windows-latest
+#     and macos-latest;
+#   - on a push to development that changes a path listed in
+#     .github/slow-tier-paths.txt (the list R-CMD-check.yaml's "Decide tier"
+#     step reads, matched the same way), on windows-latest and macos-latest,
+#     so each such merge gets its own run.
+# The summary (each check PASS, FAIL, SKIP or INFO) and the log come back as
+# an artifact named for the runner.
+
+name: cross-platform
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or SHA to check out and install (empty: the branch the run starts from)'
+        type: string
+        default: ''
+      os:
+        description: 'The runner'
+        type: choice
+        options:
+          - windows-latest
+          - macos-latest
+          - macos-26-intel
+        default: windows-latest
+  pull_request:
+    branches: [main, development]
+    paths:
+      - '.github/scripts/parallel-end-to-end.R'
+      - '.github/workflows/cross-platform.yaml'
+  push:
+    branches: [development]
+
+permissions: read-all
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      os: ${{ steps.decide.outputs.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Decide whether to run, and where
+        id: decide
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          OS_INPUT: ${{ inputs.os }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          ## --------------------------------------------------------------------
+          run=true
+          listed=""
+          os='["windows-latest", "macos-latest"]'
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            os="[\"$OS_INPUT\"]"
+            why="Started by hand, on $OS_INPUT."
+          elif [ "$EVENT" = "pull_request" ]; then
+            why="The pull request changes the check's own files."
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] ||
+               ! git fetch -q --depth=1 origin "$BEFORE" ||
+               ! changed=$(git diff --name-only "$BEFORE" "$AFTER"); then
+            why="The push's changed files could not be listed, so the check runs."
+          else
+            listed=$(printf '%s\n' "$changed" |
+              grep -E -f <(grep -v -e '^#' -e '^[[:space:]]*$' .github/slow-tier-paths.txt) || true)
+            if [ -n "$listed" ]; then
+              why="The push changes files on .github/slow-tier-paths.txt:"
+            else
+              run=false
+              why="The push changes no file on .github/slow-tier-paths.txt."
+            fi
+          fi
+
+          echo "Run: $run. $why"
+          if [ -n "$listed" ]; then printf '  %s\n' $listed; fi
+          {
+            echo "### Cross-platform check: $([ "$run" = true ] && echo runs || echo skipped)"
+            echo
+            echo "$why"
+            if [ -n "$listed" ]; then echo; printf -- '- `%s`\n' $listed; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    needs: decide
+    if: needs.decide.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.decide.outputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set paths
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then T="$(cygpath -m "$RUNNER_TEMP")"; else T="$RUNNER_TEMP"; fi
+          mkdir -p "$T/horizons-e2e" "$T/horizons-cache"
+          echo "HORIZONS_E2E_OUT=$T/horizons-e2e" >> "$GITHUB_ENV"
+          echo "HORIZONS_E2E_CACHE=$T/horizons-cache" >> "$GITHUB_ENV"
+
+      # The KSSL library is built from OSSL's files on first use. horizons
+      # rebuilds a cached library that an earlier build of the package made,
+      # so an older cache restored here is safe.
+      - name: Restore the KSSL library
+        id: kssl
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/horizons-cache
+          key: kssl-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('R/select-library.R') }}
+          restore-keys: kssl-${{ runner.os }}-${{ runner.arch }}-
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      # Imports and Suggests: the check needs callr, ps, RhpcBLASctl and
+      # Cubist, and the engine contract every engine's packages.
+      - uses: r-lib/actions/setup-r-dependencies@v2
+
+      - name: Install horizons from the checkout
+        run: |
+          R CMD INSTALL .
+          git log -1 --format='Checked out: %H %s'
+          Rscript -e 'print(sessionInfo()); for (p in c("horizons", "mirai", "nanonext", "tune", "callr", "processx", "rules", "Cubist", "ps", "testthat")) cat(p, as.character(packageVersion(p)), "\n")'
+
+      - name: The parallel layer end to end
+        run: Rscript .github/scripts/parallel-end-to-end.R 2>&1 | tee "$HORIZONS_E2E_OUT/run.log"
+
+      # Saved whether or not the checks passed, once the library is built,
+      # so a failing run doesn't make the next one download it again.
+      - name: Is the KSSL library built?
+        id: built
+        if: always() && steps.kssl.outputs.cache-hit != 'true'
+        run: |
+          if ls "$HORIZONS_E2E_CACHE"/kssl_*.qs2 > /dev/null 2>&1; then built=true; else built=false; fi
+          echo "built=$built" >> "$GITHUB_OUTPUT"
+
+      - name: Save the KSSL library
+        if: always() && steps.built.outputs.built == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/horizons-cache
+          key: ${{ steps.kssl.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-platform-${{ matrix.os }}
+          path: ${{ runner.temp }}/horizons-e2e/
