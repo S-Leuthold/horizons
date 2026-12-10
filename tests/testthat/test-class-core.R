@@ -3533,21 +3533,21 @@ test_that("summary() gives the best configuration with its model, its CV and tes
   fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
   ev       <- fx$evaluation
   best_row <- ev$results[ev$results$config_id == ev$best_config, ]
-  expect_identical(fx$config$configs$model[fx$config$configs$config_id == ev$best_config], "rf")
+  expect_identical(fx$config$configs$model[fx$config$configs$config_id == ev$best_config], "plsr")
   expect_identical(fx$models$results$status, rep("success", 3))
-  expect_identical(ev$rank_metric, "rpd")
+  expect_identical(ev$rank_metric, "rmse")
 
   ## The best configuration: the CV value of the rank metric, which ranked
   ## it, beside its held-out test value, each labeled, then its other test
   ## metrics, labeled as test metrics
   section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
-  at      <- which(section == paste0("   ├─ Best: ", ev$best_config, " (Random Forest)"))
+  at      <- which(section == paste0("   ├─ Best: ", ev$best_config, " (PLS)"))
 
   expect_length(at, 1)
   expect_identical(section[at + 1:2],
-                   c(paste0("   │     ├─ CV RPD = ", round(best_row$cv_rpd, 3),
-                            " (test RPD = ", round(best_row$rpd, 3), ")"),
-                     paste0("   │     └─ Test RMSE = ", round(best_row$rmse, 3),
+                   c(paste0("   │     ├─ CV RMSE = ", round(best_row$cv_rmse, 3),
+                            " (test RMSE = ", round(best_row$rmse, 3), ")"),
+                     paste0("   │     └─ Test RPD = ", round(best_row$rpd, 3),
                             ", R² = ", round(best_row$rsq_trad, 3),
                             ", CCC = ", round(best_row$ccc, 3))))
 
