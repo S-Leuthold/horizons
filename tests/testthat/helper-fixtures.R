@@ -123,12 +123,11 @@ make_signal_spectra <- function(n, n_wn = 10, outcome_noise = 0.4) {
 #' the (DEFAULT_SG_WINDOW - 1) / 2 bands at each edge that the window trims
 #' (four at a window of 9), the peak's flank, apex and flank, then a band
 #' per region and a band per site, so 27 bands at the defaults and 28 with
-#' the one-row site. Draws from the
-#' session's random stream, so the caller seeds it. Returns `spectra`, a
-#' matrix named on the fixtures' wavenumber axis; `outcome`; `site` and
-#' `region`, one label per row; `within`, the within-site part of the
-#' outcome; and `site_effect` and `region_effect`, each site's and each
-#' region's shift, named by label.
+#' the one-row site. Draws from the session's random stream, so the caller
+#' seeds it. Returns `spectra`, a matrix named on the fixtures' wavenumber
+#' axis; `outcome`; `site` and `region`, one label per row; `within`, the
+#' within-site part of the outcome; and `site_effect` and `region_effect`,
+#' each site's and each region's shift, named by label.
 make_grouped_spectra <- function(site_sizes = c(5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 16, 24),
                                  n_regions = 4, lone_site = FALSE,
                                  site_effect = 1, region_effect = 1,
