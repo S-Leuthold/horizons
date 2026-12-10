@@ -1,6 +1,9 @@
-# Paths whose change turns the slow tier on for a pull request (R-CMD-check.yaml,
-# "Decide tier"). One extended regular expression per line, matched against
-# each changed file's path from the repository root. Lines starting with # and
+# Paths whose change is risky enough for the longer checks. Two workflows read
+# this list: R-CMD-check.yaml ("Decide tier") turns the slow tier on for a pull
+# request that changes one, and cross-platform.yaml ("Decide whether to run,
+# and where") runs the Windows and macOS check on a push to development that
+# changes one. One extended regular expression per line, matched against each
+# changed file's path from the repository root. Lines starting with # and
 # blank lines are ignored.
 ^R/pipeline-fit\.R$
 ^R/fit-(single-config|uq|warmstart)\.R$
@@ -20,7 +23,9 @@
 ^R/isolated-engines\.R$
 ^R/utils-models\.R$
 ^R/pls-engine\.R$
+^R/zzz\.R$
 ^tests/testthat/helper-.*\.R$
+^tests/testthat/test-engine-contract\.R$
 ^tests/testthat/fixtures/
 ^tests/testthat\.R$
 ^DESCRIPTION$
