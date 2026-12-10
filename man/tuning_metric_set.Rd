@@ -7,7 +7,8 @@
 tuning_metric_set(
   transformation,
   metrics = names(METRICS),
-  outcome_range = DEFAULT_OUTCOME_RANGE
+  outcome_range = DEFAULT_OUTCOME_RANGE,
+  first = NULL
 )
 }
 \arguments{
@@ -21,6 +22,10 @@ any of \code{names(METRICS)}. Default every one, in \code{METRICS}' order.}
 \item{outcome_range}{Numeric length-2 vector. The outcome's physical range,
 which the estimate is clamped to, as \code{\link[=back_transform_predictions]{back_transform_predictions()}} clamps
 every scored prediction, whatever the transformation. Default \code{c(0, Inf)}.}
+
+\item{first}{Character(1) or \code{NULL}. A metric to put at the head of the
+set, the others following in \code{metrics}' order: the one the search
+optimizes. \code{NULL} (default) keeps \code{metrics}' order.}
 }
 \value{
 A \code{yardstick} metric set.
@@ -61,8 +66,10 @@ This factory compensates for the seam; it does not remove it.
 
 Metric names and directions are preserved exactly (\code{.metric == "rmse"}
 stays \code{"rmse"}, \code{rpd} stays \code{"maximize"}), so callers that select or rank
-by name need no change. The first metric in \code{metrics} is the one
-\code{tune_bayes()} optimizes; keep \code{"rmse"} first where that matters.
+by name need no change. The first metric of the set is the one
+\code{tune_bayes()} optimizes, in its own direction, and the one its
+\code{no_improve} rule reads; \code{first} puts the metric that chooses the
+hyperparameters there.
 }
 \seealso{
 \code{\link[=back_transform_predictions]{back_transform_predictions()}}, \code{\link[=compute_original_scale_metrics]{compute_original_scale_metrics()}}

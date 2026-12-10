@@ -255,8 +255,10 @@ ccc <- yardstick::new_numeric_metric(
 #'
 #' Metric names and directions are preserved exactly (`.metric == "rmse"`
 #' stays `"rmse"`, `rpd` stays `"maximize"`), so callers that select or rank
-#' by name need no change. The first metric in `metrics` is the one
-#' `tune_bayes()` optimizes; keep `"rmse"` first where that matters.
+#' by name need no change. The first metric of the set is the one
+#' `tune_bayes()` optimizes, in its own direction, and the one its
+#' `no_improve` rule reads; `first` puts the metric that chooses the
+#' hyperparameters there.
 #'
 #' @param transformation Character scalar: `"none"`, `"log"`, `"log10"` or
 #'   `"sqrt"`. The same vocabulary as [back_transform_predictions()]; the door
@@ -266,13 +268,17 @@ ccc <- yardstick::new_numeric_metric(
 #' @param outcome_range Numeric length-2 vector. The outcome's physical range,
 #'   which the estimate is clamped to, as [back_transform_predictions()] clamps
 #'   every scored prediction, whatever the transformation. Default `c(0, Inf)`.
+#' @param first Character(1) or `NULL`. A metric to put at the head of the
+#'   set, the others following in `metrics`' order: the one the search
+#'   optimizes. `NULL` (default) keeps `metrics`' order.
 #'
 #' @return A `yardstick` metric set.
 #' @seealso [back_transform_predictions()], [compute_original_scale_metrics()]
 #' @keywords internal
 tuning_metric_set <- function(transformation,
                               metrics       = names(METRICS),
-                              outcome_range = DEFAULT_OUTCOME_RANGE) {
+                              outcome_range = DEFAULT_OUTCOME_RANGE,
+                              first         = NULL) {
 
   ### The transformation comes from the configuration grid, which the door
   ### validators check against VALID_TRANSFORMATIONS (#234). The rebinding
@@ -281,6 +287,9 @@ tuning_metric_set <- function(transformation,
   ### replaces would carry the caller's frame, training data and all, into
   ### every copy tune serializes to a worker.
   transformation <- tolower(as.character(transformation))
+
+  ### The metric that chooses leads, since tune's search optimizes the first
+  if (!is.null(first)) metrics <- c(first, setdiff(metrics, first))
 
   ### Each metric's function; its direction is METRICS'
   registry <- list(

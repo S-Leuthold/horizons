@@ -880,7 +880,10 @@ abort_tune_failure <- function(results, what, call = rlang::caller_env()) {
 ## fold is left out instead, as scikit-learn leaves out one whose mean is NaN.
 ## A model that fails on a fold for every candidate leaves its configuration
 ## none to choose from, so it fails. (A recipe step that fails on a fold
-## fails the fold's prep, in the unit, before tune runs.)
+## fails the fold's prep, in the unit, before tune runs.) The folds are
+## counted on the metric that does the choosing: a candidate scored on every
+## fold can still lack rsq or ccc on one whose predictions were constant, and
+## tune would compare it on the folds that have it.
 
 #' A metric's mean and standard error over the folds
 #'
@@ -998,17 +1001,70 @@ cv_na_line <- function(metrics, n_metrics) {
 #' The candidates of a tune result scored on every fold
 #'
 #' @param results A tune result (grid or Bayesian).
+#' @param metric Character(1). The metric the candidates are compared on,
+#'   whose value each needs on every fold. `rmse` is `NA` on a fold only when
+#'   the fit made no predictions there, so counted on it the question is only
+#'   whether each fold was scored; `rsq` and `ccc` are also undefined on a
+#'   fold whose predictions were constant.
 #' @param n_folds Integer(1). The folds drawn.
-#' @return Character: their `.config`s. Counted on `rmse`, which is `NA` on a
-#'   fold only when the fit made no predictions there; a metric undefined on
-#'   a fold whose predictions were constant (`rsq`) is not a failure.
+#' @return Character: their `.config`s.
 #' @keywords internal
 #' @noRd
-complete_configs <- function(results, n_folds) {
+complete_configs <- function(results, metric, n_folds) {
 
   panel <- config_metrics(results)
 
-  panel$.config[panel$.metric == "rmse" & panel$n == n_folds]
+  panel$.config[panel$.metric == metric & panel$n == n_folds]
+
+}
+
+#' The fold rule's words for a candidate without a metric on every fold
+#'
+#' @description
+#' Under `rmse`, which is `NA` on a fold only when the fit made no
+#' predictions there, a candidate without it was not "scored on every fold",
+#' as the messages have always said. Under any other metric the messages
+#' name it, and say why for `rsq` and `ccc`, which can be undefined on a fold
+#' the fit made predictions on.
+#'
+#' @param metric Character(1). The metric the candidates are compared on.
+#' @return List with `scored` (`"scored on every fold"`, or `"scored on every
+#'   fold by <metric>"`) and `why` (Character(1), or `NULL`).
+#' @keywords internal
+#' @noRd
+fold_rule_words <- function(metric) {
+
+  list(
+    scored = if (identical(metric, "rmse")) "scored on every fold" else paste0("scored on every fold by ", metric),
+    why    = if (metric %in% c("rsq", "ccc")) {
+      paste0(metric, " is undefined on a fold whose predictions are constant")
+    }
+  )
+
+}
+
+#' Fail a unit whose candidates none has the metric on every fold
+#'
+#' @description
+#' The fold rule (#101) read under the metric that chooses: with no
+#' candidate to choose from, the configuration, member or meta-learner
+#' fails, with tune's cause when it kept one, rather than falling back to
+#' another metric.
+#'
+#' @param results The tune result.
+#' @param metric Character(1). The metric the candidates are compared on.
+#' @param what Character(1). The candidates, e.g. `"grid candidate"`.
+#' @param call The frame the failure reports.
+#' @return Does not return; aborts as [abort_tune_failure()] does.
+#' @keywords internal
+#' @noRd
+abort_none_complete <- function(results, metric, what, call = rlang::caller_env()) {
+
+  words <- fold_rule_words(metric)
+
+  abort_tune_failure(results,
+                     paste0("no ", what, " was ", words$scored, if (!is.null(words$why)) paste0(": ", words$why)),
+                     call = call)
 
 }
 
@@ -1017,11 +1073,13 @@ complete_configs <- function(results, n_folds) {
 #' @description
 #' tune's own order and tie rule, as `tune::select_best()` applies them
 #' (`tune::show_best()` with every candidate), restricted to the candidates
-#' scored on every fold. Under `debug` a candidate missing a fold stops the
-#' call rather than being left out, since leaving it out is containment.
+#' with `metric` on every fold ([complete_configs()]). Under `debug` a
+#' candidate missing a fold stops the call rather than being left out, since
+#' leaving it out is containment.
 #'
 #' @param results A tune result (grid or Bayesian).
-#' @param metric Character(1). The metric to order by.
+#' @param metric Character(1). The metric to order by, in its own direction,
+#'   and to count the folds on.
 #' @param n_folds Integer(1). The folds drawn.
 #' @param debug Logical(1).
 #' @return `tune::show_best()`'s rows, possibly none.
@@ -1030,7 +1088,7 @@ complete_configs <- function(results, n_folds) {
 rank_complete <- function(results, metric, n_folds, debug = FALSE) {
 
   ranked   <- tune::show_best(results, metric = metric, n = Inf)
-  complete <- ranked$.config %in% complete_configs(results, n_folds)
+  complete <- ranked$.config %in% complete_configs(results, metric, n_folds)
 
   if (debug && !all(complete)) {
 
@@ -1070,6 +1128,9 @@ select_complete <- function(results, metric, n_folds, debug = FALSE) {
 #' `n_dropped`.
 #'
 #' @param results The tune result the hyperparameters were chosen from.
+#' @param metric Character(1). The metric they were chosen by, which the
+#'   folds are counted on and the note names when it is not `rmse`
+#'   ([fold_rule_words()]).
 #' @param n_folds Integer(1). The folds drawn.
 #' @param n_grid Integer(1). The candidates in the grid `tune_grid()` ran.
 #' @param n_dropped Integer(1). Candidates the Bayesian search proposed and
@@ -1078,7 +1139,7 @@ select_complete <- function(results, metric, n_folds, debug = FALSE) {
 #'   fold.
 #' @keywords internal
 #' @noRd
-incomplete_note <- function(results, n_folds, n_grid, n_dropped = 0L) {
+incomplete_note <- function(results, metric, n_folds, n_grid, n_dropped = 0L) {
 
   scored <- config_metrics(results)$.config
   all    <- unique(scored)
@@ -1092,16 +1153,18 @@ incomplete_note <- function(results, n_folds, n_grid, n_dropped = 0L) {
   }
   n_unscored <- max(as.integer(n_grid) - length(in_grid), 0L) + n_dropped
 
-  n_out <- length(setdiff(all, complete_configs(results, n_folds))) + n_unscored
+  n_out <- length(setdiff(all, complete_configs(results, metric, n_folds))) + n_unscored
   n_all <- length(all) + n_unscored
 
   if (n_out == 0) return(NULL)
 
   cause <- tune_failure_cause(results)
+  words <- fold_rule_words(metric)
 
   paste0(n_out, " of ", n_all, " candidate", if (n_all != 1) "s",
          if (n_out == 1) " was" else " were",
-         " left out of the choice of hyperparameters, not being scored on every fold",
+         " left out of the choice of hyperparameters, not being ", words$scored,
+         if (!is.null(words$why)) paste0(" (", words$why, ")"),
          if (!is.null(cause)) paste0(": ", cause), ".")
 
 }

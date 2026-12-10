@@ -6,7 +6,7 @@
 \usage{
 evaluate(
   x,
-  metric = "rpd",
+  metric = "rmse",
   prune = TRUE,
   prune_threshold = 1,
   seed = NULL,
@@ -17,12 +17,16 @@ evaluate(
 \item{x}{A \code{horizons_data} object with \code{config$configs} populated by
 \code{configure()}.}
 
-\item{metric}{Character. Metric for ranking configurations. One of
-\code{"rpd"}, \code{"rsq"}, \code{"rmse"}, \code{"rrmse"}, \code{"ccc"}, \code{"mae"}. Ranking uses
-the cross-validated value of that metric at each config's selected
-hyperparameters (\verb{evaluation$results$cv_<metric>}); the test-set columns
-are reported but never used for selection, so they remain honest
-held-out estimates. Default \code{"rpd"}.}
+\item{metric}{Character. The metric that chooses each configuration's
+hyperparameters and ranks the configurations. One of \code{"rmse"},
+\code{"rrmse"}, \code{"rsq"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"}. The Bayesian search
+optimizes it, the candidate best on it is kept, and the configurations
+are ranked by its cross-validated value at those hyperparameters
+(\verb{evaluation$results$cv_<metric>}); the test-set columns are reported
+but never used for selection, so they remain honest held-out estimates.
+It is recorded as \code{evaluation$rank_metric}, and \code{\link[=fit]{fit()}} ranks by it
+unless given another. The prune gate reads RPD whatever it is. Default
+\code{"rmse"}.}
 
 \item{prune}{Logical. If TRUE, skip Bayesian optimization for configs
 whose grid-search RPD falls below \code{prune_threshold}. When there is no
@@ -102,9 +106,9 @@ since both were built on the evaluation it replaces.
 \description{
 Evaluates all model configurations from \code{configure()} against held-out test
 data. Each configuration is tuned via grid search (optionally followed by
-Bayesian optimization), evaluated on the test set, and ranked by the
-specified metric. The best configuration is stored for downstream use by
-\code{fit()}.
+Bayesian optimization), evaluated on the test set, and ranked; one metric
+does both the tuning and the ranking. The best configuration is stored for
+downstream use by \code{fit()}.
 }
 \details{
 The train/test split and the folds are drawn at random over rows,
@@ -139,7 +143,7 @@ this run's training data (the outcome, the sample ids, which columns hold
 the \code{id}, \code{outcome} and \code{predictor} roles, and the outcome and predictor
 values) and tuned with this run's settings
 (\code{cv_folds}, \code{grid_size}, \code{bayesian_iter}, the tuning ranges and the
-weight budget \code{max_weights} \code{configure()} recorded, \code{prune},
+weight budget \code{max_weights} \code{configure()} recorded, \code{metric}, \code{prune},
 \code{prune_threshold} when pruning, \code{seed},
 \code{control_horizons(no_improve = )}, and \code{configure()}'s \code{sg_window},
 \code{pca_threshold} and \code{outcome_range}), this run's response trim
@@ -498,11 +502,14 @@ configuration that reads that preparation, with the step's own class and
 words; one that fails only inside the final fit is
 reproduced by prepping the recipe once on the training part. A failure
 tune keeps only as text (a model's fit failing inside tuning) is
-\code{horizons_error_run}. A hyperparameter candidate scored on fewer
-cross-validation folds than were drawn takes no part in the prune gate or
-the choice of hyperparameters, and a configuration with no grid candidate
-scored on every fold fails; a \verb{cv_*} mean is kept only when it covers
-every fold, so every ranked value is on the same folds (#101). A
+\code{horizons_error_run}. A hyperparameter candidate without a value of
+\code{metric} on every cross-validation fold drawn (a fold its model failed
+on, or, for \code{"rsq"} and \code{"ccc"}, one whose predictions were constant)
+takes no part in the choice of hyperparameters, nor one without RPD on
+every fold in the prune gate, and a configuration with no grid candidate
+that has \code{metric} on every fold fails, its message naming the metric; a
+\verb{cv_*} mean is kept only when it covers every fold, so every ranked value
+is on the same folds (#101). A
 configuration whose final fit on the training part fails is failed too
 (#102). An error that is not the
 configuration's own (an input or dependency error, or a bug in horizons)

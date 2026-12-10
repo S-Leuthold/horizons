@@ -3,9 +3,9 @@
 #' @description
 #' Evaluates all model configurations from `configure()` against held-out test
 #' data. Each configuration is tuned via grid search (optionally followed by
-#' Bayesian optimization), evaluated on the test set, and ranked by the
-#' specified metric. The best configuration is stored for downstream use by
-#' `fit()`.
+#' Bayesian optimization), evaluated on the test set, and ranked; one metric
+#' does both the tuning and the ranking. The best configuration is stored for
+#' downstream use by `fit()`.
 #'
 #' @details
 #' The train/test split and the folds are drawn at random over rows,
@@ -15,12 +15,16 @@
 #'
 #' @param x A `horizons_data` object with `config$configs` populated by
 #'   `configure()`.
-#' @param metric Character. Metric for ranking configurations. One of
-#'   `"rpd"`, `"rsq"`, `"rmse"`, `"rrmse"`, `"ccc"`, `"mae"`. Ranking uses
-#'   the cross-validated value of that metric at each config's selected
-#'   hyperparameters (`evaluation$results$cv_<metric>`); the test-set columns
-#'   are reported but never used for selection, so they remain honest
-#'   held-out estimates. Default `"rpd"`.
+#' @param metric Character. The metric that chooses each configuration's
+#'   hyperparameters and ranks the configurations. One of `"rmse"`,
+#'   `"rrmse"`, `"rsq"`, `"ccc"`, `"rpd"`, `"mae"`. The Bayesian search
+#'   optimizes it, the candidate best on it is kept, and the configurations
+#'   are ranked by its cross-validated value at those hyperparameters
+#'   (`evaluation$results$cv_<metric>`); the test-set columns are reported
+#'   but never used for selection, so they remain honest held-out estimates.
+#'   It is recorded as `evaluation$rank_metric`, and [fit()] ranks by it
+#'   unless given another. The prune gate reads RPD whatever it is. Default
+#'   `"rmse"`.
 #' @param prune Logical. If TRUE, skip Bayesian optimization for configs
 #'   whose grid-search RPD falls below `prune_threshold`. When there is no
 #'   Bayesian stage there is nothing to skip, so the config is not pruned:
@@ -81,7 +85,7 @@
 #'   the `id`, `outcome` and `predictor` roles, and the outcome and predictor
 #'   values) and tuned with this run's settings
 #'   (`cv_folds`, `grid_size`, `bayesian_iter`, the tuning ranges and the
-#'   weight budget `max_weights` `configure()` recorded, `prune`,
+#'   weight budget `max_weights` `configure()` recorded, `metric`, `prune`,
 #'   `prune_threshold` when pruning, `seed`,
 #'   `control_horizons(no_improve = )`, and `configure()`'s `sg_window`,
 #'   `pca_threshold` and `outcome_range`), this run's response trim
@@ -432,11 +436,14 @@
 #' words; one that fails only inside the final fit is
 #' reproduced by prepping the recipe once on the training part. A failure
 #' tune keeps only as text (a model's fit failing inside tuning) is
-#' `horizons_error_run`. A hyperparameter candidate scored on fewer
-#' cross-validation folds than were drawn takes no part in the prune gate or
-#' the choice of hyperparameters, and a configuration with no grid candidate
-#' scored on every fold fails; a `cv_*` mean is kept only when it covers
-#' every fold, so every ranked value is on the same folds (#101). A
+#' `horizons_error_run`. A hyperparameter candidate without a value of
+#' `metric` on every cross-validation fold drawn (a fold its model failed
+#' on, or, for `"rsq"` and `"ccc"`, one whose predictions were constant)
+#' takes no part in the choice of hyperparameters, nor one without RPD on
+#' every fold in the prune gate, and a configuration with no grid candidate
+#' that has `metric` on every fold fails, its message naming the metric; a
+#' `cv_*` mean is kept only when it covers every fold, so every ranked value
+#' is on the same folds (#101). A
 #' configuration whose final fit on the training part fails is failed too
 #' (#102). An error that is not the
 #' configuration's own (an input or dependency error, or a bug in horizons)
@@ -552,7 +559,7 @@
 #'
 #' @export
 evaluate <- function(x,
-                     metric          = "rpd",
+                     metric          = "rmse",
                      prune           = TRUE,
                      prune_threshold = 1.0,
                      seed            = NULL,
@@ -859,12 +866,10 @@ evaluate <- function(x,
   ## The data fingerprint says which rows a checkpoint was scored on, not how
   ## it was tuned: the same rows re-run with another grid_size into the same
   ## output_dir resumed the old results silently (#42). This list is the one
-  ## place a setting is added. The metric is absent on purpose: every row
-  ## carries all six cv_ columns and the ranking is recomputed on each run, so
-  ## changing it cannot make a row stale. So is the layout
-  ## (control_horizons(workers_per_config = , optimize_order = )), which the
-  ## results do not depend on. Isolation is recorded below it, for the grids
-  ## it changes.
+  ## place a setting is added. The layout is absent on purpose
+  ## (control_horizons(workers_per_config = , optimize_order = )), since the
+  ## results do not depend on it. Isolation is recorded below it, for the
+  ## grids it changes.
 
   settings <- eval_settings(
     cv_folds        = cv_folds,
@@ -882,6 +887,10 @@ evaluate <- function(x,
     ## (search_budget()) is the package's, not a setting: a change to it
     ## bumps SCORING_SCHEMA, so older rows are re-evaluated
     no_improve      = control$no_improve,
+    ## The metric that chose each row's hyperparameters: a row tuned by
+    ## another holds hyperparameters chosen by it, so a resume under one
+    ## refuses, as under every setting here
+    metric          = metric,
     prune           = prune,
     ## Read only when pruning, so it cannot have changed a row otherwise.
     prune_threshold = if (isTRUE(prune)) prune_threshold else NA_real_,
@@ -1207,6 +1216,7 @@ evaluate <- function(x,
       sg_window       = recipe_cfg$sg_window,
       pca_threshold   = recipe_cfg$pca_threshold,
       outcome_range   = outcome_range,
+      metric          = metric,
       data_fp         = data_fp,
       settings        = settings,
       fold_cache_dir  = abs_run_dir,
@@ -1398,6 +1408,7 @@ evaluate <- function(x,
         tune_ranges     = tune_ranges,
         max_weights     = max_weights,
         no_improve      = control$no_improve,
+        metric          = metric,
         prune           = prune,
         prune_threshold = prune_threshold,
         allow_par       = axis$tune_allow_par,
@@ -1627,7 +1638,7 @@ evaluate <- function(x,
   if (is.na(best_config_id)) {
 
     ## The lines are rendered already, so each is substituted as text
-    reason <- unranked_reason(all_results, metric, "`evaluate(metric = )` or `fit(metric = )`")
+    reason <- unranked_reason(all_results, metric, "`fit(metric = )`, or `evaluate(metric = )` to tune by it too,")
 
     log_warning(collector, "skipped", c(
       "No configuration could be ranked, so the evaluation has no {.field best_config}: {reason[1]}",
@@ -4636,6 +4647,7 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
       tune_ranges      = shared$tune_ranges,
       max_weights      = shared$max_weights,
       no_improve       = shared$no_improve,
+      metric           = shared$metric,
       prune            = shared$prune,
       prune_threshold  = shared$prune_threshold,
       allow_par        = on_inner,

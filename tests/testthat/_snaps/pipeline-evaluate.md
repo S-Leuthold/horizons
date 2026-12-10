@@ -28,7 +28,7 @@
       │     └─ ✗ 0.1s
       │
       │  Results: 1 success, 1 pruned, 1 failed
-      └─ Best: cfg_001 (Random Forest) — CV RPD = 2.373 (test RPD = 2.123)
+      └─ Best: cfg_001 (Random Forest) — CV RMSE = 0.75 (test RMSE = 0.5)
       ──────────────────────────────────────────────────────────────
 
 ---
@@ -57,6 +57,6 @@
       │     └─ ✗ 0.1s
       │
       │  Results: 1 success, 1 pruned, 1 failed
-      └─ Best: cfg_001 (Random Forest) — CV RPD = 2.373 (test RPD = 2.123)
+      └─ Best: cfg_001 (Random Forest) — CV RMSE = 0.75 (test RMSE = 0.5)
       ──────────────────────────────────────────────────────────────
 

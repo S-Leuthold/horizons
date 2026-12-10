@@ -947,7 +947,7 @@ describe("choose_member_params()", {
   }
 
   incumbent <- tibble::tibble(penalty = 0.1)
-  choose    <- function(incumbent_rmse, ...) choose_member_params(scored(incumbent_rmse), incumbent, 3L, ...)
+  choose    <- function(incumbent_rmse, ...) choose_member_params(scored(incumbent_rmse), incumbent, "rmse", 3L, ...)
 
   it("keeps evaluate()'s point unless the best candidate leads it by more than one of the best's standard errors", {
 
@@ -999,11 +999,43 @@ describe("choose_member_params()", {
   it("chooses as select_complete() does, recording no move, with no incumbent", {
 
     res <- scored(LEAD_BASE + 0.5 * LEAD_SE)
-    got <- choose_member_params(res, NULL, 3L)
+    got <- choose_member_params(res, NULL, "rmse", 3L)
 
     expect_identical(got$best_params, select_complete(res, "rmse", 3L))
     expect_identical(got$moved, NA)
     expect_identical(got$gain, NA_real_)
+
+  })
+
+  it("takes the lead in the metric's own direction, so on a metric to maximize it moves past the margin and stays inside it", {
+
+    ## The same grid scored by a metric to maximize: the fold values are the
+    ## RMSE scorer's turned over (10 minus them), so the best candidate is
+    ## penalty 0.2 with the same standard error, and the incumbent trails it
+    ## by the same lead. Read as written for a metric to minimize, the lead
+    ## would be negative and the incumbent would never move.
+    on_rpd <- function(incumbent_rmse) {
+      res <- scored(incumbent_rmse)
+      for (f in seq_len(nrow(res))) {
+        m       <- res$.metrics[[f]]
+        flipped <- m[m$.metric == "rmse", , drop = FALSE]
+        flipped$.metric   <- "rpd"
+        flipped$.estimate <- 10 - flipped$.estimate
+        res$.metrics[[f]] <- dplyr::bind_rows(m, flipped)
+      }
+      attr(res, "metrics") <- yardstick::metric_set(yardstick::rmse, rpd)
+      res
+    }
+
+    moves <- choose_member_params(on_rpd(LEAD_BASE + 1.1 * LEAD_SE), incumbent, "rpd", 3L)
+    expect_true(moves$moved)
+    expect_identical(moves$best_params$penalty, 0.2)
+    expect_equal(moves$gain, 1.1)
+
+    stays <- choose_member_params(on_rpd(LEAD_BASE + 0.9 * LEAD_SE), incumbent, "rpd", 3L)
+    expect_false(stays$moved)
+    expect_identical(stays$best_params$penalty, 0.1)
+    expect_equal(stays$gain, 0.9)
 
   })
 

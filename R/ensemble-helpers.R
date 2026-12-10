@@ -521,15 +521,14 @@ fit_tuned_meta_learner <- function(object,
     })
 
     ## rank_metric is one of names(METRICS), which the fit validator at
-    ## ensemble()'s door checks.
+    ## ensemble()'s door checks. It chooses, as it chose the members, among
+    ## the candidates with it on every fold.
 
     best <- unit_step("select_best", select_complete(tune_res, rank_metric, n_folds, debug))
 
     if (nrow(best) == 0) {
 
-      unit_step("select_best", abort_tune_failure(
-        tune_res, "no meta-learner candidate was scored on every fold"
-      ))
+      unit_step("select_best", abort_none_complete(tune_res, rank_metric, "meta-learner candidate"))
 
     }
 
@@ -551,7 +550,7 @@ fit_tuned_meta_learner <- function(object,
 
     }
 
-    left_out <- incomplete_note(tune_res, n_folds, nrow(grid))
+    left_out <- incomplete_note(tune_res, rank_metric, n_folds, nrow(grid))
 
     if (!is.null(left_out)) {
 

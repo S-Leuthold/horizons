@@ -75,6 +75,13 @@
 #'   Bayesian iterations without improvement after which it stops
 #'   (`control_horizons(no_improve = )`, which `fit()` reads). Default
 #'   `BAYES_NO_IMPROVE_DEFAULT`.
+#' @param metric Character(1). The metric the re-tune chooses by, one of
+#'   `names(METRICS)`: `fit()`'s ranking metric. It leads the re-tune's
+#'   metric set, so its Bayesian search optimizes it, and the member keeps
+#'   `evaluate()`'s hyperparameters unless a candidate leads them on it by
+#'   the margin (`choose_member_params()`). A cold start tunes by it. The
+#'   out-of-fold pass and the degradation check do not read it. Default
+#'   `DEFAULT_METRIC`.
 #' @param compute_uq Logical. Whether to train UQ components.
 #' @param compute_ad Logical. Whether to fit the applicability domain, on the
 #'   same calibration set as UQ.
@@ -169,6 +176,7 @@ fit_single_config <- function(config_row,
                               tune_ranges         = TUNE_RANGES,
                               max_weights         = DEFAULT_MAX_WEIGHTS,
                               no_improve          = BAYES_NO_IMPROVE_DEFAULT,
+                              metric              = DEFAULT_METRIC,
                               compute_uq          = FALSE,
                               compute_ad          = FALSE,
                               allow_par           = FALSE,
@@ -346,10 +354,10 @@ fit_single_config <- function(config_row,
 
     ## Scored on the original response scale, for the same reason as in
     ## evaluate_single_config(): the skip = TRUE transform never reaches tune's
-    ## assessment set. The re-tune selects on "rmse" by name, which the
-    ## factory preserves. See #49. Clamped to the outcome's range (#76).
-    tune_metrics <- tuning_metric_set(transformation, metrics = c("rmse", "rsq"),
-                                      outcome_range = outcome_range)
+    ## assessment set. See #49. The whole set, as evaluate() scores it, led by
+    ## the metric the re-tune chooses by, which its Bayesian search optimizes.
+    ## Clamped to the outcome's range (#76).
+    tune_metrics <- tuning_metric_set(transformation, outcome_range = outcome_range, first = metric)
 
     ## -----------------------------------------------------------------------
     ## Step 4: Warm-start re-tuning
@@ -403,6 +411,7 @@ fit_single_config <- function(config_row,
         bayesian_iter = search_iter,
         no_improve    = no_improve,
         metric_set    = tune_metrics,
+        metric        = metric,
         allow_par     = allow_par,
         debug         = debug,
         seed          = seed,
@@ -438,7 +447,7 @@ fit_single_config <- function(config_row,
 
       ## The candidates left out of the choice for a missing fold, the Bayesian
       ## search's dropped ones among them, as evaluate()'s row says (#101)
-      left_out <- unit_step("select_best", incomplete_note(retune$tune_results, n_folds,
+      left_out <- unit_step("select_best", incomplete_note(retune$tune_results, metric, n_folds,
                                                            nrow(retune$grid), retune$n_dropped))
 
       if (!is.null(left_out)) pin(left_out)
@@ -477,8 +486,10 @@ fit_single_config <- function(config_row,
 
       ## The fold rule (#101): the run is one candidate, so a fold it was not
       ## scored on fails the member rather than leaving its out-of-fold
-      ## predictions without that fold's rows
-      if (length(complete_configs(results, n_folds)) == 0) {
+      ## predictions without that fold's rows. Counted on rmse, which is NA
+      ## on a fold only when the fit made no predictions there: the question
+      ## is whether every fold has predictions, not which candidate is best.
+      if (length(complete_configs(results, "rmse", n_folds)) == 0) {
 
         abort_tune_failure(results, "out-of-fold predictions are missing for a fold")
 

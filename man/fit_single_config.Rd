@@ -17,6 +17,7 @@ fit_single_config(
   tune_ranges = TUNE_RANGES,
   max_weights = DEFAULT_MAX_WEIGHTS,
   no_improve = BAYES_NO_IMPROVE_DEFAULT,
+  metric = DEFAULT_METRIC,
   compute_uq = FALSE,
   compute_ad = FALSE,
   allow_par = FALSE,
@@ -89,6 +90,14 @@ searched under. Default \code{DEFAULT_MAX_WEIGHTS}.}
 Bayesian iterations without improvement after which it stops
 (\code{control_horizons(no_improve = )}, which \code{fit()} reads). Default
 \code{BAYES_NO_IMPROVE_DEFAULT}.}
+
+\item{metric}{Character(1). The metric the re-tune chooses by, one of
+\code{names(METRICS)}: \code{fit()}'s ranking metric. It leads the re-tune's
+metric set, so its Bayesian search optimizes it, and the member keeps
+\code{evaluate()}'s hyperparameters unless a candidate leads them on it by
+the margin (\code{choose_member_params()}). A cold start tunes by it. The
+out-of-fold pass and the degradation check do not read it. Default
+\code{DEFAULT_METRIC}.}
 
 \item{compute_uq}{Logical. Whether to train UQ components.}
 

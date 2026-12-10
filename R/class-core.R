@@ -2274,7 +2274,8 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #' 3. **best_config** (I5): a length-1 character, `NA` when no
 #'    configuration has the ranking metric, otherwise present in
 #'    `results$config_id` and in `x$config$configs$config_id`.
-#' 4. **rank_metric**: a length-1 character naming one of the six metrics.
+#' 4. **rank_metric**: a length-1 character naming one of the metrics of
+#'    `METRICS`: the one that chose the hyperparameters and ranked.
 #' 5. **split**: an `rsplit` (the train/test partition `fit()` reuses) whose
 #'    `data` holds exactly the id and outcome columns ([split_columns()]),
 #'    since the rows are `data$analysis`. A split carrying the modeling
@@ -2714,7 +2715,8 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #'    and `layout` are checked as `evaluation`'s are.
 #' 2. **workflows**: a non-empty named list; `n_models` equals its length.
 #' 3. **best_config**: a length-1 character that is one of the workflow keys.
-#' 4. **rank_metric**: a length-1 character naming one of the six metrics.
+#' 4. **rank_metric**: a length-1 character naming one of the metrics of
+#'    `METRICS`: the one the members were ranked, and re-tuned, by.
 #' 5. **predictor_schema**: a non-empty character vector (the training-axis
 #'    columns the predict() schema gate reads).
 #' 6. **response_bound** (the winsorization guardrail): a single finite
@@ -3690,7 +3692,7 @@ print.horizons_data <- function(x, ...) {
     ## Best line used to stay open on a fitted object, and Successful did
     ## whenever nothing succeeded.
     best_id   <- x$evaluation$best_config
-    metric    <- x$evaluation$rank_metric %||% "rmse"
+    metric    <- x$evaluation$rank_metric %||% DEFAULT_METRIC
     best_row  <- eval_res[eval_res$config_id %in% best_id, ]
     show_best <- n_success > 0 && length(best_id) == 1 &&
                    nrow(best_row) > 0 && metric %in% names(best_row)
@@ -4076,7 +4078,7 @@ summary.horizons_data <- function(object, ...) {
                n_pruned, " pruned, ",
                cli::col_red(paste0(n_failed, " failed")), "\n"))
 
-    metric <- x$evaluation$rank_metric %||% "rmse"
+    metric <- x$evaluation$rank_metric %||% DEFAULT_METRIC
     cat(paste0("   \u251C\u2500 Rank metric: ", toupper(metric), "\n"))
 
     ## Best config with metrics. NA when no configuration has the ranking

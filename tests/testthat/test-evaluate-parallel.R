@@ -117,7 +117,7 @@ describe("evaluate() parallel worker footprint", {
 
   })
 
-  it("carries the recipe settings, the outcome range, the ranges searched, the weight budget, the stopping rule, keep_traces and isolate in the payload and hands them to the config (#62, #76)", {
+  it("carries the recipe settings, the outcome range, the ranges searched, the weight budget, the stopping rule, the metric, keep_traces and isolate in the payload and hands them to the config (#62, #76)", {
 
     ## Run in-process: the worker body is an ordinary function, and what is
     ## under test is that it forwards shared$sg_window,
@@ -125,7 +125,7 @@ describe("evaluate() parallel worker footprint", {
     ## not the dispatch. evaluate_single_config() is replaced with a
     ## recorder, so nothing is tuned.
     expect_true(all(c("sg_window", "pca_threshold", "outcome_range", "tune_ranges", "max_weights", "no_improve",
-                      "keep_traces", "isolate") %in% horizons:::SHARED_ARG_NAMES))
+                      "metric", "keep_traces", "isolate") %in% horizons:::SHARED_ARG_NAMES))
 
     ## A debug run never dispatches, so debug is never sent
     expect_false("debug" %in% horizons:::SHARED_ARG_NAMES)
@@ -136,13 +136,14 @@ describe("evaluate() parallel worker footprint", {
     shared$tune_ranges <- list(committees = c(1, 8))
     shared$max_weights <- 20
     shared$no_improve  <- FALSE
+    shared$metric      <- "ccc"
 
     seen <- NULL
 
     testthat::local_mocked_bindings(
       evaluate_single_config = function(...) {
         seen <<- list(...)[c("sg_window", "pca_threshold", "outcome_range", "tune_ranges", "max_weights",
-                             "no_improve", "keep_traces", "isolate")]
+                             "no_improve", "metric", "keep_traces", "isolate")]
         tibble::tibble(config_id = "cfg_001", status = "failed")
       },
       .package = "horizons"
@@ -150,10 +151,12 @@ describe("evaluate() parallel worker footprint", {
 
     horizons:::evaluate_config_worker(1L, worker_payload_file(shared))
 
-    ## The outcome range rides the same payload (#76)
+    ## The outcome range rides the same payload (#76), and so does the metric
+    ## that chooses each configuration's hyperparameters
     expect_identical(seen, list(sg_window = 13L, pca_threshold = 0.9,
                                 outcome_range = c(-Inf, Inf), tune_ranges = list(committees = c(1, 8)),
-                                max_weights = 20, no_improve = FALSE, keep_traces = TRUE, isolate = FALSE))
+                                max_weights = 20, no_improve = FALSE, metric = "ccc", keep_traces = TRUE,
+                                isolate = FALSE))
 
   })
 
@@ -3221,7 +3224,10 @@ describe("monitor_evaluate()", {
       stats
     }
 
-    cv_text <- function(id) paste0(id, " RPD = ", round(res$cv_rpd[res$config_id == id], 3))
+    ## The run's metric, by which the monitor ranks and reports
+    metric  <- run$value$result$evaluation$rank_metric
+    cv_col  <- paste0("cv_", metric)
+    cv_text <- function(id) paste0(id, " ", toupper(metric), " = ", round(res[[cv_col]][res$config_id == id], 3))
 
     ## A start in the future, as a monitor whose clock runs behind the
     ## machine running evaluate() reads it: no rate and no ETA
@@ -3243,13 +3249,13 @@ describe("monitor_evaluate()", {
     saveRDS(failed, file.path(ckpt, "cfg_002.rds"))
 
     three <- snapshot_at(Sys.time() - 3600)
-    best  <- rank_configs_by_cv(res[res$config_id %in% c("cfg_001", "cfg_003"), ], "rpd")
+    best  <- rank_configs_by_cv(res[res$config_id %in% c("cfg_001", "cfg_003"), ], metric)
 
     expect_identical(three$pct, 75)
     expect_equal(three$rate, 3, tolerance = 0.01)
     expect_identical(three$eta, "40 min")
     expect_identical(three$best_config, best$config_id[1])
-    expect_identical(three$best_metric, best$cv_rpd[1])
+    expect_identical(three$best_metric, best[[cv_col]][1])
     expect_setequal(three$recent, c(cv_text("cfg_001"), "cfg_002 failed", cv_text("cfg_003")))
 
     ## Started half an hour ago: still a rate per hour

@@ -322,6 +322,23 @@ describe("tuning_metric_set()", {
 
   })
 
+  it("puts `first` at the head of the set, the rest in their order, since tune's search optimizes the first", {
+
+    for (m in names(METRICS)) {
+
+      ms <- tuning_metric_set("none", first = m)
+
+      expect_identical(names(attributes(ms)$metrics), c(m, setdiff(names(METRICS), m)), info = m)
+      expect_identical(attr(attributes(ms)$metrics[[1]], "direction"), METRICS[[m]], info = m)
+
+    }
+
+    ## The default metric leads the whole set as it stands
+    expect_identical(names(attributes(tuning_metric_set("none", first = DEFAULT_METRIC))$metrics),
+                     c(DEFAULT_METRIC, setdiff(names(METRICS), DEFAULT_METRIC)))
+
+  })
+
   it("is not a cross-scale comparison (the #49 regression)", {
 
     ## A near-perfect log-scale prediction. Scored cross-scale it looks poor,

@@ -91,8 +91,9 @@
 #' `control_horizons(no_improve = )` iterations in a row have not improved on
 #' its best. A space small enough is gridded whole instead (see "Cold start
 #' from one configuration"). The member then keeps `evaluate()`'s
-#' hyperparameters unless the best candidate scored on every fold has a CV
-#' RMSE lower than theirs by more than that candidate's standard error:
+#' hyperparameters unless the best candidate with the ranking metric on every
+#' fold leads them on it (its CV mean lower for a metric to minimize, higher
+#' for one to maximize) by more than that candidate's standard error:
 #' `tune::select_by_one_std_err()`'s bound, with `evaluate()`'s choice in the
 #' place of the simplest model. That choice was made on `evaluate()`'s folds
 #' and is scored once on `fit()`'s, a fresh draw, while the best candidate is
@@ -139,7 +140,8 @@
 #' iteration), each member recording the iterations its search began
 #' (`bayes_iter`) and why it ended (`bayes_stop`); how many members kept
 #' `evaluate()`'s hyperparameters, or that the re-tune was off, as it is by
-#' default (see "The re-tune"); and, on a cold start, what its Bayesian
+#' default (see "The re-tune"); that it ranks by another metric than
+#' `evaluate()` tuned by (see `metric`); and, on a cold start, what its Bayesian
 #' search ran (see "Cold start from one configuration"), warning with class
 #' `horizons_warning_input` when a `final_bayesian_iter` above 0, which a
 #' cold start does not read, was set. The folds are
@@ -196,7 +198,7 @@
 #' tuning: a space-filling grid of `grid_size` points, then a Bayesian search
 #' of `bayesian_iter` iterations ([configure()]), raised to ten points a
 #' tuned parameter and stopped by `control_horizons(no_improve = )` as in
-#' `evaluate()`, keeping the candidate with the lowest CV RMSE. At
+#' `evaluate()`, keeping the candidate best by `metric`. At
 #' `bayesian_iter = 0` it grids only, as `evaluate()` does. A cold start does
 #' not read `final_bayesian_iter`, the budget of the re-tune of `evaluate()`'s
 #' members: one above 0 is ignored, with a warning of class
@@ -232,15 +234,18 @@
 #'   starts cold (see "Cold start from one configuration").
 #' @param n_best Integer. Number of top configurations to fit. Default 5.
 #'   A cold start has one.
-#' @param metric Character or NULL. Metric for ranking the candidate
-#'   configs, by bare name: one of `"rpd"`, `"rsq"`, `"rmse"`, `"rrmse"`,
-#'   `"ccc"`, `"mae"`, or `fit()` aborts with class `horizons_error_input`.
-#'   If NULL, uses the rank_metric from `evaluate()`; on a cold start, where
-#'   there is nothing to rank and the metric is only recorded, the one a
-#'   cold-started fit recorded, else `"rpd"`. Ranking reads the
-#'   cross-validated value at each config's selected hyperparameters
-#'   (`evaluation$results$cv_<metric>`), never the test-set column, so the
-#'   test set stays held out from selection. Default NULL.
+#' @param metric Character or NULL. The metric `fit()` ranks the
+#'   configurations by, and its re-tune chooses hyperparameters by, by bare
+#'   name: one of `"rmse"`, `"rrmse"`, `"rsq"`, `"ccc"`, `"rpd"`, `"mae"`, or
+#'   `fit()` aborts with class `horizons_error_input`. If NULL, the metric
+#'   `evaluate()` tuned and ranked by (`evaluation$rank_metric`); on a cold
+#'   start, which tunes its one configuration by it, the one a cold-started
+#'   fit recorded, else `"rmse"`. Another metric than `evaluate()`'s ranks
+#'   the members by it at hyperparameters `evaluate()` chose by its own, and
+#'   `fit()` says so once, in the tree and as a note on the object's `log`.
+#'   Ranking reads the cross-validated value at each config's selected
+#'   hyperparameters (`evaluation$results$cv_<metric>`), never the test-set
+#'   column, so the test set stays held out from selection. Default NULL.
 #' @param compute_uq Logical. Train UQ components (quantile model +
 #'   conformal calibration). Default TRUE.
 #' @param compute_ad Logical. Compute applicability-domain metadata (centroid +
@@ -565,10 +570,11 @@ fit <- function(x,
 
   }
 
-  ## Determine ranking metric. The name stays bare ("rpd"); ranking reads the
-  ## cross-validated column cv_rpd, so members are chosen without touching
-  ## the test set (#50). The test-set metrics on the leaderboard remain
-  ## reported, and are honest precisely because they are not used here.
+  ## Determine ranking metric, which the re-tune also chooses by. The name
+  ## stays bare ("rmse"); ranking reads the cross-validated column cv_rmse,
+  ## so members are chosen without touching the test set (#50). The test-set
+  ## metrics on the leaderboard remain reported, and are honest precisely
+  ## because they are not used here.
   rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
 
   ## The candidates are evaluate()'s best_config candidates: the successes
@@ -698,6 +704,16 @@ fit <- function(x,
     )
 
   }
+
+  ## A metric other than the one evaluate() tuned by is the user's choice,
+  ## and has a consequence: the members are ranked by it at hyperparameters
+  ## chosen by the other. Said once, in the tree's header and as a note. A
+  ## cold start tunes by its own metric, so there is nothing to say.
+  metric_line <- if (!cold_start) {
+    metric_change_line(x$evaluation$rank_metric, rank_metric, retune = final_bayesian_iter > 0)
+  }
+
+  if (!is.null(metric_line)) log_note(collector, "{metric_line}")
 
   ## What a cold start's Bayesian search runs, for the log's note and the
   ## tree's header
@@ -921,6 +937,8 @@ fit <- function(x,
         nrow(eval_results), " configurations\n"
       ))
 
+      if (!is.null(metric_line)) cat(paste0("\u2502  ", cli::col_yellow(metric_line), "\n"))
+
       if (n_requested > n_available) {
 
         cat(paste0(
@@ -1093,6 +1111,7 @@ fit <- function(x,
     tune_ranges          = tuning$ranges,
     max_weights          = tuning$max_weights,
     no_improve           = control$no_improve,
+    metric               = rank_metric,
     compute_uq           = compute_uq,
     compute_ad           = compute_ad,
     seed                 = seed,
@@ -2239,6 +2258,43 @@ retune_kept_line <- function(moved) {
 
 
 ## ---------------------------------------------------------------------------
+## metric_change_line \u2014 fit() ranking by another metric than evaluate()'s
+## ---------------------------------------------------------------------------
+
+#' fit()'s line when it ranks by another metric than evaluate() tuned by
+#'
+#' @description
+#' `evaluate()` chose each configuration's hyperparameters by its metric,
+#' and `fit()` may rank, and re-tune, by another (`fit(metric = )`). That is
+#' the user's choice, so it is said in the tree and as a note rather than
+#' warned, with what it means for the members.
+#'
+#' @param tuned_by Character(1). The metric `evaluate()` tuned and ranked
+#'   by, `evaluation$rank_metric`.
+#' @param ranked_by Character(1). The metric `fit()` ranks by.
+#' @param retune Logical(1). Whether the members are re-tuned
+#'   (`final_bayesian_iter` above 0).
+#' @return Character(1), or `NULL` when the two are the same.
+#' @keywords internal
+#' @noRd
+metric_change_line <- function(tuned_by, ranked_by, retune) {
+
+  if (identical(tuned_by, ranked_by)) return(NULL)
+
+  tuned  <- toupper(tuned_by)
+  ranked <- toupper(ranked_by)
+
+  paste0("Ranking by ", ranked, ", where evaluate() tuned by ", tuned, ": ",
+         if (retune) {
+           paste0("each member's re-tune starts from the hyperparameters ", tuned,
+                  " chose and leaves them only for a lead in ", ranked, ".")
+         } else {
+           paste0("each member keeps the hyperparameters ", tuned, " chose.")
+         })
+
+}
+
+## ---------------------------------------------------------------------------
 ## cold_start_evaluation \u2014 the evaluation record fit() writes without evaluate()
 ## ---------------------------------------------------------------------------
 
@@ -2262,8 +2318,9 @@ retune_kept_line <- function(moved) {
 #'
 #' @param x A configured `horizons_data`, or a fit that started cold.
 #' @param metric The `metric` passed to `fit()`, already checked. `NULL`
-#'   keeps the `rank_metric` a cold-started fit recorded, or `"rpd"`.
-#'   Recorded as `rank_metric`; with one configuration it ranks nothing.
+#'   keeps the `rank_metric` a cold-started fit recorded, or
+#'   `DEFAULT_METRIC`. Recorded as `rank_metric`: the configuration is tuned
+#'   by it, and with one configuration it ranks nothing.
 #' @param seed The run's root, which `fit()` resolved.
 #' @param collector `fit()`'s collector, from `log_open()`, which records a
 #'   response trim that could not run.

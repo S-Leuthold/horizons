@@ -309,7 +309,7 @@ point_matches <- function(point, grid) {
 #' 1. Evaluate the starting grid ([build_warmstart_grid()]) with
 #'    `tune::tune_grid()`. A result in which every model failed fails the
 #'    member, with tune's cause (`check_tune_result()`), and so does a grid
-#'    with no candidate scored on every fold (#101).
+#'    with no candidate that has `metric` on every fold (#101).
 #' 2. If `bayesian_iter > 0`, refine with `bayes_search()`, which keeps what
 #'    it finished when it fails, and says so (#209).
 #'
@@ -317,10 +317,10 @@ point_matches <- function(point, grid) {
 #' `with_unit_seed()`), with its seed given to the engine and to the search,
 #' so the search does not depend on what the grid stage drew, nor on the
 #' axis it ran on (#151).
-#' 3. Choose the hyperparameters among the candidates scored on every fold:
-#'    `incumbent`, `evaluate()`'s point, unless the best candidate's CV RMSE
-#'    is lower than its by more than the best's standard error, and with no
-#'    incumbent the best by RMSE (`choose_member_params()`).
+#' 3. Choose the hyperparameters among the candidates with `metric` on every
+#'    fold: `incumbent`, `evaluate()`'s point, unless the best candidate's CV
+#'    value of `metric` leads its by more than the best's standard error, and
+#'    with no incumbent the best by `metric` (`choose_member_params()`).
 #'
 #' @param workflow A tidymodels workflow, not fitted: the member's model
 #'   alone, as [fit_single_config()] gives it, over prepped folds.
@@ -334,7 +334,10 @@ point_matches <- function(point, grid) {
 #' @param bayesian_iter Integer. Bayesian iterations after grid. 0 = grid only.
 #' @param no_improve A whole number, or `FALSE`: the Bayesian search's
 #'   stopping rule (`bayes_search()`).
-#' @param metric_set A `yardstick::metric_set`.
+#' @param metric_set A `yardstick::metric_set`, led by `metric`
+#'   ([tuning_metric_set()]'s `first`), which the Bayesian search optimizes.
+#' @param metric Character(1). The metric that chooses, one of
+#'   `names(METRICS)`. Default `DEFAULT_METRIC`.
 #' @param allow_par Logical. Passed to tune control functions.
 #' @param debug Logical. Stop at the first failure rather than fall back.
 #' @param seed Integer. The run's seed, from which each phase's is derived.
@@ -359,6 +362,7 @@ tune_warmstart_bayes <- function(workflow,
                                  bayesian_iter,
                                  no_improve = BAYES_NO_IMPROVE_DEFAULT,
                                  metric_set,
+                                 metric    = DEFAULT_METRIC,
                                  allow_par = FALSE,
                                  debug     = FALSE,
                                  seed,
@@ -386,12 +390,11 @@ tune_warmstart_bayes <- function(workflow,
 
     check_tune_result(results, "all models failed during CV", debug = debug)
 
-    ## A candidate scored on fewer folds than were drawn takes no part in the
-    ## choice (#101), so a grid with none scored on every fold has nothing to
-    ## choose from.
-    if (nrow(rank_complete(results, "rmse", n_folds, debug)) == 0) {
+    ## A candidate without the metric on every fold takes no part in the
+    ## choice (#101), so a grid with none has nothing to choose from.
+    if (nrow(rank_complete(results, metric, n_folds, debug)) == 0) {
 
-      abort_tune_failure(results, "no grid candidate was scored on every fold")
+      abort_none_complete(results, metric, "grid candidate")
 
     }
 
@@ -433,7 +436,7 @@ tune_warmstart_bayes <- function(workflow,
 
   ## --- Phase 3: evaluate()'s point, or a candidate past the margin --------
 
-  choice <- unit_step("select_best", choose_member_params(tune_results, incumbent, n_folds, debug))
+  choice <- unit_step("select_best", choose_member_params(tune_results, incumbent, metric, n_folds, debug))
 
   list(
     tune_results = tune_results,
@@ -452,20 +455,24 @@ tune_warmstart_bayes <- function(workflow,
 #' The re-tune's choice: evaluate()'s point, unless the best candidate beats it
 #'
 #' @description
-#' With `evaluate()`'s point (`incumbent`) among the candidates scored on
-#' every fold, it is kept unless the best of them has a CV RMSE lower than
-#' the point's by more than `margin` of the best's standard errors:
-#' `tune::select_by_one_std_err()`'s bound, the best's mean plus its
+#' With `evaluate()`'s point (`incumbent`) among the candidates with `metric`
+#' on every fold, it is kept unless the best of them leads the point on
+#' `metric` by more than `margin` of the best's standard errors:
+#' `tune::select_by_one_std_err()`'s bound, the best's mean plus or minus its
 #' `std_err`, with the point in the place of the simplest model
-#' (`RETUNE_MARGIN_SE`). The point is found among them by its tuned
-#' parameters ([point_matches()]), on the search and on a space gridded
-#' whole alike. With no incumbent (a cold start, or parameters that were
-#' unusable), or one not scored on every fold (#101), the best candidate is
-#' chosen, as [select_complete()] chooses it.
+#' (`RETUNE_MARGIN_SE`). The lead is taken in the metric's own direction
+#' (`METRICS`): how far the best's mean is below the point's for a metric to
+#' minimize, above it for one to maximize. The point is found among them by
+#' its tuned parameters ([point_matches()]), on the search and on a space
+#' gridded whole alike. With no incumbent (a cold start, or parameters that
+#' were unusable), or one without `metric` on every fold (#101), the best
+#' candidate is chosen, as [select_complete()] chooses it.
 #'
 #' @param results The tune result the hyperparameters are chosen from.
 #' @param incumbent Single-row tibble of `evaluate()`'s tuned parameters,
 #'   clamped ([clamp_best_params()]), or `NULL`.
+#' @param metric Character(1). The metric that chooses, one of
+#'   `names(METRICS)`.
 #' @param n_folds Integer(1). The folds drawn.
 #' @param debug Logical(1).
 #' @param margin Numeric(1). How many of the best candidate's standard
@@ -479,17 +486,17 @@ tune_warmstart_bayes <- function(workflow,
 #'   fold, which `moved` `TRUE` tells apart).
 #' @keywords internal
 #' @noRd
-choose_member_params <- function(results, incumbent, n_folds, debug = FALSE,
+choose_member_params <- function(results, incumbent, metric, n_folds, debug = FALSE,
                                  margin = RETUNE_MARGIN_SE) {
 
   if (is.null(incumbent)) {
 
-    return(list(best_params = select_complete(results, "rmse", n_folds, debug),
+    return(list(best_params = select_complete(results, metric, n_folds, debug),
                 moved = NA, gain = NA_real_))
 
   }
 
-  ranked <- rank_complete(results, "rmse", n_folds, debug)
+  ranked <- rank_complete(results, metric, n_folds, debug)
   params <- c(tune::.get_tune_parameter_names(results), ".config")
   best   <- ranked[1, , drop = FALSE]
   at     <- which(point_matches(incumbent, ranked[names(incumbent)]))
@@ -497,8 +504,10 @@ choose_member_params <- function(results, incumbent, n_folds, debug = FALSE,
   ## Not scored on every fold, so no part of the choice (#101)
   if (length(at) == 0) return(list(best_params = best[params], moved = TRUE, gain = NA_real_))
 
+  ## How far the best candidate is ahead of the incumbent, in the metric's
+  ## own direction, so a lead is positive whichever way the metric improves
   kept  <- ranked[at[1], , drop = FALSE]
-  lead  <- kept$mean - best$mean
+  lead  <- if (METRICS[[metric]] == "maximize") best$mean - kept$mean else kept$mean - best$mean
   moved <- lead > margin * best$std_err
 
   list(best_params = if (moved) best[params] else kept[params],

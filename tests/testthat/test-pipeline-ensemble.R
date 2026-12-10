@@ -736,8 +736,11 @@ describe("ensemble() - the meta-learner as one unit", {
     ens <- suppressWarnings(ensemble(fitted, method = "penalized", optimize = TRUE,
                                      compute_uq = FALSE))
 
+    ## Counted on the metric the meta-learner chooses by, the fit's, which
+    ## the note names unless it is rmse
     expect_true(any(grepl(
-      "20 of 200 candidates were left out of the choice of hyperparameters, not being scored on every fold: the engine broke on every fold",
+      paste0("20 of 200 candidates were left out of the choice of hyperparameters, not being ",
+             fold_rule_words(fitted$models$rank_metric)$scored, ": the engine broke on every fold"),
       ens$ensemble$warnings, fixed = TRUE
     )))
 

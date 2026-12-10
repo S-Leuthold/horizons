@@ -55,7 +55,11 @@ describe("fit() - cold start from one configuration (#45)", {
 
     expect_false(rec$screened)
     expect_identical(rec$best_config, "cfg_001")
-    expect_identical(rec$rank_metric, "rpd")
+
+    ## The metric the configuration was tuned by: the default, or the one
+    ## fit() is given
+    expect_identical(rec$rank_metric, "rmse")
+    expect_identical(cold_start_evaluation(obj, "mae", 42L, log_open("fit"))$evaluation$rank_metric, "mae")
     ## The row of a config that failed in evaluate(), less the scoring schema
     ## (nothing was scored): every metric, CV value and runtime a typed NA,
     ## no parameters and no error

@@ -1048,18 +1048,18 @@ describe("fit() - member ranking (#50)", {
 
   ## The shared fit's two configurations rank the same on either metric, so
   ## it cannot tell the two rules apart. Here the evaluation's CV and test
-  ## RPDs disagree, and mocked members record the order fit() re-tunes them in.
+  ## RMSEs disagree, and mocked members record the order fit() re-tunes them in.
   it("re-tunes members in cv_<rank_metric> order when the test-set metric disagrees", {
 
     obj <- mfo()
     res <- obj$evaluation$results
 
-    expect_identical(obj$evaluation$rank_metric, "rpd")
+    expect_identical(obj$evaluation$rank_metric, "rmse")
     expect_identical(res$status, c("success", "success"))
 
     ## Best first by CV, worst first by the test set
-    res$cv_rpd <- c(2.0, 1.5)
-    res$rpd    <- c(1.0, 3.0)
+    res$cv_rmse <- c(1.0, 1.5)
+    res$rmse    <- c(3.0, 1.0)
     obj$evaluation$results <- res
 
     seen <- character(0)

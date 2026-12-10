@@ -105,12 +105,12 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
   it("refuses when no pruned config carries the ranking metric", {
 
     unranked <- pruned
-    unranked$evaluation$results$cv_rpd <- NA_real_
+    unranked$evaluation$results$cv_rmse <- NA_real_
 
     expect_error(
       fit(unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
       paste0("None succeeded, and none of the ", nrow(unranked$evaluation$results),
-             " pruned configurations has a cv_rpd value."), fixed = TRUE,
+             " pruned configurations has a cv_rmse value."), fixed = TRUE,
       class = "horizons_error_input"
     )
 
@@ -120,8 +120,8 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
   it("refuses, classed, when configs succeeded but none has the ranking metric", {
 
     unranked <- pruned
-    unranked$evaluation$results$status <- "success"
-    unranked$evaluation$results$cv_rpd <- NA_real_
+    unranked$evaluation$results$status  <- "success"
+    unranked$evaluation$results$cv_rmse <- NA_real_
 
     err <- expect_error(
       fit(unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
@@ -139,8 +139,8 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
   it("leaves a configuration without the ranking metric out, and says so once", {
 
     one_unranked <- pruned
-    one_unranked$evaluation$results$status    <- "success"
-    one_unranked$evaluation$results$cv_rpd[1] <- NA_real_
+    one_unranked$evaluation$results$status     <- "success"
+    one_unranked$evaluation$results$cv_rmse[1] <- NA_real_
     left_out <- one_unranked$evaluation$results$config_id[1]
 
     got <- collect_warnings(
@@ -436,6 +436,56 @@ describe("fit() - each member is one unit", {
     )
 
   }
+
+  it("ranks and re-tunes by a metric other than evaluate()'s when given one, handing it to every member, and says so once", {
+
+    obj       <- fit_obj(2L)
+    evaluated <- obj$evaluation$rank_metric
+    expect_identical(evaluated, "rmse")
+
+    fit_with <- function(...) {
+      seen <- list()
+      out  <- utils::capture.output(
+        fitted <- testthat::with_mocked_bindings(
+          suppressWarnings(fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
+                               control = control_horizons(verbose = TRUE), ...)),
+          fit_single_config = function(config_row, ..., metric = NULL) {
+            seen[[config_row$config_id]] <<- metric
+            fitted_member(config_row)
+          },
+          .package = "horizons"
+        )
+      )
+      list(fitted = fitted, out = out, seen = seen)
+    }
+
+    by_ccc <- fit_with(metric = "ccc")
+
+    ## Ranked by CCC, and every member re-tunes by it
+    expect_identical(by_ccc$fitted$models$rank_metric, "ccc")
+    expect_identical(by_ccc$fitted$models$results$config_id,
+                     rank_configs_by_cv(obj$evaluation$results, "ccc")$config_id[1:2])
+    expect_identical(unname(unlist(by_ccc$seen)), c("ccc", "ccc"))
+
+    ## Said once, in the tree and as a note, with what it means for the
+    ## members; with the re-tune on it says what the re-tune does
+    line <- "Ranking by CCC, where evaluate() tuned by RMSE: each member keeps the hyperparameters RMSE chose."
+    expect_identical(metric_change_line("rmse", "ccc", retune = FALSE), line)
+    expect_identical(sum(by_ccc$out == paste0("\u2502  ", line)), 1L)
+    expect_identical(sum(by_ccc$fitted$log$message == line & by_ccc$fitted$log$type == "note"), 1L)
+    expect_identical(
+      metric_change_line("rmse", "ccc", retune = TRUE),
+      "Ranking by CCC, where evaluate() tuned by RMSE: each member's re-tune starts from the hyperparameters RMSE chose and leaves them only for a lead in CCC."
+    )
+
+    ## evaluate()'s own metric, given or not: nothing to say
+    for (same in list(fit_with(), fit_with(metric = "rmse"))) {
+      expect_identical(unname(unlist(same$seen)), c("rmse", "rmse"))
+      expect_false(any(grepl("Ranking by", c(same$out, same$fitted$log$message), fixed = TRUE)))
+    }
+    expect_null(metric_change_line("rmse", "rmse", retune = TRUE))
+
+  })
 
   it("passes no_improve to every member's re-tune, keeps each member's search record, and says how many stopped early", {
 
@@ -1067,8 +1117,7 @@ describe("fit() - the members' packages", {
   it("refuses, before any member is fitted, a member whose engine is not installed, and checks only the members", {
 
     ## Read the fixture before anything is mocked (helper-memo.R)
-    x <- fit_obj(2)
-    x$evaluation$results$cv_rpd <- c(2, 1)   # cfg_001 (rf) ranks first
+    x <- rank_configs_as(fit_obj(2), c("cfg_001", "cfg_002"))   # cfg_001 (rf) ranks first
 
     local_mocked_bindings(
       fit_single_config = function(...) rlang::abort("reached", class = "member_reached")
@@ -1097,8 +1146,7 @@ describe("fit() - the members' packages", {
     skip_if_not_installed("Cubist")
 
     ## Read the fixture before anything is mocked (helper-memo.R)
-    x <- fit_obj(2)
-    x$evaluation$results$cv_rpd <- c(2, 1)   # cfg_001 (rf) ranks first
+    x <- rank_configs_as(fit_obj(2), c("cfg_001", "cfg_002"))   # cfg_001 (rf) ranks first
 
     ## A range configure() could not type had rules not been installed then
     x$config$tuning$ranges$committees <- c(1.5, 25)
@@ -1121,8 +1169,7 @@ describe("fit() - the members' packages", {
 
   it("stops as systemic, with the members so far, when a member's package is missing where it ran", {
 
-    x <- fit_obj(2)
-    x$evaluation$results$cv_rpd <- c(2, 1)   # cfg_001 (rf) is fitted first
+    x <- rank_configs_as(fit_obj(2), c("cfg_001", "cfg_002"))   # cfg_001 (rf) is fitted first
 
     ## cubist's engine cannot be loaded where its member is fitted, though
     ## the door found it in this session, and typed the ranges on its

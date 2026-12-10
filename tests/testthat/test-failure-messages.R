@@ -852,7 +852,7 @@ describe("evaluate_single_config() chooses only among candidates scored on every
       wf, setup$folds, initial = initial, iter = 2, control = tune::control_bayes(no_improve = Inf)
     )))
 
-    expect_match(incomplete_note(bayes, 3L, n_grid = nrow(grid)),
+    expect_match(incomplete_note(bayes, "rmse", 3L, n_grid = nrow(grid)),
                  "^1 of 5 candidates was left out of the choice of hyperparameters")
 
   })

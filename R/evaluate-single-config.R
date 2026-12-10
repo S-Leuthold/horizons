@@ -59,6 +59,13 @@
 #'   iterations without improvement after which the search stops
 #'   (`control_horizons(no_improve = )`, which `evaluate()` reads). Default
 #'   `BAYES_NO_IMPROVE_DEFAULT`.
+#' @param metric Character(1). The metric that chooses the hyperparameters,
+#'   one of `names(METRICS)`: it leads the metric set, so the Bayesian search
+#'   optimizes it and its `no_improve` rule reads it, the candidate best on it
+#'   among those with it on every fold is chosen, and a configuration with no
+#'   such candidate fails. `evaluate()` passes its `metric`, which also ranks
+#'   the configurations. The prune gate reads RPD whatever it is. Default
+#'   `DEFAULT_METRIC`.
 #' @param prune Logical. If TRUE, record whether the best grid-search RPD
 #'   falls below `prune_threshold` (`below_prune_threshold`), and when it
 #'   does, skip Bayesian optimization and label the config `"pruned"`. With
@@ -145,6 +152,7 @@ evaluate_single_config <- function(config_row,
                                    tune_ranges     = TUNE_RANGES,
                                    max_weights     = DEFAULT_MAX_WEIGHTS,
                                    no_improve      = BAYES_NO_IMPROVE_DEFAULT,
+                                   metric          = DEFAULT_METRIC,
                                    prune           = FALSE,
                                    prune_threshold = 1.0,
                                    allow_par       = FALSE,
@@ -307,10 +315,11 @@ evaluate_single_config <- function(config_row,
     ## skip = TRUE recipe step, so tune never applies it to the assessment set;
     ## tuning_metric_set() back-transforms the estimate inside each metric so
     ## select_best(), tune_bayes() and the prune gate all see the same scale the
-    ## leaderboard reports. rmse stays first: tune_bayes() optimizes the first
-    ## metric in the set. See #49. The back-transform clamps to the outcome's
-    ## range, as the test-set scoring below does (#76).
-    tune_metrics <- tuning_metric_set(transformation, outcome_range = outcome_range)
+    ## leaderboard reports. See #49. The metric that chooses the
+    ## hyperparameters leads the set, since tune_bayes() optimizes the first
+    ## metric and its no_improve rule reads it. The back-transform clamps to
+    ## the outcome's range, as the test-set scoring below does (#76).
+    tune_metrics <- tuning_metric_set(transformation, outcome_range = outcome_range, first = metric)
 
     ## -----------------------------------------------------------------------
     ## Step 4: Grid search
@@ -362,12 +371,12 @@ evaluate_single_config <- function(config_row,
 
       })
 
-      ## A candidate scored on fewer folds than were drawn takes no part in
-      ## the prune gate or the choice of hyperparameters (#101), so a grid
-      ## with none scored on every fold has nothing to choose from.
-      if (nrow(rank_complete(results, "rmse", n_folds, debug)) == 0) {
+      ## A candidate without the metric on every fold takes no part in the
+      ## choice of hyperparameters (#101), so a grid with none has nothing to
+      ## choose from, and the configuration fails, naming the metric.
+      if (nrow(rank_complete(results, metric, n_folds, debug)) == 0) {
 
-        abort_tune_failure(results, "no grid candidate was scored on every fold")
+        abort_none_complete(results, metric, "grid candidate")
 
       }
 
@@ -384,7 +393,9 @@ evaluate_single_config <- function(config_row,
     ## optimization. RPD < 1.0 means the model is no better than the mean
     ## predictor — no point spending Bayesian iterations on it. This RPD is on
     ## the original response scale (tuning_metric_set()), so the threshold means
-    ## the same thing for every transformation.
+    ## the same thing for every transformation. The gate reads RPD, and counts
+    ## the folds on it, whatever metric chooses the hyperparameters: it asks
+    ## whether the model beats the mean, not which candidate is best.
     ## The config still gets last_fit metrics from grid-search best.
     ##
     ## The quality signal and the status label are kept apart (#38). Whenever
@@ -452,17 +463,17 @@ evaluate_single_config <- function(config_row,
     ## -----------------------------------------------------------------------
     ## Step 7: Select best hyperparameters, and the CV panel there
     ## -----------------------------------------------------------------------
-    ## Chosen as tune::select_best() chooses, among the candidates scored on
-    ## every fold (#101); the row says how many were left out, and why. The
-    ## cross-validated means tune scored for the chosen config, on the
-    ## original scale via tuning_metric_set(), are what evaluate() and fit()
-    ## rank on rather than the test-set metrics computed below, so the test
-    ## set stays held out from selection and its metrics are honest (#50). A
-    ## mean is kept only when it covers every fold, so every ranked value is
-    ## on the same support.
+    ## Chosen by the metric, as tune::select_best() chooses, among the
+    ## candidates with it on every fold (#101); the row says how many were
+    ## left out, and why. The cross-validated means tune scored for the
+    ## chosen config, on the original scale via tuning_metric_set(), are what
+    ## evaluate() and fit() rank on rather than the test-set metrics computed
+    ## below, so the test set stays held out from selection and its metrics
+    ## are honest (#50). A mean is kept only when it covers every fold, so
+    ## every ranked value is on the same support.
 
     best_params <- unit_step("select_best",
-                             select_complete(final_tune_results, "rmse", n_folds, debug))
+                             select_complete(final_tune_results, metric, n_folds, debug))
 
     ## The warnings tune kept for the chosen candidate (#109), read once from
     ## whichever result is kept: a tune_bayes() result carries its initial
@@ -486,7 +497,8 @@ evaluate_single_config <- function(config_row,
 
     }
 
-    left_out <- unit_step("select_best", incomplete_note(final_tune_results, n_folds, nrow(grid), n_dropped))
+    left_out <- unit_step("select_best", incomplete_note(final_tune_results, metric, n_folds, nrow(grid),
+                                                         n_dropped))
 
     if (!is.null(left_out)) {
 

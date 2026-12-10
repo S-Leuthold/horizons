@@ -389,7 +389,11 @@ describe("evaluate() - success path", {
     expect_identical(class(result), c("horizons_eval", "horizons_data", "list"))
 
     expect_true(all(EXPECTED_EVAL_COLS %in% names(result$evaluation$results)))
-    expect_equal(result$evaluation$rank_metric, "rpd")
+
+    ## RMSE by default, which the help page shows and fit() falls back to
+    expect_identical(result$evaluation$rank_metric, "rmse")
+    expect_identical(formals(evaluate)$metric, DEFAULT_METRIC)
+    expect_identical(DEFAULT_METRIC, "rmse")
 
     expect_true(result$evaluation$n_train > 0)
     expect_true(result$evaluation$n_test > 0)
@@ -1688,7 +1692,7 @@ describe("evaluate() - checkpointing", {
 
     for (f in list.files(file.path(tmpdir, "checkpoints"), full.names = TRUE)) {
       row <- readRDS(f)
-      row$cv_rpd <- NA_real_
+      row$cv_rmse <- NA_real_
       saveRDS(row, f)
     }
 
@@ -1699,12 +1703,12 @@ describe("evaluate() - checkpointing", {
 
     expect_s3_class(ev, "horizons_eval")
     expect_identical(ev$evaluation$best_config, NA_character_)
-    expect_true("\u2514\u2500 Best: none, since no configuration that succeeded has a CV RPD" %in% out)
+    expect_true("\u2514\u2500 Best: none, since no configuration that succeeded has a CV RMSE" %in% out)
     expect_setequal(ev$evaluation$results$config_id, obj$config$configs$config_id)
 
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
-    expect_match(conditionMessage(skipped[[1]]), "2 succeeded, but none has a cv_rpd value", fixed = TRUE)
+    expect_match(conditionMessage(skipped[[1]]), "2 succeeded, but none has a cv_rmse value", fixed = TRUE)
     ## The skipped row: the folds rsample had too little data to stratify at
     ## 40 rows are this call's substitution, not under test here
     warned <- ev$log[ev$log$topic %in% "skipped", ]
@@ -1713,12 +1717,12 @@ describe("evaluate() - checkpointing", {
 
     ## fit() refuses it at its door, naming a metric the results hold
     err <- expect_error(fit(ev, compute_uq = FALSE, compute_ad = FALSE),
-                        "2 succeeded, but none has a cv_rpd value.", fixed = TRUE,
+                        "2 succeeded, but none has a cv_rmse value.", fixed = TRUE,
                         class = "horizons_error_input")
     msg <- gsub("\\s+", " ", conditionMessage(err))   # undo cli line wrapping
     expect_match(msg, "fit(x, metric = )", fixed = TRUE)
-    expect_match(msg, "\"rmse\"", fixed = TRUE)
-    expect_no_match(msg, "\"rpd\"", fixed = TRUE)
+    expect_match(msg, "\"rpd\"", fixed = TRUE)
+    expect_no_match(msg, "\"rmse\"", fixed = TRUE)
 
   })
 
@@ -1731,7 +1735,7 @@ describe("evaluate() - checkpointing", {
       cfg_001 = mock_eval_row(template, "cfg_001", "success", rpd = 2.1),
       cfg_002 = mock_eval_row(template, "cfg_002", "success", rpd = 1.4)
     )
-    rows$cfg_001$cv_rpd <- NA_real_
+    rows$cfg_001$cv_rmse <- NA_real_
 
     local_mocked_bindings(
       evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]]
@@ -1744,7 +1748,7 @@ describe("evaluate() - checkpointing", {
 
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
-    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cv_rpd value.",
+    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cv_rmse value.",
                  fixed = TRUE)
     warned <- ev$log[ev$log$type == "warning", ]
     expect_identical(warned$ids[[1]], "cfg_001")
@@ -2508,6 +2512,9 @@ describe("evaluate() - checkpoint data provenance", {
                                    ## and the weight budget, at its default
                                    max_weights = 10000,
                                    no_improve = 10L,
+                                   ## the metric that chose each row's
+                                   ## hyperparameters, at its default
+                                   metric = "rmse",
                                    prune = FALSE,
                                    prune_threshold = NA_real_, seed = 42L,
                                    seed_rule = SEED_RULE,
@@ -3095,21 +3102,32 @@ describe("evaluate() - tuning-settings provenance", {
 
   })
 
-  it("resumes when only the ranking metric changes, reporting nothing unreadable", {
+  it("refuses to resume under another metric, naming it, and resumes under the same, reporting nothing unreadable", {
 
-    ## CK-A was ranked on the default metric, rpd
+    ## CK-A was tuned and ranked by the default metric, rmse
     ck     <- ck_a()
     obj    <- ck$value$obj
     tmpdir <- ck$dir
 
-    first  <- ck$value$first
+    first <- ck$value$first
+    expect_true(all(vapply(first$evaluation$results$settings, `[[`, character(1), "metric") == "rmse"))
+
+    ## The metric chose each row's hyperparameters, so a row tuned by
+    ## another is another configuration's choice, refused as every setting is
+    err <- tryCatch(
+      suppressWarnings(evaluate(obj, prune = FALSE, metric = "rpd", seed = 42L,
+                                control = control_horizons(output_dir = tmpdir))),
+      horizons_error_input = function(e) e
+    )
+
+    expect_s3_class(err, "horizons_error_input")
+    expect_match(flat_message(err), "metric = rmse (this run: rpd)", fixed = TRUE)
+
     caught <- collect_warnings(
       evaluate(obj, prune = FALSE, metric = "rmse", seed = 42L, control = control_horizons(output_dir = tmpdir))
     )
     second <- caught$value
 
-    ## Every row carries all six cv_ columns and the ranking is recomputed on
-    ## each run, so the metric is not part of what a row holds.
     expect_equal(second$evaluation$results$runtime_secs,
                  first$evaluation$results$runtime_secs)
     expect_equal(second$evaluation$rank_metric, "rmse")
@@ -4700,7 +4718,7 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
     expect_match(msg, "1 succeeded, but none has a cv_rsq value.", fixed = TRUE)
     expect_match(msg, "1 pruned configuration has one, but pruned configurations are ranked only when none succeeded.",
                  fixed = TRUE)
-    expect_match(msg, "Rank by a metric the results hold: `evaluate(metric = )` or `fit(metric = )` with one of",
+    expect_match(msg, "Rank by a metric the results hold: `fit(metric = )`, or `evaluate(metric = )` to tune by it too, with one of",
                  fixed = TRUE)
     expect_no_match(msg, "\"rsq\"", fixed = TRUE)
     expect_identical(ev$log$ids[ev$log$topic %in% "skipped"][[1]], "cfg_001")

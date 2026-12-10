@@ -244,6 +244,32 @@ describe("cv_panel_at()", {
 
   })
 
+  it("leaves out of the choice a candidate without the choosing metric on every fold, and only under that metric", {
+
+    ## The candidate best by rsq is undefined on one fold, as rsq is on a fold
+    ## whose predictions are constant; its RMSE is there on every fold
+    by_rsq   <- tune::show_best(tr, metric = "rsq", n = Inf)$.config
+    per_fold <- tune::collect_metrics(tr, summarize = FALSE)
+    per_fold$.estimate[per_fold$.config == by_rsq[1] & per_fold$.metric == "rsq" & per_fold$id == "Fold1"] <- NA_real_
+
+    real_metrics <- tune::collect_metrics
+    local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune")
+
+    expect_false(by_rsq[1] %in% complete_configs(tr, "rsq", 3L))
+    expect_true(by_rsq[1] %in% complete_configs(tr, "rmse", 3L))
+    expect_identical(select_complete(tr, "rsq", 3L)$.config, by_rsq[2])
+
+    ## The row's note names the metric, and why it can be missing
+    expect_identical(
+      incomplete_note(tr, "rsq", 3L, n_grid = 2L),
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rsq (rsq is undefined on a fold whose predictions are constant)."
+    )
+    expect_null(incomplete_note(tr, "rmse", 3L, n_grid = 2L))
+
+  })
+
   it("counts each candidate on its own folds, as tune's summary does not when two share their values", {
 
     ## tune pools the folds of candidates with equal hyperparameters, so a
@@ -256,8 +282,8 @@ describe("cv_panel_at()", {
       out
     }, .package = "tune")
 
-    expect_setequal(complete_configs(tr, 3L), unique(tune::collect_metrics(tr)$.config))
-    expect_null(incomplete_note(tr, 3L, n_grid = 2L))
+    expect_setequal(complete_configs(tr, "rmse", 3L), unique(tune::collect_metrics(tr)$.config))
+    expect_null(incomplete_note(tr, "rmse", 3L, n_grid = 2L))
     expect_true(is.finite(cv_panel_at(tr, best, n_folds = 3L)$cv_rmse))
 
   })
@@ -608,6 +634,114 @@ describe("evaluate_single_config() - the prune gate under the fold rule (#101)",
 
 
 ## =========================================================================
+## The metric it is given chooses the hyperparameters
+## =========================================================================
+## One metric tunes and ranks: it leads the metric set the search optimizes,
+## it chooses among the candidates with it on every fold, and with none the
+## configuration fails, naming it. The grid's folds are scored by hand here,
+## so the metrics can disagree on purpose.
+
+describe("evaluate_single_config() - the metric it is given chooses the hyperparameters", {
+
+  setup <- make_eval_setup()
+
+  ## A grid of two candidates, its per-fold metrics rewritten by `score`
+  ## (one fold's metrics and the fold's position) before anything reads them
+  run_scored <- function(metric, score, ...) {
+
+    real_grid <- tune::tune_grid
+    local_mocked_bindings(tune_grid = function(...) {
+      res <- real_grid(...)
+      for (f in seq_len(nrow(res))) res$.metrics[[f]] <- score(res$.metrics[[f]], f)
+      res
+    }, .package = "tune")
+
+    suppressWarnings(evaluate_single_config(
+      config_row    = make_eval_config(),
+      split         = setup$split,
+      cv_folds      = setup$folds,
+      role_map      = setup$role_map,
+      grid_size     = 2,
+      bayesian_iter = 0,
+      prune         = FALSE,
+      seed          = 42L,
+      metric        = metric,
+      ...
+    ))
+
+  }
+
+  it("takes the candidate best on the metric it is given, where RMSE and RPD disagree", {
+
+    ## On every fold the first candidate has the lower RMSE and the second
+    ## the higher RPD
+    disagree <- function(m, f) {
+      cand <- match(m$.config, sort(unique(m$.config)))
+      m$.estimate[m$.metric == "rmse"] <- c(1, 2)[cand[m$.metric == "rmse"]]
+      m$.estimate[m$.metric == "rpd"]  <- c(1, 3)[cand[m$.metric == "rpd"]]
+      m
+    }
+
+    by_rmse <- run_scored("rmse", disagree)
+    by_rpd  <- run_scored("rpd", disagree)
+
+    expect_identical(c(by_rmse$status, by_rpd$status), c("success", "success"))
+    expect_equal(c(by_rmse$cv_rmse, by_rmse$cv_rpd), c(1, 1))
+    expect_equal(c(by_rpd$cv_rmse, by_rpd$cv_rpd), c(2, 3))
+    expect_false(identical(by_rmse$best_params[[1]]$.config, by_rpd$best_params[[1]]$.config))
+
+  })
+
+  it("hands the Bayesian search the whole metric set, led by the metric it is given", {
+
+    seen <- list()
+    local_mocked_bindings(bayes_search = function(..., initial, metrics) {
+      seen[[length(seen) + 1L]] <<- names(attributes(metrics)$metrics)
+      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+    })
+
+    for (m in c("ccc", DEFAULT_METRIC)) {
+      suppressWarnings(evaluate_single_config(
+        config_row = make_eval_config(), split = setup$split, cv_folds = setup$folds,
+        role_map = setup$role_map, grid_size = 2, bayesian_iter = 5, seed = 42L, metric = m
+      ))
+    }
+
+    expect_identical(seen, list(c("ccc", setdiff(names(METRICS), "ccc")),
+                                c(DEFAULT_METRIC, setdiff(names(METRICS), DEFAULT_METRIC))))
+
+  })
+
+  it("fails a configuration with no grid candidate that has the metric on every fold, naming the metric and why", {
+
+    ## rsq undefined on the first fold for every candidate, as on a fold whose
+    ## predictions are constant
+    no_rsq <- function(m, f) {
+      if (f == 1) m$.estimate[m$.metric == "rsq"] <- NA_real_
+      m
+    }
+
+    row <- run_scored("rsq", no_rsq)
+
+    expect_identical(row$status, "failed")
+    expect_match(row$error_message,
+                 "no grid candidate was scored on every fold by rsq: rsq is undefined on a fold whose predictions are constant",
+                 fixed = TRUE)
+    expect_identical(row$cv_rsq, NA_real_)
+
+    ## The same grid under RMSE chooses: the fold rule reads the metric that
+    ## chooses, and the row's rsq is NA, which its line says
+    ok <- run_scored("rmse", no_rsq)
+
+    expect_identical(ok$status, "success")
+    expect_identical(ok$cv_rsq, NA_real_)
+    expect_match(ok$warnings[[1]], "Cross-validated rsq is NA", fixed = TRUE, all = FALSE)
+
+  })
+
+})
+
+## =========================================================================
 ## A Bayesian search that proposes a grid point again
 ## =========================================================================
 ## tune pools the folds of candidates with equal hyperparameters, so both the
@@ -661,7 +795,7 @@ describe("evaluate_single_config() - a Bayesian search that repeats a grid point
 
     chosen <- select_complete(bayes, "rmse", 5L)
     expect_identical(chosen$.config, tune::select_best(bayes, metric = "rmse")$.config)
-    expect_null(incomplete_note(bayes, 5L, n_grid = nrow(grid)))
+    expect_null(incomplete_note(bayes, "rmse", 5L, n_grid = nrow(grid)))
     expect_false(anyNA(unlist(cv_panel_at(bayes, chosen, 5L)[c("cv_rmse", "cv_rpd")])))
 
   })

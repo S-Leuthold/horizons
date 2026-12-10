@@ -22,15 +22,18 @@ starts cold (see "Cold start from one configuration").}
 \item{n_best}{Integer. Number of top configurations to fit. Default 5.
 A cold start has one.}
 
-\item{metric}{Character or NULL. Metric for ranking the candidate
-configs, by bare name: one of \code{"rpd"}, \code{"rsq"}, \code{"rmse"}, \code{"rrmse"},
-\code{"ccc"}, \code{"mae"}, or \code{fit()} aborts with class \code{horizons_error_input}.
-If NULL, uses the rank_metric from \code{evaluate()}; on a cold start, where
-there is nothing to rank and the metric is only recorded, the one a
-cold-started fit recorded, else \code{"rpd"}. Ranking reads the
-cross-validated value at each config's selected hyperparameters
-(\verb{evaluation$results$cv_<metric>}), never the test-set column, so the
-test set stays held out from selection. Default NULL.}
+\item{metric}{Character or NULL. The metric \code{fit()} ranks the
+configurations by, and its re-tune chooses hyperparameters by, by bare
+name: one of \code{"rmse"}, \code{"rrmse"}, \code{"rsq"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"}, or
+\code{fit()} aborts with class \code{horizons_error_input}. If NULL, the metric
+\code{evaluate()} tuned and ranked by (\code{evaluation$rank_metric}); on a cold
+start, which tunes its one configuration by it, the one a cold-started
+fit recorded, else \code{"rmse"}. Another metric than \code{evaluate()}'s ranks
+the members by it at hyperparameters \code{evaluate()} chose by its own, and
+\code{fit()} says so once, in the tree and as a note on the object's \code{log}.
+Ranking reads the cross-validated value at each config's selected
+hyperparameters (\verb{evaluation$results$cv_<metric>}), never the test-set
+column, so the test set stays held out from selection. Default NULL.}
 
 \item{compute_uq}{Logical. Train UQ components (quantile model +
 conformal calibration). Default TRUE.}
@@ -182,8 +185,9 @@ the search try ten points a tuned parameter, which stops once
 \code{control_horizons(no_improve = )} iterations in a row have not improved on
 its best. A space small enough is gridded whole instead (see "Cold start
 from one configuration"). The member then keeps \code{evaluate()}'s
-hyperparameters unless the best candidate scored on every fold has a CV
-RMSE lower than theirs by more than that candidate's standard error:
+hyperparameters unless the best candidate with the ranking metric on every
+fold leads them on it (its CV mean lower for a metric to minimize, higher
+for one to maximize) by more than that candidate's standard error:
 \code{tune::select_by_one_std_err()}'s bound, with \code{evaluate()}'s choice in the
 place of the simplest model. That choice was made on \code{evaluate()}'s folds
 and is scored once on \code{fit()}'s, a fresh draw, while the best candidate is
@@ -232,7 +236,8 @@ iterations in a row have not improved on its best, and \code{FALSE} runs every
 iteration), each member recording the iterations its search began
 (\code{bayes_iter}) and why it ended (\code{bayes_stop}); how many members kept
 \code{evaluate()}'s hyperparameters, or that the re-tune was off, as it is by
-default (see "The re-tune"); and, on a cold start, what its Bayesian
+default (see "The re-tune"); that it ranks by another metric than
+\code{evaluate()} tuned by (see \code{metric}); and, on a cold start, what its Bayesian
 search ran (see "Cold start from one configuration"), warning with class
 \code{horizons_warning_input} when a \code{final_bayesian_iter} above 0, which a
 cold start does not read, was set. The folds are
@@ -293,7 +298,7 @@ tunes the configuration as \code{evaluate()} would, since this is its only
 tuning: a space-filling grid of \code{grid_size} points, then a Bayesian search
 of \code{bayesian_iter} iterations (\code{\link[=configure]{configure()}}), raised to ten points a
 tuned parameter and stopped by \code{control_horizons(no_improve = )} as in
-\code{evaluate()}, keeping the candidate with the lowest CV RMSE. At
+\code{evaluate()}, keeping the candidate best by \code{metric}. At
 \code{bayesian_iter = 0} it grids only, as \code{evaluate()} does. A cold start does
 not read \code{final_bayesian_iter}, the budget of the re-tune of \code{evaluate()}'s
 members: one above 0 is ignored, with a warning of class

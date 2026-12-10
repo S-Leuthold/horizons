@@ -317,8 +317,10 @@ METRICS <- c(
   mae   = "minimize"
 )
 
-# The metric evaluate() and fit() rank configurations by when none is given
-DEFAULT_METRIC <- "rpd"
+# The metric evaluate() chooses each configuration's hyperparameters and
+# ranks the configurations by, and fit() ranks and re-tunes its members by,
+# when none is given
+DEFAULT_METRIC <- "rmse"
 
 ## Default Parameters ---------------------------------------------------------
 
@@ -498,6 +500,7 @@ SHARED_ARG_NAMES <- c(
   "sg_window",
   "pca_threshold",
   "outcome_range",
+  "metric",
   "data_fp",
   "settings",
   "fold_cache_dir",

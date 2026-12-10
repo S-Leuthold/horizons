@@ -14,6 +14,7 @@ evaluate_single_config(
   tune_ranges = TUNE_RANGES,
   max_weights = DEFAULT_MAX_WEIGHTS,
   no_improve = BAYES_NO_IMPROVE_DEFAULT,
+  metric = DEFAULT_METRIC,
   prune = FALSE,
   prune_threshold = 1,
   allow_par = FALSE,
@@ -69,6 +70,14 @@ keeps, and nnet's \code{MaxNWts} is set to it. \code{evaluate()} reads it from
 iterations without improvement after which the search stops
 (\code{control_horizons(no_improve = )}, which \code{evaluate()} reads). Default
 \code{BAYES_NO_IMPROVE_DEFAULT}.}
+
+\item{metric}{Character(1). The metric that chooses the hyperparameters,
+one of \code{names(METRICS)}: it leads the metric set, so the Bayesian search
+optimizes it and its \code{no_improve} rule reads it, the candidate best on it
+among those with it on every fold is chosen, and a configuration with no
+such candidate fails. \code{evaluate()} passes its \code{metric}, which also ranks
+the configurations. The prune gate reads RPD whatever it is. Default
+\code{DEFAULT_METRIC}.}
 
 \item{prune}{Logical. If TRUE, record whether the best grid-search RPD
 falls below \code{prune_threshold} (\code{below_prune_threshold}), and when it
