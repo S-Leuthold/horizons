@@ -2428,14 +2428,14 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   ## results (I5: complete metric table) ----------------------------------------
 
-  metric_cols  <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")
+  metric_cols  <- names(METRICS)
   res          <- ev$results
   res_valid    <- is.data.frame(res) &&
                     all(c("config_id", "status", metric_cols) %in% names(res))
 
   if (!res_valid) {
 
-    errors <- c(errors, cli::format_inline("{.field results} must be a data frame with {.field config_id}, {.field status}, and the six metric columns ({paste(metric_cols, collapse = ', ')})"))
+    errors <- c(errors, cli::format_inline("{.field results} must be a data frame with {.field config_id}, {.field status}, and a column per metric ({paste(metric_cols, collapse = ', ')})"))
 
   } else {
 
@@ -2838,9 +2838,9 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
   ## rank_metric ----------------------------------------------------------------
 
   if (!is.character(md$rank_metric) || length(md$rank_metric) != 1 ||
-      !md$rank_metric %in% VALID_RANK_METRICS) {
+      !md$rank_metric %in% names(METRICS)) {
 
-    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of {.val {VALID_RANK_METRICS}}"))
+    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of {.val {names(METRICS)}}"))
 
   }
 
@@ -2927,16 +2927,16 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   ## results --------------------------------------------------------------------
   ## The fit-time per-config metric table (print/summary and downstream code
-  ## read it). Carries config_id + status + the six metrics, plus degraded/cv_*
-  ## columns; require the load-bearing subset.
+  ## read it). Carries config_id + status + a column per metric, plus
+  ## degraded/cv_* columns; require the load-bearing subset.
 
   fit_res       <- md$results
-  metric_cols   <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")
+  metric_cols   <- names(METRICS)
 
   if (!is.data.frame(fit_res) ||
       !all(c("config_id", "status", metric_cols) %in% names(fit_res))) {
 
-    errors <- c(errors, cli::format_inline("{.field results} must be a data frame with {.field config_id}, {.field status}, and the six metric columns ({paste(metric_cols, collapse = ', ')})"))
+    errors <- c(errors, cli::format_inline("{.field results} must be a data frame with {.field config_id}, {.field status}, and a column per metric ({paste(metric_cols, collapse = ', ')})"))
 
   } else if (!"class" %in% names(fit_res)) {
 
@@ -4105,7 +4105,8 @@ summary.horizons_data <- function(object, ...) {
           lines <- best_config_score(best_row, metric)
         }
 
-        metric_cols <- intersect(setdiff(c("rmse", "rpd", "rsq", "ccc"), metric), names(best_row))
+        metric_cols <- intersect(setdiff(c("rmse", "rpd", "rsq", "ccc"), metric),
+                                 intersect(names(METRICS), names(best_row)))
 
         if (length(metric_cols) > 0) {
 

@@ -3295,12 +3295,14 @@ ranking_candidates <- function(results, metric) {
 #' refused the same way.
 #'
 #' @param results Tibble of evaluation result rows.
-#' @return Character, a subset of `VALID_RANK_METRICS`.
+#' @return Character, a subset of `names(METRICS)`.
 #' @keywords internal
 #' @noRd
 rankable_metrics <- function(results) {
 
-  VALID_RANK_METRICS[vapply(VALID_RANK_METRICS, function(m) {
+  metrics <- names(METRICS)
+
+  metrics[vapply(metrics, function(m) {
     rows <- ranking_candidates(results, m)$rows
     any(!is.na(rows[[paste0("cv_", m)]]))
   }, logical(1))]
@@ -3370,7 +3372,7 @@ unranked_reason <- function(results, metric, how) {
 #' @param results Tibble of evaluation result rows (`evaluation$results`
 #'   shape).
 #' @param metric Bare metric name, e.g. `"rpd"`. Direction comes from
-#'   `HIGHER_BETTER_METRICS`.
+#'   `METRICS`.
 #' @return `results` with unrankable rows removed, ordered best-first.
 #' @keywords internal
 rank_configs_by_cv <- function(results, metric) {
@@ -3386,7 +3388,7 @@ rank_configs_by_cv <- function(results, metric) {
   ## the same winner when two configs tie. In radix order, as the package
   ## sorts ids everywhere, since the default is the locale's collation and a
   ## monitor may run in another locale.
-  key <- if (metric %in% HIGHER_BETTER_METRICS) -vals else vals
+  key <- if (METRICS[[metric]] == "maximize") -vals else vals
 
   results[order(key, results$config_id, method = "radix"), , drop = FALSE]
 
@@ -3730,14 +3732,14 @@ report_small_folds_in_unit <- function(folds, what, consequence) {
 #' @noRd
 check_rank_metric_arg <- function(metric, call = rlang::caller_env()) {
 
-  if (rlang::is_string(metric) && metric %in% VALID_RANK_METRICS) {
+  if (rlang::is_string(metric) && metric %in% names(METRICS)) {
 
     return(invisible(NULL))
 
   }
 
   abort_horizons(c(
-    "{.arg metric} must be one of {.val {VALID_RANK_METRICS}}.",
+    "{.arg metric} must be one of {.val {names(METRICS)}}.",
     "x" = "Got {.val {metric}}."
   ), kind = "input", call = call)
 

@@ -6,7 +6,7 @@
 \usage{
 tuning_metric_set(
   transformation,
-  metrics = c("rmse", "rrmse", "rsq", "mae", "rpd", "ccc"),
+  metrics = names(METRICS),
   outcome_range = DEFAULT_OUTCOME_RANGE
 )
 }
@@ -15,8 +15,8 @@ tuning_metric_set(
 \code{"sqrt"}. The same vocabulary as \code{\link[=back_transform_predictions]{back_transform_predictions()}}; the door
 validators refuse any other.}
 
-\item{metrics}{Character vector naming the metrics to include, in order.
-Any of \code{"rmse"}, \code{"rrmse"}, \code{"rsq"}, \code{"mae"}, \code{"rpd"}, \code{"ccc"}.}
+\item{metrics}{Character vector naming the metrics to include, in order:
+any of \code{names(METRICS)}. Default every one, in \code{METRICS}' order.}
 
 \item{outcome_range}{Numeric length-2 vector. The outcome's physical range,
 which the estimate is clamped to, as \code{\link[=back_transform_predictions]{back_transform_predictions()}} clamps

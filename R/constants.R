@@ -301,13 +301,24 @@ FOLD_PREP_COST_SECONDS <- c(
 
 ## Metrics --------------------------------------------------------------------
 
-# Metrics evaluate() and fit() accept as `metric`, the ones configs are ranked
-# by (on their cv_<metric> column)
-VALID_RANK_METRICS <- c("rpd", "rsq", "rmse", "rrmse", "ccc", "mae")
+# The metrics every configuration and member is scored on, each with the
+# direction it is optimized in, in the order of the results tables' columns.
+# The one list of them: the two metric sets (tuning_metric_set(),
+# compute_original_scale_metrics()), the results tables' test and cv_
+# columns, the validators and the verbs' `metric` argument all read it, so a
+# metric is added here and in the two metric sets. Every metric can rank, by
+# its cv_<metric> column.
+METRICS <- c(
+  rmse  = "minimize",
+  rrmse = "minimize",
+  rsq   = "maximize",
+  ccc   = "maximize",
+  rpd   = "maximize",
+  mae   = "minimize"
+)
 
-# Metrics where a higher value is better (used for ranking configs). All other
-# metrics (rmse, rrmse, mae, ...) are lower-is-better.
-HIGHER_BETTER_METRICS <- c("rpd", "rsq", "ccc")
+# The metric evaluate() and fit() rank configurations by when none is given
+DEFAULT_METRIC <- "rpd"
 
 ## Default Parameters ---------------------------------------------------------
 

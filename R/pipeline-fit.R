@@ -569,7 +569,7 @@ fit <- function(x,
   ## cross-validated column cv_rpd, so members are chosen without touching
   ## the test set (#50). The test-set metrics on the leaderboard remain
   ## reported, and are honest precisely because they are not used here.
-  rank_metric <- metric %||% x$evaluation$rank_metric %||% "rpd"
+  rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
 
   ## The candidates are evaluate()'s best_config candidates: the successes
   ## or, when none succeeded, the pruned configs, and one without a
@@ -1620,17 +1620,16 @@ member_row <- function(res) {
   cv_rmse <- if (!is.null(cv)) cv[cv$.metric == "rmse", ] else NULL
   cv_rpd  <- if (!is.null(cv)) cv[cv$.metric == "rpd", ]  else NULL
 
+  ## A test column per metric, in METRICS' order
+  test_cols <- lapply(names(METRICS), function(m) if (!is.null(tm)) tm[[m]] else NA_real_)
+  names(test_cols) <- names(METRICS)
+
   tibble::tibble(
     config_id       = res$config_id,
     status          = res$status,
     degraded        = res$degraded %||% NA,
     degraded_reason = res$degraded_reason %||% NA_character_,
-    rmse            = if (!is.null(tm)) tm$rmse  else NA_real_,
-    rrmse           = if (!is.null(tm)) tm$rrmse else NA_real_,
-    rsq             = if (!is.null(tm)) tm$rsq   else NA_real_,
-    ccc             = if (!is.null(tm)) tm$ccc   else NA_real_,
-    rpd             = if (!is.null(tm)) tm$rpd   else NA_real_,
-    mae             = if (!is.null(tm)) tm$mae   else NA_real_,
+    !!!test_cols,
     cv_rmse_mean    = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$mean    else NA_real_,
     cv_rmse_se      = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$std_err else NA_real_,
     cv_rpd_mean     = if (!is.null(cv_rpd)  && nrow(cv_rpd)  == 1) cv_rpd$mean     else NA_real_,
@@ -2310,7 +2309,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
 
   ## fit() has checked `metric`. A cold re-fit keeps the metric its record
   ## carries, as a fit of an evaluated object keeps evaluate()'s.
-  rank_metric <- metric %||% x$evaluation$rank_metric %||% "rpd"
+  rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
 
   ## The rows evaluate() would model
   role_map    <- x$data$role_map
@@ -2342,26 +2341,11 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
   ## One modeled row, which leaves the split no training row, the draw
   ## above refuses by the same rule.
 
-  ## The shape of an evaluate() results row (create_failed_result()'s
-  ## columns less scoring_schema, since nothing was scored), all unmeasured
-  results <- tibble::tibble(
-    config_id             = configs$config_id,
-    status                = "not_evaluated",
-    below_prune_threshold = NA,
-    prune_threshold       = NA_real_,
-    bayes_iter            = NA_integer_,
-    bayes_stop            = NA_character_,
-    rmse    = NA_real_, rrmse    = NA_real_, rsq    = NA_real_,
-    ccc     = NA_real_, rpd      = NA_real_, mae    = NA_real_,
-    cv_rmse = NA_real_, cv_rrmse = NA_real_, cv_rsq = NA_real_,
-    cv_ccc  = NA_real_, cv_rpd   = NA_real_, cv_mae = NA_real_,
-    best_params           = list(NULL),
-    error_message         = NA_character_,
-    class                 = NA_character_,
-    trace                 = list(NULL),
-    warnings              = list(NULL),
-    runtime_secs          = NA_real_
-  )
+  ## The shape of an evaluate() results row: create_failed_result()'s
+  ## columns less scoring_schema, since nothing was scored, all unmeasured
+  results <- create_failed_result(configs$config_id)
+  results$status         <- "not_evaluated"
+  results$scoring_schema <- NULL
 
   list(
     evaluation = list(

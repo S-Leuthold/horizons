@@ -220,7 +220,7 @@ describe("ccc_vec()", {
 
 describe("tuning_metric_set()", {
 
-  all_metric_names <- c("rmse", "rrmse", "rsq", "mae", "rpd", "ccc")
+  all_metric_names <- names(METRICS)
 
   ## Original-scale truth, with predictions that live on each transformed scale
   set.seed(4901)
@@ -306,11 +306,7 @@ describe("tuning_metric_set()", {
       ms <- tuning_metric_set(trans)
 
       expect_equal(names(attributes(ms)$metrics), all_metric_names, info = trans)
-      expect_equal(
-        unname(directions(ms)),
-        c("minimize", "minimize", "maximize", "minimize", "maximize", "maximize"),
-        info = trans
-      )
+      expect_equal(unname(directions(ms)), unname(METRICS), info = trans)
 
     }
 
@@ -379,6 +375,63 @@ describe("tuning_metric_set()", {
 })
 
 ## ===========================================================================
+## METRICS: the one list of the metrics
+## ===========================================================================
+## Both metric sets score exactly the metrics METRICS names, in its order, and
+## each is optimized in the direction written out here, by hand, so a
+## direction changed in the constant is caught rather than read back from it.
+
+describe("METRICS", {
+
+  directions <- c(rmse = "minimize", rrmse = "minimize", rsq = "maximize",
+                  ccc = "maximize", rpd = "maximize", mae = "minimize")
+
+  truth    <- c(3, 5, 6, 8, 9, 11, 12, 14, 15, 17)
+  estimate <- truth + c(0.3, -0.2, 0.1, -0.4, 0.2, -0.1, 0.3, -0.2, 0.1, -0.1)
+
+  it("names each metric once, with the direction it is optimized in", {
+
+    expect_false(anyDuplicated(names(METRICS)) > 0)
+    expect_identical(METRICS[sort(names(METRICS))], directions[sort(names(directions))])
+    expect_true(DEFAULT_METRIC %in% names(METRICS))
+
+  })
+
+  it("is what both metric sets score, in its order, and each wrapped metric keeps its direction", {
+
+    for (trans in c("none", "log", "log10", "sqrt")) {
+
+      ms <- tuning_metric_set(trans)
+
+      expect_identical(names(attributes(ms)$metrics), names(METRICS), info = trans)
+      expect_identical(
+        vapply(attributes(ms)$metrics, attr, character(1), "direction"),
+        directions[names(METRICS)],
+        info = trans
+      )
+
+      scored <- ms(tibble::tibble(truth = truth, estimate = estimate), truth = truth, estimate = estimate)
+      expect_identical(scored$.metric, names(METRICS), info = trans)
+
+    }
+
+    ## compute_original_scale_metrics() scores the same metrics, through
+    ## their yardstick objects, in the same order, and when too few pairs
+    ## leave every one NA
+    expect_identical(compute_original_scale_metrics(truth, estimate)$.metric, names(METRICS))
+    expect_identical(compute_original_scale_metrics(1, 1)$.metric, names(METRICS))
+
+    ## A subset is scored in the order it is asked for, each metric with its
+    ## own direction
+    some <- tuning_metric_set("none", metrics = c("ccc", "rmse"))
+    expect_identical(vapply(attributes(some)$metrics, attr, character(1), "direction"),
+                     directions[c("ccc", "rmse")])
+
+  })
+
+})
+
+## ===========================================================================
 ## The six metrics on differently trained models
 ## ===========================================================================
 ## One truth and four sets of predictions that differ in kind: a good model
@@ -409,9 +462,9 @@ describe("tuning_metric_set() - the six metrics on a good, a biased and a noisy 
     c(rmse  = rmse,
       rrmse = 100 * rmse / mean(t),
       rsq   = stats::cor(t, e)^2,
-      mae   = mean(abs(err)),
+      ccc   = 2 * stats::cov(t, e) / (stats::var(t) + stats::var(e) + (mean(t) - mean(e))^2),
       rpd   = stats::sd(t) / rmse,
-      ccc   = 2 * stats::cov(t, e) / (stats::var(t) + stats::var(e) + (mean(t) - mean(e))^2))
+      mae   = mean(abs(err)))
   }
 
   scored_by_set <- function(e) {

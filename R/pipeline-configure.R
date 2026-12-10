@@ -1451,7 +1451,7 @@ check_rank_metric_range <- function(metric, outcome_range, verb,
   abort_horizons(c(
     "{.fn {verb}} cannot rank by {.val rrmse} under {.arg outcome_range} {range_text}.",
     "x" = "{.val rrmse} divides the RMSE by the mean outcome, which can be zero or negative when the outcome can be, so a smaller value is not a better model.",
-    "i" = "Rank by {.val rmse}, {.val mae}, {.val rpd}, {.val rsq} or {.val ccc}."
+    "i" = "Rank by {.or {.val {setdiff(names(METRICS), 'rrmse')}}}."
   ), kind = "input", call = call)
 
 }

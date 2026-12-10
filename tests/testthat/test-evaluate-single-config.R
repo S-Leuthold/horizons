@@ -213,7 +213,7 @@ describe("cv_panel_at()", {
     cm    <- tune::collect_metrics(tr)
     cm    <- cm[cm$.config == best$.config, ]
 
-    for (m in c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")) {
+    for (m in names(METRICS)) {
       expect_equal(panel[[paste0("cv_", m)]], cm$mean[cm$.metric == m],
                    info = m)
     }
@@ -305,19 +305,53 @@ describe("cv_panel_at()", {
 
   })
 
-  it("returns the six columns, all NA, rather than erroring when the lookup is impossible", {
+  it("returns a column per metric, all NA, rather than erroring when the lookup is impossible", {
 
     ## The same one-row shape as a panel that was looked up, so the row is
     ## built the same way either way
     all_na <- tibble::as_tibble(stats::setNames(
-      as.list(rep(NA_real_, 6)),
-      paste0("cv_", c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
+      as.list(rep(NA_real_, length(METRICS))),
+      paste0("cv_", names(METRICS))
     ))
 
     expect_identical(cv_panel_at(NULL, best), all_na)
     expect_identical(cv_panel_at(tr, best[, setdiff(names(best), ".config")]), all_na)
     expect_identical(cv_panel_at(tr, best[0, ]), all_na)
     expect_identical(cv_panel_at(tr, NULL), all_na)
+
+  })
+
+})
+
+## =========================================================================
+## The rows that are not scored carry the columns of the rows that are
+## =========================================================================
+## A configuration's row has a test column and a cv_ column per metric of
+## METRICS, in its order, whether it was scored, failed, or is a cold start's
+## unmeasured row, so the rows bind into one table and a metric added to the
+## constant reaches every one of them.
+
+describe("the metric columns of every kind of results row", {
+
+  test_cols <- names(METRICS)
+  cv_cols   <- paste0("cv_", names(METRICS))
+
+  metric_cols_of <- function(row) names(row)[names(row) %in% c(test_cols, cv_cols)]
+
+  it("gives a failed row, a cold start's row and the CV panel one test column and one cv_ column per metric", {
+
+    failed <- create_failed_result("cfg_001", "The engine failed.")
+    expect_identical(metric_cols_of(failed), c(test_cols, cv_cols))
+    expect_true(all(vapply(failed[c(test_cols, cv_cols)], identical, logical(1), NA_real_)))
+
+    ## fit()'s cold start writes the row evaluate() would have, unmeasured
+    obj  <- make_eval_object(n = 40, n_configs = 1)
+    cold <- cold_start_evaluation(obj, NULL, 42L, log_open("fit"))$evaluation$results
+    expect_identical(metric_cols_of(cold), c(test_cols, cv_cols))
+    expect_identical(names(cold), setdiff(names(failed), "scoring_schema"))
+
+    ## The panel a scored row's cv_ columns are read from, looked up or not
+    expect_identical(names(cv_panel_at(NULL, NULL)), cv_cols)
 
   })
 

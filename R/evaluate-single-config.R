@@ -124,11 +124,11 @@
 #'   `bayes_stop` (the iterations the Bayesian search began, and why it
 #'   ended: `"no_improve"`, `"budget"` or `"failed"`; kept on a
 #'   configuration that failed after its search, and both `NA` when no
-#'   search ran), the six
-#'   test-set metrics `rmse`, `rrmse`, `rsq`, `ccc`, `rpd`, `mae`, the six
-#'   cross-validated means at the selected hyperparameters `cv_rmse`,
-#'   `cv_rrmse`, `cv_rsq`, `cv_ccc`, `cv_rpd`, `cv_mae` (what `evaluate()` and
-#'   `fit()` rank on), `best_params` (list-column), `error_message` (the
+#'   search ran), the test-set value of each metric of `METRICS` (`rmse`,
+#'   `rrmse`, `rsq`, `ccc`, `rpd`, `mae`), the cross-validated mean of each
+#'   at the selected hyperparameters (`cv_rmse`, `cv_rrmse`, `cv_rsq`,
+#'   `cv_ccc`, `cv_rpd`, `cv_mae`: what `evaluate()` and `fit()` rank on),
+#'   `scoring_schema`, `best_params` (list-column), `error_message` (the
 #'   failed step and the cause), `class` (the failure's root class), `trace`
 #'   (list-column: the backtrace as text under `keep_traces`, else `NULL`),
 #'   `warnings`, `runtime_secs`. The unit's records ride on the row as the
@@ -547,8 +547,8 @@ evaluate_single_config <- function(config_row,
       test_predictions$.pred, transformation, outcome_range = outcome_range
     ))
 
-    ## Six NAs when fewer than two test rows have a prediction, and the row
-    ## says why
+    ## Every metric NA when fewer than two test rows have a prediction, and
+    ## the row says why
     scored <- unit_step("test_metrics", compute_original_scale_metrics(
       truth    = test_predictions[[outcome_col]],
       estimate = test_predictions$.pred
@@ -570,18 +570,9 @@ evaluate_single_config <- function(config_row,
       prune_threshold       = if (prune) as.numeric(prune_threshold) else NA_real_,
       bayes_iter            = as.integer(bayes_iter),
       bayes_stop            = bayes_stop,
-      rmse          = test_metrics$rmse,
-      rrmse         = test_metrics$rrmse,
-      rsq           = test_metrics$rsq,
-      ccc           = test_metrics$ccc,
-      rpd           = test_metrics$rpd,
-      mae           = test_metrics$mae,
-      cv_rmse       = cv_panel$cv_rmse,
-      cv_rrmse      = cv_panel$cv_rrmse,
-      cv_rsq        = cv_panel$cv_rsq,
-      cv_ccc        = cv_panel$cv_ccc,
-      cv_rpd        = cv_panel$cv_rpd,
-      cv_mae        = cv_panel$cv_mae,
+      ## A test column and a cv_ column per metric, in METRICS' order
+      !!!as.list(test_metrics[names(METRICS)]),
+      !!!as.list(cv_panel[paste0("cv_", names(METRICS))]),
       scoring_schema = SCORING_SCHEMA,
       best_params   = list(best_params),
       error_message = NA_character_,
@@ -666,7 +657,7 @@ prepped_predictors <- function(prepped, baked) {
 
 
 ## ---------------------------------------------------------------------------
-## cv_panel_at — the six CV means at one set of hyperparameters
+## cv_panel_at — the CV means at one set of hyperparameters
 ## ---------------------------------------------------------------------------
 
 #' Cross-validated metric means at the selected hyperparameters
@@ -687,12 +678,13 @@ prepped_predictors <- function(prepped, baked) {
 #'   `.config`.
 #' @param n_folds Integer or `NULL`. The folds drawn; `NULL` keeps a mean
 #'   over any number of them.
-#' @param metrics Metric names to look up, in order.
+#' @param metrics Metric names to look up, in order. Default every metric
+#'   of `METRICS`.
 #' @return One-row tibble with columns `cv_<metric>`.
 #' @keywords internal
 #' @noRd
 cv_panel_at <- function(tune_results, best_params, n_folds = NULL,
-                        metrics = c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")) {
+                        metrics = names(METRICS)) {
 
   out <- stats::setNames(as.list(rep(NA_real_, length(metrics))),
                          paste0("cv_", metrics))

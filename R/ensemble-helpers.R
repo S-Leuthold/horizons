@@ -520,7 +520,7 @@ fit_tuned_meta_learner <- function(object,
       results
     })
 
-    ## rank_metric is one of VALID_RANK_METRICS, which the fit validator at
+    ## rank_metric is one of names(METRICS), which the fit validator at
     ## ensemble()'s door checks.
 
     best <- unit_step("select_best", select_complete(tune_res, rank_metric, n_folds, debug))
@@ -817,7 +817,7 @@ build_ensemble_contract <- function(method,
 
     NA_real_
 
-  } else if (rank_metric %in% HIGHER_BETTER_METRICS) {
+  } else if (METRICS[[rank_metric]] == "maximize") {
 
     ens_val - max(member_vals)
 

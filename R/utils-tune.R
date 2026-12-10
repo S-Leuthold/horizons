@@ -21,8 +21,9 @@
 #'
 #' @return Single-row tibble with config_id, status, error_message, the
 #'   failure's root class (`NA` for an error given as text), `trace` (a list
-#'   holding `NULL`), metric columns and the Bayesian search's record (all
-#'   NA), and runtime_secs (NA).
+#'   holding `NULL`), a test column and a `cv_` column per metric of
+#'   `METRICS` and the Bayesian search's record (all NA), and runtime_secs
+#'   (NA).
 #' @keywords internal
 create_failed_result <- function(config_id, error = NULL) {
 
@@ -55,18 +56,9 @@ create_failed_result <- function(config_id, error = NULL) {
     prune_threshold       = NA_real_,
     bayes_iter            = NA_integer_,
     bayes_stop            = NA_character_,
-    rmse          = NA_real_,
-    rrmse         = NA_real_,
-    rsq           = NA_real_,
-    ccc           = NA_real_,
-    rpd           = NA_real_,
-    mae           = NA_real_,
-    cv_rmse       = NA_real_,
-    cv_rrmse      = NA_real_,
-    cv_rsq        = NA_real_,
-    cv_ccc        = NA_real_,
-    cv_rpd        = NA_real_,
-    cv_mae        = NA_real_,
+    ## A test column and a cv_ column per metric, in METRICS' order
+    !!!stats::setNames(as.list(rep(NA_real_, 2L * length(METRICS))),
+                       c(names(METRICS), paste0("cv_", names(METRICS)))),
     scoring_schema = SCORING_SCHEMA,
     best_params   = list(NULL),
     error_message = error_msg,

@@ -449,7 +449,7 @@ describe("evaluate() - success path", {
 
     expect_error(
       suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 2), seed = 42L)),
-      regexp = "the six metric columns", fixed = TRUE, class = "horizons_error_validation"
+      regexp = "and a column per metric", fixed = TRUE, class = "horizons_error_validation"
     )
 
   })

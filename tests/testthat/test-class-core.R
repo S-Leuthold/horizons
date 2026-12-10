@@ -2399,7 +2399,7 @@ test_that("validate_horizons_eval rejects a malformed results table", {
   no_rpd <- make_valid_eval()
   no_rpd$evaluation$results$rpd <- NULL
   expect_error(suppressMessages(validate_horizons_eval(no_rpd)),
-               "results must be a data frame with config_id, status, and the six metric columns",
+               "results must be a data frame with config_id, status, and a column per metric",
                fixed = TRUE, class = "horizons_error_validation")
 
   ## Zero rows. An empty table also leaves the configs and best_config
@@ -2757,16 +2757,17 @@ test_that("validate_horizons_fit rejects a uq or ad slot that is not a named lis
 
 })
 
-test_that("validate_horizons_fit requires the six metrics in results and an rsplit split", {
+test_that("validate_horizons_fit requires every metric in results and an rsplit split", {
 
   ## The fit slot's own copies, not the evaluation's: a broken models slot
   ## must not pass while evaluation stays clean
-  for (metric in c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")) {
+  for (metric in names(METRICS)) {
 
     obj <- make_valid_fit()
     obj$models$results[[metric]] <- NULL
     expect_error(suppressMessages(validate_horizons_fit(obj)),
-                 "results must be a data frame with config_id, status, and the six metric columns (rmse, rrmse, rsq, ccc, rpd, mae)",
+                 paste0("results must be a data frame with config_id, status, and a column per metric (",
+                        paste(names(METRICS), collapse = ", "), ")"),
                  fixed = TRUE, class = "horizons_error_validation", info = metric)
 
   }
