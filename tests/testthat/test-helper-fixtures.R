@@ -240,3 +240,45 @@ describe("make_grouped_spectra()", {
   })
 
 })
+
+
+## ---------------------------------------------------------------------------
+## Tests: the grouped object ready for evaluate() (helper-fixtures.R)
+## ---------------------------------------------------------------------------
+## make_grouped_eval_object() is what evaluation by group runs on, so it is
+## held to an object evaluate() accepts, with site and region carried as meta
+## columns and never given to a model.
+
+describe("make_grouped_eval_object()", {
+
+  it("gives an object evaluate() accepts, with site and region carried and not modeled", {
+
+    for (lone in c(FALSE, TRUE)) {
+
+      obj   <- make_grouped_eval_object(lone_site = lone)
+      roles <- obj$data$role_map
+      at    <- sprintf("(one-row site: %s)", lone)
+
+      expect_no_error(validate_horizons_data(obj))
+      expect_identical(roles$role[match(c("site", "region"), roles$variable)], c("meta", "meta"),
+                       label = paste("the roles of site and region", at))
+      expect_type(obj$data$analysis$site, "character")
+      expect_type(obj$data$analysis$region, "character")
+      expect_identical(obj$data$n_predictors, if (lone) 28L else 27L,
+                       label = paste("the predictor count", at))
+      expect_identical(sum(table(obj$data$analysis$site) == 1), if (lone) 1L else 0L,
+                       label = paste("the number of one-row sites", at))
+      expect_identical(obj$config, make_eval_object()$config)
+
+    }
+
+    ## An object evaluate() refuses fails here, not as an error
+    ev <- NULL
+    expect_no_error(ev <- evaluate(make_grouped_eval_object(n_configs = 1), prune = FALSE, seed = 42))
+
+    expect_identical(ev$evaluation$results$status, "success")
+    expect_true(all(c("site", "region") %in% names(ev$data$analysis)))
+
+  })
+
+})

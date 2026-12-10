@@ -268,6 +268,42 @@ make_breaker_grid_object <- function(n = 60) {
 
 }
 
+#' make_eval_object()'s configuration and validation on make_grouped_spectra()'s
+#' data, for tests of grouped resampling and of evaluation by group: the
+#' analysis table holds `sample_id`, the bands as predictors, the outcome as
+#' `SOC`, and the `site` and `region` labels as `meta` columns, which
+#' evaluate() carries and no model is given. The configuration and validation fields
+#' are make_eval_object()'s, so they are set in one place at configure()'s
+#' defaults. The data are drawn under `seed`; `lone_site` adds the one-row
+#' site.
+make_grouped_eval_object <- function(n_configs = 2, lone_site = FALSE, seed = 42,
+                                     add_validation = TRUE) {
+
+  template <- make_eval_object(n_configs = n_configs, add_validation = add_validation)
+
+  set.seed(seed)
+  sim      <- make_grouped_spectra(lone_site = lone_site)
+  wn_names <- colnames(sim$spectra)
+
+  df <- tibble::as_tibble(sim$spectra)
+  df$sample_id <- paste0("S", sprintf("%03d", seq_len(nrow(df))))
+  df$SOC       <- sim$outcome
+  df$site      <- sim$site
+  df$region    <- sim$region
+
+  roles <- tibble::tibble(
+    variable = c("sample_id", wn_names, "SOC", "site", "region"),
+    role     = c("id", rep("predictor", length(wn_names)), "outcome", "meta", "meta")
+  )
+
+  obj            <- new_horizons_data(analysis = df, role_map = roles)
+  obj$config     <- template$config
+  obj$validation <- template$validation
+
+  obj
+
+}
+
 
 ## ---------------------------------------------------------------------------
 ## An axis with a gap in it, made by hand
