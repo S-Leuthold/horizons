@@ -134,19 +134,26 @@ jobs:
 
       # The KSSL library is built from OSSL's files on first use. horizons
       # rebuilds a cached library that an earlier build of the package made,
-      # so an older cache restored here is safe.
+      # so an older cache restored here is safe. Each run has a key of its
+      # own: the newest library is restored by the prefix, and saved again
+      # only when the run changed it (a first build, or a rebuild of one that
+      # horizons rejected).
       - name: Restore the KSSL library
         id: kssl
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/horizons-cache
-          key: kssl-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('R/select-library.R') }}
+          key: kssl-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: kssl-${{ runner.os }}-${{ runner.arch }}-
 
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
           use-public-rspm: true
+
+      - name: The restored cache's md5 sums
+        id: before
+        run: echo "md5=$(Rscript -e 'cat(tools::md5sum(sort(list.files(Sys.getenv("HORIZONS_E2E_CACHE"), recursive = TRUE, full.names = TRUE))))')" >> "$GITHUB_OUTPUT"
 
       # Imports and Suggests: the check needs callr, ps, RhpcBLASctl and
       # Cubist, and the engine contract every engine's packages.
@@ -161,17 +168,16 @@ jobs:
       - name: The parallel layer end to end
         run: Rscript .github/scripts/parallel-end-to-end.R 2>&1 | tee "$HORIZONS_E2E_OUT/run.log"
 
-      # Saved whether or not the checks passed, once the library is built,
-      # so a failing run doesn't make the next one download it again.
-      - name: Is the KSSL library built?
-        id: built
-        if: always() && steps.kssl.outputs.cache-hit != 'true'
-        run: |
-          if ls "$HORIZONS_E2E_CACHE"/kssl_*.qs2 > /dev/null 2>&1; then built=true; else built=false; fi
-          echo "built=$built" >> "$GITHUB_OUTPUT"
+      # Saved whether or not the checks passed, when the run built or rebuilt
+      # the library, so a failing run doesn't make the next one download it
+      # again. A cache the run left as it was restored is not saved.
+      - name: The cache's md5 sums after the run
+        id: after
+        if: always() && steps.before.outcome == 'success'
+        run: echo "md5=$(Rscript -e 'cat(tools::md5sum(sort(list.files(Sys.getenv("HORIZONS_E2E_CACHE"), recursive = TRUE, full.names = TRUE))))')" >> "$GITHUB_OUTPUT"
 
       - name: Save the KSSL library
-        if: always() && steps.built.outputs.built == 'true'
+        if: always() && steps.after.outputs.md5 != '' && steps.after.outputs.md5 != steps.before.outputs.md5
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/horizons-cache
