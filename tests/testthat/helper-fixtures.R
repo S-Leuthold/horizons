@@ -110,14 +110,14 @@ make_signal_spectra <- function(n, n_wn = 10, outcome_noise = 0.4) {
 #' better than one that keeps each site, or each region, whole.
 #'
 #' What it promises, and test-helper-fixtures.R holds it to: at the default
-#' sizes, with or without the one-row site, a linear model and a random
-#' forest on raw spectra score worse under site-grouped five-fold,
-#' leave-one-site-out and leave-region-out splits than under random
-#' five-fold. It promises nothing at other sizes, and nothing about the order
-#' of leave-region-out against leave-site-out, which depends on how the data
-#' are built. Setting `site_effect` to zero alone does not remove the gap,
-#' since a model reads part of a region's effect off its sites' bands and a
-#' held-out site loses that part.
+#' sizes, with or without the one-row site, lm() and a ranger forest of 200
+#' trees at its default settings, on raw spectra, score worse under
+#' site-grouped five-fold, leave-one-site-out and leave-region-out splits
+#' than under random five-fold. It promises nothing at other sizes or for
+#' other models, and nothing about the order of leave-region-out against
+#' leave-site-out, which depends on how the data are built. Setting
+#' `site_effect` to zero alone can leave a gap, since a model reads part of a
+#' region's effect off its sites' bands and a held-out site loses that part.
 #'
 #' The axis is derived from the groups and the default window, not chosen:
 #' the (DEFAULT_SG_WINDOW - 1) / 2 bands at each edge that the window trims
