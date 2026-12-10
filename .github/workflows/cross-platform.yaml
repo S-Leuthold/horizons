@@ -13,8 +13,9 @@
 # horizons from the checked-out source, so a run checks the code it was
 # started on. It runs:
 #   - by hand from the Actions tab, with the branch, tag or SHA and the runner;
-#   - on a pull request that changes the check's own files, on windows-latest
-#     and macos-latest;
+#   - on a pull request that changes the check's own files (the script, this
+#     workflow, or the engine contract tests it runs), on windows-latest and
+#     macos-latest;
 #   - on a push to development that changes a path listed in
 #     .github/slow-tier-paths.txt (the list R-CMD-check.yaml's "Decide tier"
 #     step reads, matched the same way), on windows-latest and macos-latest,
@@ -44,6 +45,7 @@ on:
     paths:
       - '.github/scripts/parallel-end-to-end.R'
       - '.github/workflows/cross-platform.yaml'
+      - 'tests/testthat/test-engine-contract.R'
   push:
     branches: [development]
 

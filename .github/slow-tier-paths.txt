@@ -20,7 +20,9 @@
 ^R/isolated-engines\.R$
 ^R/utils-models\.R$
 ^R/pls-engine\.R$
+^R/zzz\.R$
 ^tests/testthat/helper-.*\.R$
+^tests/testthat/test-engine-contract\.R$
 ^tests/testthat/fixtures/
 ^tests/testthat\.R$
 ^DESCRIPTION$
