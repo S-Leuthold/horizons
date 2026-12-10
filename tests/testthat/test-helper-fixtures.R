@@ -59,9 +59,10 @@ describe("make_signal_spectra()", {
 ## Tests: grouped spectra (helper-fixtures.R)
 ## ---------------------------------------------------------------------------
 ## make_grouped_spectra() is the fixture grouped resampling and evaluation by
-## group are tested on, so it is held to the shape it is asked for, to
-## effects no seed can cancel, and to a within-site signal every
-## preprocessing method keeps.
+## group are tested on, so it is held to its promise, a random split scoring
+## better than one that keeps sites whole, and to what the promise rests on:
+## the shape it is asked for, effects no seed can cancel, and a within-site
+## signal every preprocessing method keeps.
 
 describe("make_grouped_spectra()", {
 
@@ -76,6 +77,85 @@ describe("make_grouped_spectra()", {
 
   ## How many regions each site's rows fall in
   regions_per_site <- function(d) tapply(d$region, d$site, function(r) length(unique(r)))
+
+  ## One draw of the fixture and four resample sets on it, from rsample
+  ## alone, so the gap does not depend on horizons' own resampling
+  draw <- function(seed, lone) {
+    withr::with_seed(seed, {
+      d     <- make_grouped_spectra(lone_site = lone)
+      frame <- data.frame(row = seq_along(d$outcome), site = d$site, region = d$region)
+      list(d = d,
+           splits = list(random = rsample::vfold_cv(frame, v = 5),
+                         site   = rsample::group_vfold_cv(frame, group = site, v = 5),
+                         loso   = rsample::group_vfold_cv(frame, group = site),
+                         region = rsample::group_vfold_cv(frame, group = region)))
+    })
+  }
+
+  ## Whether any split of a resample set has a site on both sides
+  splits_a_site <- function(resamples) {
+    any(vapply(resamples$splits, function(s) {
+      length(intersect(rsample::analysis(s)$site, rsample::assessment(s)$site)) > 0
+    }, logical(1)))
+  }
+
+  ## The RMSE pooled over every held-out row of a resample set, fitting on
+  ## the raw columns at the default window
+  split_rmse <- function(d, resamples, model) {
+    df  <- data.frame(y = d$outcome, transform_spectra_matrix(d$spectra, "raw", window_size = DEFAULT_SG_WINDOW))
+    err <- unlist(lapply(resamples$splits, function(s) {
+      train <- df[rsample::analysis(s)$row, ]
+      test  <- df[rsample::assessment(s)$row, ]
+      pred  <- if (model == "lm") {
+        stats::predict(stats::lm(y ~ ., data = train), test)
+      } else {
+        stats::predict(ranger::ranger(y ~ ., data = train, num.trees = 200,
+                                      num.threads = 1, seed = 1), test)$predictions
+      }
+      test$y - pred
+    }))
+    sqrt(mean(err^2))
+  }
+
+  ## The margin was measured on this generator over seeds 1 to 40, with and
+  ## without the one-row site, for lm and ranger. The smallest gap of a
+  ## grouped split over the random one was 0.340 RMSE (ranger, site-grouped
+  ## five-fold), 0.100 above the margin of 0.24. With both effects set to
+  ## zero the largest was 0.181 (lm, leave-region-out, the closest), 0.059
+  ## below it. The random split's RMSE was at most 0.674 of the outcome's sd.
+  it("scores a split that keeps sites whole worse than a random one, for a linear model and a forest", {
+
+    for (lone in c(FALSE, TRUE)) {
+
+      for (seed in 1:3) {
+
+        x  <- draw(seed, lone)
+        at <- sprintf("at seed %d (one-row site: %s)", seed, lone)
+
+        ## The random folds split sites and the grouped ones keep them whole
+        expect_true(splits_a_site(x$splits$random), label = paste("random folds splitting a site", at))
+        for (scheme in c("site", "loso", "region")) {
+          expect_false(splits_a_site(x$splits[[scheme]]), label = paste(scheme, "folds splitting a site", at))
+        }
+
+        for (model in c("lm", "ranger")) {
+
+          rmse <- vapply(x$splits, split_rmse, numeric(1), d = x$d, model = model)
+
+          expect_lt(rmse[["random"]] / stats::sd(x$d$outcome), 0.8,
+                    label = sprintf("%s's random-split RMSE over the outcome's sd %s", model, at))
+          for (scheme in c("site", "loso", "region")) {
+            expect_gt(rmse[[scheme]] - rmse[["random"]], 0.24,
+                      label = sprintf("%s's %s RMSE over its random-split RMSE %s", model, scheme, at))
+          }
+
+        }
+
+      }
+
+    }
+
+  })
 
   it("carries its within-site signal through every preprocessing method at its width and the default window", {
 
