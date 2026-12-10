@@ -82,6 +82,121 @@ make_signal_spectra <- function(n, n_wn = 10, outcome_noise = 0.4) {
 
 
 ## ---------------------------------------------------------------------------
+## Synthetic spectra whose sites and regions carry shared signal
+## ---------------------------------------------------------------------------
+
+#' Synthetic spectra from sites grouped into regions, for tests of grouped
+#' resampling and of evaluation by group. Rows come in sites of `site_sizes`
+#' rows each, in site order, and site `i` belongs to region
+#' `((i - 1) %% n_regions) + 1`. `lone_site = TRUE` appends one site of a
+#' single row, which falls in the first region beside other sites.
+#'
+#' Each row has the shape make_signal_spectra() gives (a shared baseline and
+#' a peak whose height varies by row) and the same within-site outcome,
+#' 1 + 2 * height plus uniform noise within `outcome_noise`. On top of that,
+#' each region and each site raises one band of its own by 0.15, five times
+#' the band noise, and shifts the outcome: each site sits `site_effect` above
+#' or below its region's level, and each region `region_effect` above or
+#' below. The sites' signs are shuffled inside each region, so every region
+#' with two or more sites holds a site above and a site below, and the
+#' regions' signs are shuffled the same way, so both occur. A constant
+#' `site_effect + region_effect` keeps the outcome positive, inside the
+#' default outcome_range.
+#'
+#' What makes it a grouped fixture: a model learns a site's effect from the
+#' site's band only when that site's other rows are in training. For a site
+#' it has never seen, the band held only noise in training, so the site's
+#' effect cannot be predicted from the other sites, and a random split scores
+#' better than one that keeps each site, or each region, whole.
+#'
+#' What it promises, and test-helper-fixtures.R holds it to: at the default
+#' sizes, with or without the one-row site, lm() and a ranger forest of 200
+#' trees at its default settings, on raw spectra, score worse under
+#' site-grouped five-fold, leave-one-site-out and leave-region-out splits
+#' than under random five-fold. It promises nothing at other sizes or for
+#' other models, and nothing about the order of leave-region-out against
+#' leave-site-out, which depends on how the data are built. Setting
+#' `site_effect` to zero alone can leave a gap, since a model reads part of a
+#' region's effect off its sites' bands and a held-out site loses that part.
+#'
+#' The axis is derived from the groups and the default window, not chosen:
+#' the (DEFAULT_SG_WINDOW - 1) / 2 bands at each edge that the window trims
+#' (four at a window of 9), the peak's flank, apex and flank, then a band
+#' per region and a band per site, so 27 bands at the defaults and 28 with
+#' the one-row site. Draws from the session's random stream, so the caller
+#' seeds it. Returns `spectra`, a matrix named on the fixtures' wavenumber
+#' axis; `outcome`; `site` and `region`, one label per row; `within`, the
+#' within-site part of the outcome; and `site_effect` and `region_effect`,
+#' each site's and each region's shift, named by label.
+make_grouped_spectra <- function(site_sizes = c(5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 16, 24),
+                                 n_regions = 4, lone_site = FALSE,
+                                 site_effect = 1, region_effect = 1,
+                                 outcome_noise = 0.4) {
+
+  stopifnot(length(site_sizes) >= n_regions)
+
+  ## Sites in row order, each in one region
+  if (lone_site) site_sizes <- c(site_sizes, 1)
+  n_sites   <- length(site_sizes)
+  n         <- sum(site_sizes)
+  region_of <- (seq_len(n_sites) - 1) %% n_regions + 1
+  site_ix   <- rep(seq_len(n_sites), times = site_sizes)
+  region_ix <- region_of[site_ix]
+
+  ## The axis: the bands the default window trims, the peak's flank, apex
+  ## and flank, a band per region, a band per site, and the trimmed bands
+  ## at the other edge
+  trim        <- (DEFAULT_SG_WINDOW - 1) / 2
+  n_wn        <- trim + 3 + n_regions + n_sites + trim
+  band        <- seq_len(n_wn)
+  region_band <- trim + 3 + seq_len(n_regions)
+  site_band   <- trim + 3 + n_regions + seq_len(n_sites)
+
+  baseline <- cos(pi * (band - 1) / (n_wn - 1))
+  peak     <- exp(-(band - (trim + 2))^2 / 2)
+  height   <- stats::runif(n)
+
+  ## Signs alternate from a random start and are then shuffled, so any two or
+  ## more groups hold both. sample.int() keeps a group of one from being read
+  ## as sample(n).
+  shuffle <- function(x) x[sample.int(length(x))]
+  signs   <- function(k) shuffle(rep_len(shuffle(c(-1, 1)), k))
+
+  site_sign <- numeric(n_sites)
+  for (r in seq_len(n_regions)) {
+    in_region            <- which(region_of == r)
+    site_sign[in_region] <- signs(length(in_region))
+  }
+  region_sign <- signs(n_regions)
+
+  ## Each row raises its region's band and its site's band
+  marks <- matrix(0, n, n_wn)
+  marks[cbind(seq_len(n), region_band[region_ix])] <- 0.15
+  marks[cbind(seq_len(n), site_band[site_ix])]     <- 0.15
+
+  spectra <- outer(rep(1, n), baseline) + outer(height, peak) + marks +
+    matrix(stats::rnorm(n * n_wn, sd = 0.03), nrow = n)
+  colnames(spectra) <- paste0("wn_", seq(4000, by = -2, length.out = n_wn))
+
+  within        <- 1 + 2 * height + stats::runif(n, -outcome_noise, outcome_noise)
+  site_shift    <- site_effect * site_sign
+  region_shift  <- region_effect * region_sign
+  site_labels   <- sprintf("site_%02d", seq_len(n_sites))
+  region_labels <- sprintf("region_%d", seq_len(n_regions))
+
+  list(spectra       = spectra,
+       outcome       = site_effect + region_effect + within +
+                       site_shift[site_ix] + region_shift[region_ix],
+       site          = site_labels[site_ix],
+       region        = region_labels[region_ix],
+       within        = within,
+       site_effect   = stats::setNames(site_shift, site_labels),
+       region_effect = stats::setNames(region_shift, region_labels))
+
+}
+
+
+## ---------------------------------------------------------------------------
 ## Evaluate Test Object
 ## ---------------------------------------------------------------------------
 
@@ -149,6 +264,44 @@ make_breaker_grid_object <- function(n = 60) {
 
   grid$config_id     <- paste(grid$model, grid$preprocessing, grid$feature_selection, sep = "_")
   obj$config$configs <- grid[, c("config_id", "model", "transformation", "preprocessing", "feature_selection")]
+
+  obj
+
+}
+
+#' make_eval_object()'s configuration and validation on make_grouped_spectra()'s
+#' data, for tests of grouped resampling and of evaluation by group: the
+#' analysis table holds `sample_id`, the bands as predictors, the outcome as
+#' `SOC`, and the `site` and `region` labels as `meta` columns, which
+#' evaluate() carries and no model is given. The configuration and
+#' validation fields are make_eval_object()'s, so they are set in one place:
+#' the recipe settings and the outcome range at configure()'s defaults, and
+#' the tuning budget at make_eval_object()'s smaller one for tests (3 folds,
+#' a grid of 2, no Bayesian iterations). The data are drawn under `seed`;
+#' `lone_site` adds the one-row site.
+make_grouped_eval_object <- function(n_configs = 2, lone_site = FALSE, seed = 42,
+                                     add_validation = TRUE) {
+
+  template <- make_eval_object(n_configs = n_configs, add_validation = add_validation)
+
+  set.seed(seed)
+  sim      <- make_grouped_spectra(lone_site = lone_site)
+  wn_names <- colnames(sim$spectra)
+
+  df <- tibble::as_tibble(sim$spectra)
+  df$sample_id <- paste0("S", sprintf("%03d", seq_len(nrow(df))))
+  df$SOC       <- sim$outcome
+  df$site      <- sim$site
+  df$region    <- sim$region
+
+  roles <- tibble::tibble(
+    variable = c("sample_id", wn_names, "SOC", "site", "region"),
+    role     = c("id", rep("predictor", length(wn_names)), "outcome", "meta", "meta")
+  )
+
+  obj            <- new_horizons_data(analysis = df, role_map = roles)
+  obj$config     <- template$config
+  obj$validation <- template$validation
 
   obj
 
