@@ -157,6 +157,9 @@ describe("make_grouped_spectra()", {
 
   })
 
+  ## The threshold was measured over seeds 1 to 20, with and without the
+  ## one-row site, at this width and the default window: the smallest R²
+  ## under any method was 0.82 (snv_deriv1), 0.22 above it.
   it("carries its within-site signal through every preprocessing method at its width and the default window", {
 
     for (lone in c(FALSE, TRUE)) {
