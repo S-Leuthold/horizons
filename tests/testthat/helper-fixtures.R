@@ -274,10 +274,12 @@ make_breaker_grid_object <- function(n = 60) {
 #' data, for tests of grouped resampling and of evaluation by group: the
 #' analysis table holds `sample_id`, the bands as predictors, the outcome as
 #' `SOC`, and the `site` and `region` labels as `meta` columns, which
-#' evaluate() carries and no model is given. The configuration and validation fields
-#' are make_eval_object()'s, so they are set in one place at configure()'s
-#' defaults. The data are drawn under `seed`; `lone_site` adds the one-row
-#' site.
+#' evaluate() carries and no model is given. The configuration and
+#' validation fields are make_eval_object()'s, so they are set in one place:
+#' the recipe settings and the outcome range at configure()'s defaults, and
+#' the tuning budget at make_eval_object()'s smaller one for tests (3 folds,
+#' a grid of 2, no Bayesian iterations). The data are drawn under `seed`;
+#' `lone_site` adds the one-row site.
 make_grouped_eval_object <- function(n_configs = 2, lone_site = FALSE, seed = 42,
                                      add_validation = TRUE) {
 
