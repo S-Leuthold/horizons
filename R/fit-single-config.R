@@ -8,8 +8,8 @@
 #' from a local grid (`build_warmstart_grid()`), for d tuned parameters,
 #' keeping evaluate()'s unless the best candidate beats them by the margin
 #' (`choose_member_params()`); then generates OOF predictions, fits a final
-#' deployable model, evaluates on the held-out test set, and detects
-#' performance degradation.
+#' deployable model, evaluates on the held-out test set, and checks whether
+#' the CV mean RPD lies above the test RPD's bootstrap interval.
 #'
 #' This function is the **capture layer** — it runs silently and returns a
 #' structured list. All console output (tree rendering, progress messages) is
@@ -80,7 +80,7 @@
 #'   metric set, so its Bayesian search optimizes it, and the member keeps
 #'   `evaluate()`'s hyperparameters unless a candidate leads them on it by
 #'   the margin (`choose_member_params()`). A cold start tunes by it. The
-#'   out-of-fold pass and the degradation check do not read it. Default
+#'   out-of-fold pass and the CV-above-test check do not read it. Default
 #'   `DEFAULT_METRIC`.
 #' @param compute_uq Logical. Whether to train UQ components.
 #' @param compute_ad Logical. Whether to fit the applicability domain, on the
@@ -102,12 +102,12 @@
 #'   training-partition fences `evaluate()` trimmed response outliers by
 #'   (#77), passed by `fit()` when that trim removed rows. The CV folds then
 #'   run on rows inside the fences while the test rows are untrimmed, so the
-#'   degradation check takes its test RPD over the test rows inside the
+#'   CV-above-test check takes its test RPD over the test rows inside the
 #'   fences; the reported test metrics stay untrimmed. Default `NULL` (no
 #'   trim: the check reads the test RPD).
-#' @param min_calib_rows,min_ad_rows,min_degradation_rows Integer. The
+#' @param min_calib_rows,min_ad_rows,min_cv_above_test_rows Integer. The
 #'   control fields of the same names: the fewest rows UQ and AD calibrate
-#'   on, AD's covariance is estimated from, and the degradation check
+#'   on, AD's covariance is estimated from, and the CV-above-test check
 #'   bootstraps from.
 #' @param debug Logical. Contain nothing: the first failure, inside tune and
 #'   the add-ons included, stops the call with its backtrace, and the
@@ -132,10 +132,10 @@
 #'   built them, shaped as [evaluate_single_config()] takes them. `NULL`
 #'   (default) builds them here, with the same code.
 #'
-#' @return List with fields: config_id, status, degraded (`NA` when the
-#'   check could not run), degraded_reason, fitted_workflow, best_params,
-#'   warm_start, start_grid_size, bayes_iter, bayes_stop, retune_moved,
-#'   retune_gain, cv_predictions, test_metrics, cv_metrics,
+#' @return List with fields: config_id, status, cv_above_test (`NA` when
+#'   the check could not run), cv_above_test_reason, fitted_workflow,
+#'   best_params, warm_start, start_grid_size, bayes_iter, bayes_stop,
+#'   retune_moved, retune_gain, cv_predictions, test_metrics, cv_metrics,
 #'   uq, ad, warnings, error_message (the failed step and the cause), class
 #'   (the failure's root class), trace (the backtrace as text under
 #'   `keep_traces`, else `NULL`), runtime_secs. `uq`, when present, carries
@@ -185,15 +185,15 @@ fit_single_config <- function(config_row,
                               pca_threshold       = DEFAULT_PCA_THRESHOLD,
                               outcome_range       = DEFAULT_OUTCOME_RANGE,
                               response_fences     = NULL,
-                              min_calib_rows       = N_CALIB_MIN,
-                              min_ad_rows          = N_AD_TRAIN_MIN,
-                              min_degradation_rows = DEGRADATION_MIN_N,
-                              debug                = FALSE,
-                              keep_traces          = FALSE,
-                              isolate              = TRUE,
-                              threads              = ENGINE_THREADS,
-                              outside_warnings     = character(0),
-                              fold_entries         = NULL) {
+                              min_calib_rows         = N_CALIB_MIN,
+                              min_ad_rows            = N_AD_TRAIN_MIN,
+                              min_cv_above_test_rows = CV_ABOVE_TEST_MIN_N,
+                              debug                  = FALSE,
+                              keep_traces            = FALSE,
+                              isolate                = TRUE,
+                              threads                = ENGINE_THREADS,
+                              outside_warnings       = character(0),
+                              fold_entries           = NULL) {
 
   start_time <- Sys.time()
 
@@ -600,7 +600,7 @@ fit_single_config <- function(config_row,
     if (!is.null(na_reason)) pin(na_reason)
 
     ## -----------------------------------------------------------------------
-    ## Step 9: Degradation detection
+    ## Step 9: The CV-above-test check
     ## -----------------------------------------------------------------------
     ## Bootstrap the test RPD and flag the config only when its whole interval
     ## lies below the CV mean RPD. The test RPD is one estimate from a few dozen
@@ -614,17 +614,17 @@ fit_single_config <- function(config_row,
     ## extreme. The diagnostic RPD is then taken over the test rows inside the
     ## same fences; test_metrics, which is what is reported, stays untrimmed.
 
-    degradation <- unit_step("degradation", with_unit_seed(seed, stage("degradation"), check_degradation(
+    above_test <- unit_step("cv_above_test", with_unit_seed(seed, stage("cv_above_test"), check_cv_above_test(
       cv_metrics, test_truth, test_preds, response_fences,
-      min_n = min_degradation_rows
+      min_n = min_cv_above_test_rows
     )))
 
-    ## A check that could not run leaves degraded NA, not FALSE, which would
-    ## read as checked and fine; the row and fit()'s log say why
-    if (!is.null(degradation$cause)) {
+    ## A check that could not run leaves cv_above_test NA, not FALSE, which
+    ## would read as checked and not above; the row and fit()'s log say why
+    if (!is.null(above_test$cause)) {
 
-      cause <- degradation$cause
-      warn_in_unit("skipped", "The degradation check did not run: {cause}.")
+      cause <- above_test$cause
+      warn_in_unit("skipped", "The CV-above-test check did not run: {cause}.")
 
     }
 
@@ -723,8 +723,8 @@ fit_single_config <- function(config_row,
     list(
       config_id        = config_id,
       status           = "success",
-      degraded         = degradation$degraded,
-      degraded_reason  = degradation$reason,
+      cv_above_test    = above_test$cv_above_test,
+      cv_above_test_reason = above_test$reason,
       fitted_workflow  = fitted_workflow,
       best_params      = best_params,
       warm_start       = warm_start,
@@ -765,8 +765,8 @@ fit_single_config <- function(config_row,
     list(
       config_id        = config_id,
       status           = "failed",
-      degraded         = NA,
-      degraded_reason  = NA_character_,
+      cv_above_test    = NA,
+      cv_above_test_reason = NA_character_,
       fitted_workflow  = NULL,
       best_params      = NULL,
       warm_start       = warm_start,
@@ -878,18 +878,19 @@ test_interval_coverage_missing <- function() {
 
 
 ## ---------------------------------------------------------------------------
-## check_degradation(): a bootstrap interval for the test RPD
+## check_cv_above_test(): a bootstrap interval for the test RPD
 ## ---------------------------------------------------------------------------
 
-#' Flag a fitted configuration whose test RPD is credibly below its CV RPD
+#' Flag a fitted configuration whose CV mean RPD lies above its test RPD's
+#' bootstrap interval
 #'
 #' @description
 #' The test RPD is a single estimate from the held-out rows and carries real
 #' sampling variance; the CV standard error describes the CV mean, not that
 #' estimate. So the test RPD is bootstrapped over the test rows, and the
-#' config is flagged only when the whole `DEGRADATION_LEVEL` interval lies
+#' config is flagged only when the whole `CV_ABOVE_TEST_LEVEL` interval lies
 #' below the CV mean RPD (#119). The bootstrap draws from the stream as it
-#' finds it; `fit_single_config()` runs it in the member's `degradation`
+#' finds it; `fit_single_config()` runs it in the member's `cv_above_test`
 #' stage ([with_unit_seed()]).
 #'
 #' After a response trim (#77) the folds ran on rows inside the training
@@ -900,8 +901,8 @@ test_interval_coverage_missing <- function() {
 #' The check cannot run with fewer than `min_n` usable test rows (too few to
 #' bootstrap), without a finite cross-validated RPD to compare with, with
 #' constant test outcomes (whose RPD of 0 says nothing about the fit), or
-#' with a test RPD that is not finite. Then `degraded` is `NA`, not `FALSE`,
-#' and `cause` says which.
+#' with a test RPD that is not finite. Then `cv_above_test` is `NA`, not
+#' `FALSE`, and `cause` says which.
 #'
 #' @param cv_metrics Tibble with `.metric` and `mean`.
 #' @param test_truth,test_preds Numeric. Test outcomes and back-transformed
@@ -911,22 +912,22 @@ test_interval_coverage_missing <- function() {
 #' @param n_boot Integer. Number of bootstrap resamples.
 #' @param level Numeric. Coverage of the bootstrap interval.
 #' @param min_n Integer. The fewest usable test rows the check bootstraps
-#'   from; `control_horizons(min_degradation_rows = )`. Default
-#'   `DEGRADATION_MIN_N`.
-#' @return List with `degraded` (`TRUE`, `FALSE`, or `NA` when the check
+#'   from; `control_horizons(min_cv_above_test_rows = )`. Default
+#'   `CV_ABOVE_TEST_MIN_N`.
+#' @return List with `cv_above_test` (`TRUE`, `FALSE`, or `NA` when the check
 #'   could not run), `reason` (character, the record of a `TRUE` flag, `NA`
 #'   otherwise) and `cause` (character, why the check could not run; `NULL`
 #'   when it ran).
 #' @keywords internal
 #' @noRd
-check_degradation <- function(cv_metrics, test_truth, test_preds,
-                              response_fences = NULL,
-                              n_boot = DEGRADATION_BOOT_N,
-                              level  = DEGRADATION_LEVEL,
-                              min_n  = DEGRADATION_MIN_N) {
+check_cv_above_test <- function(cv_metrics, test_truth, test_preds,
+                                response_fences = NULL,
+                                n_boot = CV_ABOVE_TEST_BOOT_N,
+                                level  = CV_ABOVE_TEST_LEVEL,
+                                min_n  = CV_ABOVE_TEST_MIN_N) {
 
-  not_flagged <- list(degraded = FALSE, reason = NA_character_, cause = NULL)
-  cannot_run  <- function(cause) list(degraded = NA, reason = NA_character_, cause = cause)
+  not_flagged <- list(cv_above_test = FALSE, reason = NA_character_, cause = NULL)
+  cannot_run  <- function(cause) list(cv_above_test = NA, reason = NA_character_, cause = cause)
   fences_text <- NULL
   usable      <- !is.na(test_truth) & !is.na(test_preds)
 
@@ -953,7 +954,7 @@ check_degradation <- function(cv_metrics, test_truth, test_preds,
   if (n < min_n) {
 
     return(cannot_run(sprintf(
-      "the test set has %d usable row%s%s, fewer than the %d it bootstraps from (`min_degradation_rows`)",
+      "the test set has %d usable row%s%s, fewer than the %d it bootstraps from (`min_cv_above_test_rows`)",
       n, if (n == 1) "" else "s", fences_text %||% "", min_n
     )))
 
@@ -996,9 +997,9 @@ check_degradation <- function(cv_metrics, test_truth, test_preds,
   if (bounds[2] >= rpd_cv$mean) return(not_flagged)
 
   list(
-    degraded = TRUE,
-    cause    = NULL,
-    reason   = sprintf(
+    cv_above_test = TRUE,
+    cause         = NULL,
+    reason        = sprintf(
       "test RPD %.3f (%g%% bootstrap interval [%.3f, %.3f], %d test rows%s) is below the CV mean RPD %.3f",
       test_rpd, 100 * level, bounds[1], bounds[2], n, fences_text %||% "", rpd_cv$mean
     )

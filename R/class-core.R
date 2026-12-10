@@ -198,7 +198,7 @@ new_horizons_data <- function(analysis = NULL,
                   predictor_schema  = NULL,  ## character: training-axis predictor columns
                   response_bound    = NULL,  ## numeric: deploy-time winsorization bound (compute_response_bound(): max + 0.5 * (max - anchor), capped at a finite upper bound of outcome_range)
                   cv_predictions    = NULL,  ## tibble: .row, sample_id, .fold, config_id, .pred_trans, truth, .pred
-                  results           = NULL,  ## tibble: config_id, status, degraded, metrics, etc.
+                  results           = NULL,  ## tibble: config_id, status, cv_above_test, metrics, etc.
                   uq                = NULL,  ## list of UQ bundles (one per config), or NULL
                   ad                = NULL,  ## list of AD bundles (one per config), or NULL
                   selection_present = NULL,  ## logical: training rows came from select_training()
@@ -2259,7 +2259,7 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    positive number, `n_training` a single non-negative whole number,
 #'    `skipped` a single character (`NA` when fences were drawn), and `lower`
 #'    and `upper` single numbers, finite whenever rows were trimmed, since
-#'    the degradation check reads them.
+#'    the CV-above-test check reads them.
 #' 2. **results**: data frame carrying `config_id`, `status`, and the six
 #'    metric columns (`rmse`, `rrmse`, `rsq`, `ccc`, `rpd`, `mae`); the prune
 #'    gate's reading (`below_prune_threshold`, logical, and `prune_threshold`,
@@ -2397,7 +2397,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
   ## response_trim (the training-partition trim, #77) ---------------------------
   ## NULL when no trim was requested. fit() reads trimmed_ids to line the
   ## split up with the rows the object models, the fences for its
-  ## degradation check, and the rest for its console tree, so a malformed
+  ## CV-above-test check, and the rest for its console tree, so a malformed
   ## record is refused here rather than read as "nothing trimmed" or crashing
   ## the tree.
 
@@ -2930,7 +2930,7 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
   ## results --------------------------------------------------------------------
   ## The fit-time per-config metric table (print/summary and downstream code
   ## read it). Carries config_id + status + a column per metric, plus
-  ## degraded/cv_* columns; require the load-bearing subset.
+  ## cv_above_test/cv_* columns; require the load-bearing subset.
 
   fit_res       <- md$results
   metric_cols   <- names(METRICS)
@@ -2957,8 +2957,8 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
     col_types <- c(config_id       = "character",
                    status          = "character",
-                   degraded        = "logical",
-                   degraded_reason = "character",
+                   cv_above_test   = "logical",
+                   cv_above_test_reason = "character",
                    stats::setNames(rep("double", length(double_cols)), double_cols),
                    best_params     = "list",
                    warm_start      = "logical",
@@ -4165,12 +4165,12 @@ summary.horizons_data <- function(object, ...) {
     if (!is.null(fit_res)) {
 
       n_success  <- sum(fit_res$status == "success", na.rm = TRUE)
-      n_degraded <- sum(fit_res$degraded, na.rm = TRUE)
+      n_above    <- sum(fit_res$cv_above_test, na.rm = TRUE)
       n_failed   <- sum(fit_res$status == "failed", na.rm = TRUE)
 
       cat(paste0("   \u251C\u2500 Results: ",
                  cli::col_green(paste0(n_success, " success")),
-                 if (n_degraded > 0) paste0(" (", cli::col_yellow(paste0(n_degraded, " degraded")), ")") else "",
+                 if (n_above > 0) paste0(" (", cli::col_yellow(paste0(n_above, " CV above test")), ")") else "",
                  if (n_failed > 0) paste0(", ", cli::col_red(paste0(n_failed, " failed"))) else "",
                  "\n"))
 

@@ -17,7 +17,7 @@ control_horizons(
   chunk_size = NULL,
   min_calib_rows = NULL,
   min_ad_rows = NULL,
-  min_degradation_rows = NULL,
+  min_cv_above_test_rows = NULL,
   isolate = NULL,
   threads = NULL,
   no_improve = NULL,
@@ -96,10 +96,16 @@ flagged out of domain: 3\% at the default, 10\% at 9.}
 \item{min_ad_rows}{A whole number of at least 2. The fewest training rows
 \code{\link[=fit]{fit()}} estimates the applicability domain's covariance from. Default 10.}
 
-\item{min_degradation_rows}{A whole number of at least 5. The fewest test
-rows \code{\link[=fit]{fit()}}'s degradation check bootstraps from. Default 10. Below the
-default the bootstrap interval widens and a healthy fit is flagged more
-often.}
+\item{min_cv_above_test_rows}{A whole number of at least 5. The fewest
+test rows \code{\link[=fit]{fit()}}'s CV-above-test check bootstraps from. Default 10. The
+check compares a member's CV mean RPD with a 95\% bootstrap interval of
+its test RPD and records \code{models$results$cv_above_test}: \code{TRUE} when
+the CV mean lies above the whole interval, \code{FALSE} when the interval
+reaches it, and \code{NA} when the check could not run (fewer usable test
+rows than this, no finite CV RPD, constant test outcomes, or a test RPD
+that is not finite), with a \code{horizons_warning_skipped} warning naming
+which. Below the default the bootstrap interval widens and a member is
+flagged more often by chance.}
 
 \item{isolate}{\code{logical(1)}. Run work that would otherwise depend on what
 ran before it in the session in a process started for it alone, which

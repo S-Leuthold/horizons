@@ -321,7 +321,7 @@ describe("fit() - member failures", {
     cfg <- list(...)$config_row
 
     list(config_id = cfg$config_id, status = "failed",
-         degraded = NA, degraded_reason = NA_character_,
+         cv_above_test = NA, cv_above_test_reason = NA_character_,
          fitted_workflow = NULL, best_params = NULL,
          cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL,
          uq = NULL, ad = NULL, warnings = NULL,
@@ -412,8 +412,8 @@ describe("fit() - each member is one unit", {
   fitted_member <- function(config_row, ...) {
 
     list(
-      config_id = config_row$config_id, status = "success", degraded = FALSE,
-      degraded_reason = NA_character_, fitted_workflow = "fitted workflow",
+      config_id = config_row$config_id, status = "success", cv_above_test = FALSE,
+      cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
       best_params = tibble::tibble(mtry = 2L), warm_start = TRUE, start_grid_size = 2L,
       cv_predictions = NULL,
       test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
@@ -427,8 +427,8 @@ describe("fit() - each member is one unit", {
   failed_member <- function(config_row, ...) {
 
     list(
-      config_id = config_row$config_id, status = "failed", degraded = NA,
-      degraded_reason = NA_character_, fitted_workflow = NULL, best_params = NULL,
+      config_id = config_row$config_id, status = "failed", cv_above_test = NA,
+      cv_above_test_reason = NA_character_, fitted_workflow = NULL, best_params = NULL,
       warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL, test_metrics = NULL,
       cv_metrics = NULL, uq = NULL, ad = NULL, warnings = NULL,
       error_message = "Final model fit failed: the engine broke on 12 rows",
@@ -1491,7 +1491,7 @@ describe("fit() - the members axis (#60)", {
   stand_in <- function(config_row, failed = FALSE) {
     list(
       config_id = config_row$config_id, status = if (failed) "failed" else "success",
-      degraded = if (failed) NA else FALSE, degraded_reason = NA_character_,
+      cv_above_test = if (failed) NA else FALSE, cv_above_test_reason = NA_character_,
       fitted_workflow = if (!failed) "fitted workflow", best_params = if (!failed) tibble::tibble(mtry = 2L),
       warm_start = TRUE, start_grid_size = NA_integer_, cv_predictions = NULL,
       test_metrics = if (!failed) tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),

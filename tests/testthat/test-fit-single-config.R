@@ -77,7 +77,7 @@ make_fit_best_params <- function(mtry = 5L, trees = 200L, min_n = 5L) {
 
 ## Expected fields in the output list
 EXPECTED_FIT_FIELDS <- c(
-  "config_id", "status", "degraded", "degraded_reason",
+  "config_id", "status", "cv_above_test", "cv_above_test_reason",
   "fitted_workflow", "best_params", "retune_moved", "retune_gain",
   "cv_predictions", "test_metrics", "cv_metrics",
   "uq", "warnings", "error_message", "runtime_secs"
@@ -97,7 +97,7 @@ EXPECTED_CV_PRED_COLS <- c(
 ## The fixture learns: its outcome is carried by the bands the raw step's
 ## edge trim leaves (make_signal_spectra()), with little measurement noise, so
 ## the bootstrap interval of its test RPD reaches well past its CV mean RPD
-## and the fit is not flagged as degraded. Returns the setup with the result,
+## and the fit is not flagged CV above test. Returns the setup with the result,
 ## since some tests read the split.
 
 build_fsc <- function() {
@@ -131,20 +131,20 @@ fsc <- function() memo_fixture("fsc", build_fsc)
 
 describe("fit_single_config() - success path", {
 
-  it("is a list with every expected field: its config_id, a positive runtime, no error, and degraded FALSE with no reason", {
+  it("is a list with every expected field: its config_id, a positive runtime, no error, and cv_above_test FALSE with no reason", {
 
     result <- fsc()$result
     expect_true(is.list(result))
     expect_true(all(EXPECTED_FIT_FIELDS %in% names(result)))
     expect_equal(result$config_id, "fit_test_001")
-    expect_true(is.logical(result$degraded))
+    expect_true(is.logical(result$cv_above_test))
     expect_true(result$runtime_secs > 0)
     expect_true(is.na(result$error_message))
 
     ## The shared fit learns, so it is not flagged (see build_fsc())
-    expect_true(!is.na(result$degraded))
-    expect_false(result$degraded)
-    expect_true(is.na(result$degraded_reason))
+    expect_true(!is.na(result$cv_above_test))
+    expect_false(result$cv_above_test)
+    expect_true(is.na(result$cv_above_test_reason))
 
     ## Its re-tune is off (final_bayesian_iter = 0), so it kept evaluate()'s
     ## parameters with no starting grid
@@ -489,8 +489,8 @@ describe("fit_single_config() - failure paths", {
     expect_match(result$error_message, paste0("^", stage, " failed: "))
     expect_match(result$error_message, cause, fixed = TRUE)
     expect_true(all(EXPECTED_FIT_FIELDS %in% names(result)))
-    expect_identical(result$degraded, NA)
-    expect_identical(result$degraded_reason, NA_character_)
+    expect_identical(result$cv_above_test, NA)
+    expect_identical(result$cv_above_test_reason, NA_character_)
     expect_identical(result$warm_start, warm_start)
 
     if (gridded) {
@@ -749,12 +749,12 @@ describe("fit_single_config() - failure paths", {
 
   })
 
-  it("names the degradation check when it errors", {
+  it("names the CV-above-test check when it errors", {
 
     setup <- fsc()$setup
-    local_mocked_bindings(check_degradation = function(...) stop("the check broke"))
+    local_mocked_bindings(check_cv_above_test = function(...) stop("the check broke"))
 
-    expect_failed_at(run_on_shared(setup), "Degradation check", "the check broke",
+    expect_failed_at(run_on_shared(setup), "CV-above-test check", "the check broke",
                      warm_start = TRUE)
 
   })
@@ -763,15 +763,15 @@ describe("fit_single_config() - failure paths", {
 
 
 ## =========================================================================
-## Degradation detection
+## The CV-above-test check
 ## =========================================================================
 
-describe("fit_single_config() - degradation detection", {
+describe("fit_single_config() - the CV-above-test check", {
 
   config <- make_fit_config()
   best_p <- make_fit_best_params()
 
-  it("degraded_reason is a string when degraded", {
+  it("cv_above_test_reason is a string when cv_above_test is TRUE", {
 
     ## The shared fit's setup with its test rows' outcomes replaced by noise,
     ## so the test RPD falls well below the CV RPD
@@ -783,7 +783,7 @@ describe("fit_single_config() - degradation detection", {
       7, stats::rnorm(length(test_rows), mean(train_soc), stats::sd(train_soc))
     )
 
-    degraded_result <- fit_single_config(
+    flagged <- fit_single_config(
       config_row       = config,
       split_F          = deg_setup$split_F,
       cv_resamples     = deg_setup$folds,
@@ -797,11 +797,11 @@ describe("fit_single_config() - degradation detection", {
       seed             = 42L
     )
 
-    expect_equal(degraded_result$status, "success")
-    expect_true(degraded_result$degraded)
-    expect_true(is.character(degraded_result$degraded_reason))
-    expect_true(nchar(degraded_result$degraded_reason) > 0)
-    expect_match(degraded_result$degraded_reason, "below the CV mean RPD",
+    expect_equal(flagged$status, "success")
+    expect_true(flagged$cv_above_test)
+    expect_true(is.character(flagged$cv_above_test_reason))
+    expect_true(nchar(flagged$cv_above_test_reason) > 0)
+    expect_match(flagged$cv_above_test_reason, "below the CV mean RPD",
                  fixed = TRUE)
 
   })
@@ -905,7 +905,7 @@ describe("fit_single_config() - UQ and AD disabled", {
 
 describe("fit_single_config() - row minimums", {
 
-  it("hands its minimums to the UQ, AD and degradation steps", {
+  it("hands its minimums to the UQ, AD and CV-above-test steps", {
 
     shared <- fsc()
 
@@ -916,9 +916,9 @@ describe("fit_single_config() - row minimums", {
         seen$ad <<- c(min_calib_rows, min_ad_rows)
         NULL
       },
-      check_degradation = function(..., min_n) {
-        seen$degradation <<- min_n
-        list(degraded = FALSE, reason = NA_character_)
+      check_cv_above_test = function(..., min_n) {
+        seen$cv_above_test <<- min_n
+        list(cv_above_test = FALSE, reason = NA_character_)
       }
     )
 
@@ -937,10 +937,10 @@ describe("fit_single_config() - row minimums", {
       seed                = 42L,
       min_calib_rows      = 12L,
       min_ad_rows         = 5L,
-      min_degradation_rows = 6L
+      min_cv_above_test_rows = 6L
     )
 
-    expect_identical(seen, list(degradation = 6L, uq = 12L, ad = c(12L, 5L)))
+    expect_identical(seen, list(cv_above_test = 6L, uq = 12L, ad = c(12L, 5L)))
 
   })
 
@@ -2218,7 +2218,7 @@ describe("fit_single_config() - the stages' units", {
     shared         <- fsc()
     config         <- make_fit_config()
     real_grid      <- build_warmstart_grid
-    real_check     <- check_degradation
+    real_check     <- check_cv_above_test
     real_recipe    <- build_recipe
     real_resamples <- tune::fit_resamples
     real_tune_grid <- tune::tune_grid
@@ -2235,8 +2235,8 @@ describe("fit_single_config() - the stages' units", {
         at$grid <<- get(".Random.seed", envir = globalenv())
         real_grid(...)
       },
-      check_degradation = function(...) {
-        at$degradation <<- get(".Random.seed", envir = globalenv())
+      check_cv_above_test = function(...) {
+        at$cv_above_test <<- get(".Random.seed", envir = globalenv())
         real_check(...)
       },
       build_recipe = function(..., transformed = FALSE, selection_seed = NULL) {
@@ -2284,7 +2284,7 @@ describe("fit_single_config() - the stages' units", {
 
     expect_identical(result$status, "success")
     expect_identical(at$grid, entry("warmstart-grid"))
-    expect_identical(at$degradation, entry("degradation"))
+    expect_identical(at$cv_above_test, entry("cv_above_test"))
     expect_identical(at$oof_seed, unit_seed(42L, c("fit", config$config_id, "oof")))
     expect_identical(at$grid_seed, unit_seed(42L, c("fit", config$config_id, "warmstart-tune")))
 

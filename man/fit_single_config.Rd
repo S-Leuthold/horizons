@@ -28,7 +28,7 @@ fit_single_config(
   response_fences = NULL,
   min_calib_rows = N_CALIB_MIN,
   min_ad_rows = N_AD_TRAIN_MIN,
-  min_degradation_rows = DEGRADATION_MIN_N,
+  min_cv_above_test_rows = CV_ABOVE_TEST_MIN_N,
   debug = FALSE,
   keep_traces = FALSE,
   isolate = TRUE,
@@ -96,7 +96,7 @@ Bayesian iterations without improvement after which it stops
 metric set, so its Bayesian search optimizes it, and the member keeps
 \code{evaluate()}'s hyperparameters unless a candidate leads them on it by
 the margin (\code{choose_member_params()}). A cold start tunes by it. The
-out-of-fold pass and the degradation check do not read it. Default
+out-of-fold pass and the CV-above-test check do not read it. Default
 \code{DEFAULT_METRIC}.}
 
 \item{compute_uq}{Logical. Whether to train UQ components.}
@@ -126,13 +126,13 @@ Default \code{c(0, Inf)}.}
 training-partition fences \code{evaluate()} trimmed response outliers by
 (#77), passed by \code{fit()} when that trim removed rows. The CV folds then
 run on rows inside the fences while the test rows are untrimmed, so the
-degradation check takes its test RPD over the test rows inside the
+CV-above-test check takes its test RPD over the test rows inside the
 fences; the reported test metrics stay untrimmed. Default \code{NULL} (no
 trim: the check reads the test RPD).}
 
-\item{min_calib_rows, min_ad_rows, min_degradation_rows}{Integer. The
+\item{min_calib_rows, min_ad_rows, min_cv_above_test_rows}{Integer. The
 control fields of the same names: the fewest rows UQ and AD calibrate
-on, AD's covariance is estimated from, and the degradation check
+on, AD's covariance is estimated from, and the CV-above-test check
 bootstraps from.}
 
 \item{debug}{Logical. Contain nothing: the first failure, inside tune and
@@ -164,10 +164,10 @@ built them, shaped as \code{\link[=evaluate_single_config]{evaluate_single_confi
 (default) builds them here, with the same code.}
 }
 \value{
-List with fields: config_id, status, degraded (\code{NA} when the
-check could not run), degraded_reason, fitted_workflow, best_params,
-warm_start, start_grid_size, bayes_iter, bayes_stop, retune_moved,
-retune_gain, cv_predictions, test_metrics, cv_metrics,
+List with fields: config_id, status, cv_above_test (\code{NA} when
+the check could not run), cv_above_test_reason, fitted_workflow,
+best_params, warm_start, start_grid_size, bayes_iter, bayes_stop,
+retune_moved, retune_gain, cv_predictions, test_metrics, cv_metrics,
 uq, ad, warnings, error_message (the failed step and the cause), class
 (the failure's root class), trace (the backtrace as text under
 \code{keep_traces}, else \code{NULL}), runtime_secs. \code{uq}, when present, carries
@@ -203,8 +203,8 @@ warm-start Bayesian optimization from them and d points drawn around them
 from a local grid (\code{build_warmstart_grid()}), for d tuned parameters,
 keeping evaluate()'s unless the best candidate beats them by the margin
 (\code{choose_member_params()}); then generates OOF predictions, fits a final
-deployable model, evaluates on the held-out test set, and detects
-performance degradation.
+deployable model, evaluates on the held-out test set, and checks whether
+the CV mean RPD lies above the test RPD's bootstrap interval.
 
 This function is the \strong{capture layer} — it runs silently and returns a
 structured list. All console output (tree rendering, progress messages) is

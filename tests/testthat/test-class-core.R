@@ -2475,7 +2475,7 @@ test_that("validate_horizons_fit refuses a results column of the wrong type, nam
   ## A member that lacks a field records a typed NA, so a wrong default
   ## shows only on fits where a member failed
   obj <- make_valid_fit()
-  obj$models$results$degraded        <- c(FALSE, NA_integer_)
+  obj$models$results$cv_above_test   <- c(FALSE, NA_integer_)
   obj$models$results$start_grid_size <- c(9, NA_real_)
   obj$models$results$config_id       <- c(1, 2)
   obj$models$results$retune_moved    <- c("FALSE", NA)
@@ -2488,7 +2488,7 @@ test_that("validate_horizons_fit refuses a results column of the wrong type, nam
                       class = "horizons_error_validation")
 
   msg <- conditionMessage(err)
-  expect_match(msg, "degraded is integer, not logical", fixed = TRUE)
+  expect_match(msg, "cv_above_test is integer, not logical", fixed = TRUE)
   expect_match(msg, "start_grid_size is double, not integer", fixed = TRUE)
   expect_match(msg, "config_id is double, not character", fixed = TRUE)
   expect_match(msg, "retune_moved is character, not logical", fixed = TRUE)
@@ -2498,7 +2498,7 @@ test_that("validate_horizons_fit refuses a results column of the wrong type, nam
   }
 
   ## The same columns with the types fit() writes pass
-  obj$models$results$degraded        <- c(FALSE, NA)
+  obj$models$results$cv_above_test   <- c(FALSE, NA)
   obj$models$results$start_grid_size <- c(9L, NA_integer_)
   obj$models$results$config_id       <- c("cfg_a", "cfg_b")
   obj$models$results$retune_moved    <- c(FALSE, NA)
@@ -3147,7 +3147,7 @@ test_that("validate_horizons_eval requires response_trim, allows NULL, and check
   obj$evaluation$response_trim <- skipped
   expect_identical(validate_horizons_eval(obj), obj)
 
-  ## fit() drops the recorded rows, reads the fences for its degradation
+  ## fit() drops the recorded rows, reads the fences for its CV-above-test
   ## check and the rest for its tree, so a record missing any is refused
   ## rather than read as "nothing trimmed" or crashing the tree
   broken <- list(
@@ -3537,15 +3537,21 @@ test_that("summary() gives the best configuration with its model, its CV and tes
                    paste0("   └─ Best: ", ev$best_config, " — ", sub("^.*├─ ", "", section[at + 1])))
 
   ## Every member succeeded: no failed count; one failed: counted. None is
-  ## marked degraded here, so the line counts successes and failures alone.
+  ## flagged CV above test here, so the line counts successes and failures alone.
   results_line <- function(obj) {
     grep("Results:", models_section(utils::capture.output(summary(obj)), "Models (fit)"),
          value = TRUE, fixed = TRUE)
   }
 
-  fx$models$results$degraded <- FALSE
+  fx$models$results$cv_above_test <- FALSE
 
   expect_identical(results_line(fx), "   ├─ Results: 3 success")
+
+  ## A member flagged CV above test is counted beside the successes; one
+  ## whose check could not run (NA) is not
+  fx$models$results$cv_above_test <- c(TRUE, NA, FALSE)
+  expect_identical(cli::ansi_strip(results_line(fx)), "   ├─ Results: 3 success (1 CV above test)")
+  fx$models$results$cv_above_test <- FALSE
 
   fx$models$results$status[3] <- "failed"
   expect_identical(results_line(fx), "   ├─ Results: 2 success, 1 failed")

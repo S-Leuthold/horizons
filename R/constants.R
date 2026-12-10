@@ -408,13 +408,13 @@ UQ_QUANTILE_NODE_DIVISOR <- 250L
 ### hold fit()'s and, with UQ or AD on, the calibration rows (#44).
 RETUNE_MARGIN_SE <- 1
 
-### The degradation check bootstraps the test RPD and flags a config only when
-### the whole DEGRADATION_LEVEL interval lies below the CV mean RPD. Below
-### DEGRADATION_MIN_N test rows a bootstrap interval means little, so nothing
-### is flagged.
-DEGRADATION_BOOT_N       <- 2000L
-DEGRADATION_LEVEL        <- 0.95
-DEGRADATION_MIN_N        <- 10L
+### The CV-above-test check bootstraps the test RPD and flags a config only
+### when the whole CV_ABOVE_TEST_LEVEL interval lies below the CV mean RPD.
+### Below CV_ABOVE_TEST_MIN_N test rows a bootstrap interval means little, so
+### nothing is flagged.
+CV_ABOVE_TEST_BOOT_N <- 2000L
+CV_ABOVE_TEST_LEVEL  <- 0.95
+CV_ABOVE_TEST_MIN_N  <- 10L
 
 ### Training share of the train/test split, for evaluate()'s split and fit()'s
 ### Split F alike.

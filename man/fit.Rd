@@ -61,7 +61,7 @@ through \code{isolate} and \code{no_improve}, part of what it computes (see
 \code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par}, \code{workers_per_config},
 \code{optimize_order}, \code{verbose}, \code{debug}, \code{breaker}, \code{keep_traces},
 \code{isolate}, \code{threads}, \code{no_improve}, \code{min_calib_rows},
-\code{min_ad_rows} and \code{min_degradation_rows}, and refuses any other field
+\code{min_ad_rows} and \code{min_cv_above_test_rows}, and refuses any other field
 that is set. The control it ran with, defaults filled in, is recorded
 as \code{models$control}.}
 }
@@ -91,7 +91,23 @@ kept: \code{warm_start} (\code{TRUE} when \code{evaluate()}'s parameters were us
 so the re-tune starts from them and the points drawn around them or
 from the whole space, \code{FALSE} for a space-filling grid), \code{start_grid_size}, the points
 it started from (\code{NA} with the re-tune off), and \code{retune_moved} (see
-"The re-tune").
+"The re-tune"). It records each member's CV-above-test check in
+\code{cv_above_test}, which compares the member's CV mean RPD with a 95\%
+bootstrap interval of its test RPD (after a response trim, over the
+test rows inside its fences):
+\itemize{
+\item \code{TRUE}: the CV mean RPD lies above the whole interval.
+\code{cv_above_test_reason} gives the test RPD, its interval and the
+number of test rows, then the CV mean RPD.
+\item \code{FALSE}: the interval reaches the CV mean RPD.
+\item \code{NA}: the check could not run, because the test set has fewer usable
+rows than \code{control_horizons(min_cv_above_test_rows = )}, there is no
+finite CV RPD, the test outcomes are constant, or the test RPD is not
+finite; a \code{horizons_warning_skipped} warning names which. A failed
+member's is \code{NA} too.
+}
+
+The check reads RPD whatever \code{metric} ranks by.
 }
 \description{
 Takes the top N configurations from \code{evaluate()} at the hyperparameters
@@ -137,7 +153,7 @@ as a whole is at the level, where a pool of kept rows alone fell below it.
 The coverage is marginal: a sample whose outcome lies far outside the
 fences is rarely inside its interval. AD shares that calibration set (D7).
 Calibration rows
-never train, and test rows never calibrate. The degradation check then
+never train, and test rows never calibrate. The CV-above-test check then
 compares the CV RPD with the test RPD over the test rows inside the
 trim's fences, since the CV ran inside them; the reported test metrics
 stay untrimmed.
@@ -216,8 +232,8 @@ threshold (\code{horizons_warning_quality}); UQ and AD switched off because the
 calibration set is under \code{min_calib_rows} (\code{horizons_warning_skipped});
 members whose prediction intervals, measured coverage or applicability
 domain could not be computed, with why (\code{horizons_warning_skipped}, #145);
-members whose degradation check could not run, whose \code{degraded} is then
-\code{NA} with the cause in their warnings (\code{horizons_warning_skipped});
+members whose CV-above-test check could not run, whose \code{cv_above_test}
+is then \code{NA} with the cause in their warnings (\code{horizons_warning_skipped});
 configurations without a value of the ranking metric left out of the
 choice of members (\code{horizons_warning_skipped});
 a member whose warm-start Bayesian search failed and kept what it finished
@@ -311,7 +327,7 @@ Bayesian search, as \code{evaluate()} grids it: a submodel's values share one
 fit, so that is every plsr member, each \code{num_comp} up to its cap tried
 from one fit a fold. On the \code{evaluate()} path that holds only with the
 re-tune on; off, as it is by default, each member keeps \code{evaluate()}'s
-hyperparameters (see "The re-tune"). The degradation
+hyperparameters (see "The re-tune"). The CV-above-test
 check needs
 nothing from \code{evaluate()}, since it compares the test RPD with \code{fit()}'s
 own cross-validation.

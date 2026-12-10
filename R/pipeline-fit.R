@@ -44,7 +44,7 @@
 #' The coverage is marginal: a sample whose outcome lies far outside the
 #' fences is rarely inside its interval. AD shares that calibration set (D7).
 #' Calibration rows
-#' never train, and test rows never calibrate. The degradation check then
+#' never train, and test rows never calibrate. The CV-above-test check then
 #' compares the CV RPD with the test RPD over the test rows inside the
 #' trim's fences, since the CV ran inside them; the reported test metrics
 #' stay untrimmed.
@@ -120,8 +120,8 @@
 #' calibration set is under `min_calib_rows` (`horizons_warning_skipped`);
 #' members whose prediction intervals, measured coverage or applicability
 #' domain could not be computed, with why (`horizons_warning_skipped`, #145);
-#' members whose degradation check could not run, whose `degraded` is then
-#' `NA` with the cause in their warnings (`horizons_warning_skipped`);
+#' members whose CV-above-test check could not run, whose `cv_above_test`
+#' is then `NA` with the cause in their warnings (`horizons_warning_skipped`);
 #' configurations without a value of the ranking metric left out of the
 #' choice of members (`horizons_warning_skipped`);
 #' a member whose warm-start Bayesian search failed and kept what it finished
@@ -211,7 +211,7 @@
 #' fit, so that is every plsr member, each `num_comp` up to its cap tried
 #' from one fit a fold. On the `evaluate()` path that holds only with the
 #' re-tune on; off, as it is by default, each member keeps `evaluate()`'s
-#' hyperparameters (see "The re-tune"). The degradation
+#' hyperparameters (see "The re-tune"). The CV-above-test
 #' check needs
 #' nothing from `evaluate()`, since it compares the test RPD with `fit()`'s
 #' own cross-validation.
@@ -269,7 +269,7 @@
 #'   [control_horizons()]). `fit()` reads `allow_par`, `workers_per_config`,
 #'   `optimize_order`, `verbose`, `debug`, `breaker`, `keep_traces`,
 #'   `isolate`, `threads`, `no_improve`, `min_calib_rows`,
-#'   `min_ad_rows` and `min_degradation_rows`, and refuses any other field
+#'   `min_ad_rows` and `min_cv_above_test_rows`, and refuses any other field
 #'   that is set. The control it ran with, defaults filled in, is recorded
 #'   as `models$control`.
 #'
@@ -405,7 +405,21 @@
 #'   so the re-tune starts from them and the points drawn around them or
 #'   from the whole space, `FALSE` for a space-filling grid), `start_grid_size`, the points
 #'   it started from (`NA` with the re-tune off), and `retune_moved` (see
-#'   "The re-tune").
+#'   "The re-tune"). It records each member's CV-above-test check in
+#'   `cv_above_test`, which compares the member's CV mean RPD with a 95%
+#'   bootstrap interval of its test RPD (after a response trim, over the
+#'   test rows inside its fences):
+#'   * `TRUE`: the CV mean RPD lies above the whole interval.
+#'     `cv_above_test_reason` gives the test RPD, its interval and the
+#'     number of test rows, then the CV mean RPD.
+#'   * `FALSE`: the interval reaches the CV mean RPD.
+#'   * `NA`: the check could not run, because the test set has fewer usable
+#'     rows than `control_horizons(min_cv_above_test_rows = )`, there is no
+#'     finite CV RPD, the test outcomes are constant, or the test RPD is not
+#'     finite; a `horizons_warning_skipped` warning names which. A failed
+#'     member's is `NA` too.
+#'
+#'   The check reads RPD whatever `metric` ranks by.
 #'
 #' @export
 fit <- function(x,
@@ -1121,7 +1135,7 @@ fit <- function(x,
     response_fences      = response_fences,
     min_calib_rows       = control$min_calib_rows,
     min_ad_rows          = control$min_ad_rows,
-    min_degradation_rows = control$min_degradation_rows,
+    min_cv_above_test_rows = control$min_cv_above_test_rows,
     keep_traces          = control$keep_traces,
     isolate              = control$isolate
   )
@@ -1519,7 +1533,7 @@ fit <- function(x,
 
     n_success  <- sum(results_tibble$status == "success")
     n_failed   <- sum(results_tibble$status == "failed")
-    n_degraded <- sum(results_tibble$degraded == TRUE, na.rm = TRUE)
+    n_above    <- sum(results_tibble$cv_above_test == TRUE, na.rm = TRUE)
 
     cat("\u2502\n")
     cat(paste0("\u2502  Summary\n"))
@@ -1531,14 +1545,14 @@ fit <- function(x,
     if (!is.null(kept_line)) cat(paste0("\u2502  \u251C\u2500 ", kept_line, "\n"))
     if (!is.null(retry_line)) cat(paste0("\u2502  \u251C\u2500 ", retry_line, "\n"))
 
-    if (n_degraded > 0) {
+    if (n_above > 0) {
 
-      degraded_ids <- results_tibble$config_id[results_tibble$degraded == TRUE &
-                                                  !is.na(results_tibble$degraded)]
+      above_ids <- results_tibble$config_id[results_tibble$cv_above_test == TRUE &
+                                               !is.na(results_tibble$cv_above_test)]
       cat(paste0(
         "\u2502  \u251C\u2500 ",
-        cli::col_yellow("Degraded: ", n_degraded, " / ", n_best,
-                         " (", paste(degraded_ids, collapse = ", "), ")"),
+        cli::col_yellow("CV above test: ", n_above, " / ", n_best,
+                         " (", paste(above_ids, collapse = ", "), ")"),
         "\n"
       ))
 
@@ -1646,8 +1660,8 @@ member_row <- function(res) {
   tibble::tibble(
     config_id       = res$config_id,
     status          = res$status,
-    degraded        = res$degraded %||% NA,
-    degraded_reason = res$degraded_reason %||% NA_character_,
+    cv_above_test   = res$cv_above_test %||% NA,
+    cv_above_test_reason = res$cv_above_test_reason %||% NA_character_,
     !!!test_cols,
     cv_rmse_mean    = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$mean    else NA_real_,
     cv_rmse_se      = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$std_err else NA_real_,
@@ -1948,7 +1962,7 @@ render_member_start <- function(i, n_best, config_row, last = i == n_best) {
 #'
 #' @description
 #' The member's block: how its re-tune started and what it kept, its test
-#' and cross-validated metrics, the degradation flag and the measured
+#' and cross-validated metrics, the CV-above-test flag and the measured
 #' coverage, or its failure; its warnings; and its run time. The one
 #' printer of a member, so a member prints alike as it returns in this
 #' session and, on the members axis, in rank order once the window has
@@ -2020,13 +2034,13 @@ render_member_block <- function(config_result, last, cold_start, final_bayesian_
 
     }
 
-    ## Degradation flag
-    if (isTRUE(config_result$degraded)) {
+    ## The CV-above-test flag
+    if (isTRUE(config_result$cv_above_test)) {
 
       cat(paste0(
         "\u2502  ", cont, "\u251C\u2500 ",
-        cli::col_yellow("\u26A0 DEGRADED: ",
-                        config_result$degraded_reason), "\n"
+        cli::col_yellow("CV above test: ",
+                        config_result$cv_above_test_reason), "\n"
       ))
 
     }

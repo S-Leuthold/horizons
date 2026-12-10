@@ -655,7 +655,7 @@ UNIT_STEPS <- c(
   final_fit           = "Final model fit",
   test_predict        = "Test prediction",
   test_back_transform = "Test back-transformation",
-  degradation         = "Degradation check",
+  cv_above_test       = "CV-above-test check",
   uq_quantile_forest       = "Quantile forest",
   uq_calibration_predict   = "Calibration prediction",
   uq_back_transform        = "Calibration back-transformation",

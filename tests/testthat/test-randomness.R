@@ -181,13 +181,13 @@ describe("the verbs leave the caller's random state as they found it", {
 ## selection step that draws a data-dependent amount. Three folds, a grid of
 ## three, two Bayesian iterations in evaluate() and one in fit(), so every
 ## stage runs; UQ and AD on with their floors lowered, so the forest and the
-## degradation check run; an xgb ensemble, so the meta-learner's engine seed
+## CV-above-test check run; an xgb ensemble, so the meta-learner's engine seed
 ## and CV+ run. A third configuration, elastic_net with PCA, joins it for the
 ## presence property.
 
 rng_eval_control <- control_horizons(verbose = FALSE)
 rng_fit_control  <- control_horizons(verbose = FALSE, min_calib_rows = 10L, min_ad_rows = 10L,
-                                     min_degradation_rows = 10L)
+                                     min_cv_above_test_rows = 10L)
 rng_ens_control  <- control_horizons(verbose = FALSE, min_calib_rows = 10L)
 
 rng_object <- function(configs = c("rf", "plsr_cars"), bayesian_iter = 2L, final_bayesian_iter = 1L) {
@@ -260,7 +260,7 @@ eval_rows <- function(ev, ids = ev$evaluation$results$config_id) {
 fit_rows <- function(ft, ids = names(ft$models$workflows)) {
   r   <- ft$models$results
   r   <- r[r$config_id %in% ids, c("config_id", "rmse", "rpd", "cv_rmse_mean", "cv_rpd_mean",
-                                    "best_params", "degraded")]
+                                    "best_params", "cv_above_test")]
   oof <- ft$models$cv_predictions
   oof <- oof[oof$config_id %in% ids, c("config_id", "sample_id", ".fold", ".pred")]
   new <- suppressWarnings(predict(ft, rng_spectra(), config = "all"))

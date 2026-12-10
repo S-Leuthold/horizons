@@ -570,7 +570,7 @@ describe("fit() - calibration after a response trim (#77)", {
 
   })
 
-  it("passes the trim's fences to the degradation check", {
+  it("passes the trim's fences to the CV-above-test check", {
 
     expect_equal(seen$fences,
                  c(lower = record$response_trim$lower, upper = record$response_trim$upper))
