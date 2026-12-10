@@ -152,7 +152,10 @@
 ##      where the platform allows. Each test is a check: PASS, FAIL with its
 ##      messages, or a skip recorded as INFO with its reason (a skip is the
 ##      platform or a missing package, never the behaviour under test; a
-##      model whose packages are not installed skips by name).
+##      model whose packages are not installed skips by name). A test that
+##      skips for the slow tier is a FAIL, since the tier is on here: as in
+##      R-CMD-check.yaml's "Check the slow tier ran", a misspelt or dropped
+##      variable must not pass as a skip.
 ##
 ## Output in HORIZONS_E2E_OUT: summary.txt (each check PASS or FAIL, a check
 ## not run SKIP, and what each step saw, INFO), each run's tree, child.log,
@@ -258,6 +261,8 @@ contract <- function() {
   if (is.null(res)) return(invisible(NULL))
 
   messages <- function(t, cls) vapply(Filter(function(e) inherits(e, cls), t$results), conditionMessage, character(1))
+  ### helper-tier.R's skip reason, the string R-CMD-check.yaml greps for
+  tier_skip <- "slow tier (set HORIZONS_SLOW_TESTS"
   n <- c(pass = 0L, fail = 0L, skip = 0L)
   for (t in res) {
     bad   <- c(messages(t, "expectation_failure"), messages(t, "expectation_error"))
@@ -266,6 +271,9 @@ contract <- function() {
     if (length(bad)) {
       n[["fail"]] <- n[["fail"]] + 1L
       check(name, FALSE, one_line(bad))
+    } else if (any(grepl(tier_skip, skips, fixed = TRUE))) {
+      n[["fail"]] <- n[["fail"]] + 1L
+      check(name, FALSE, paste("skipped for the slow tier, which this check turns on:", one_line(skips)))
     } else if (length(skips)) {
       n[["skip"]] <- n[["skip"]] + 1L
       info("SKIP %s (%s)", name, one_line(skips))
