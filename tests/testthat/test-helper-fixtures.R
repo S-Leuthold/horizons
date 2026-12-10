@@ -191,6 +191,11 @@ describe("make_grouped_spectra()", {
     expect_identical(dim(d$spectra), c(122L, 27L))
     expect_identical(colnames(d$spectra), paste0("wn_", seq(4000, by = -2, length.out = 27)))
 
+    ## The default window keeps the peak's three bands, every region's band
+    ## and every site's band
+    expect_identical(ncol(transform_spectra_matrix(d$spectra, "raw", window_size = DEFAULT_SG_WINDOW)),
+                     3L + 4L + 12L)
+
     ## With the one-row site, which shares its region with other sites
     d_lone <- withr::with_seed(1, make_grouped_spectra(lone_site = TRUE))
     single <- names(which(table(d_lone$site) == 1))

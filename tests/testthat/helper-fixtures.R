@@ -119,10 +119,11 @@ make_signal_spectra <- function(n, n_wn = 10, outcome_noise = 0.4) {
 #' since a model reads part of a region's effect off its sites' bands and a
 #' held-out site loses that part.
 #'
-#' The axis is derived from the groups, not chosen: the four bands at each
-#' edge that the default window trims (DEFAULT_SG_WINDOW, 9), the peak's
-#' flank, apex and flank, then a band per region and a band per site, so 27
-#' bands at the defaults and 28 with the one-row site. Draws from the
+#' The axis is derived from the groups and the default window, not chosen:
+#' the (DEFAULT_SG_WINDOW - 1) / 2 bands at each edge that the window trims
+#' (four at a window of 9), the peak's flank, apex and flank, then a band
+#' per region and a band per site, so 27 bands at the defaults and 28 with
+#' the one-row site. Draws from the
 #' session's random stream, so the caller seeds it. Returns `spectra`, a
 #' matrix named on the fixtures' wavenumber axis; `outcome`; `site` and
 #' `region`, one label per row; `within`, the within-site part of the
@@ -143,16 +144,17 @@ make_grouped_spectra <- function(site_sizes = c(5, 6, 6, 7, 8, 8, 9, 10, 11, 12,
   site_ix   <- rep(seq_len(n_sites), times = site_sizes)
   region_ix <- region_of[site_ix]
 
-  ## The axis: 4 trimmed bands ((DEFAULT_SG_WINDOW - 1) / 2), the peak's
-  ## flank, apex (band 6) and flank, a band per region, a band per site, and
-  ## 4 trimmed bands
-  n_wn        <- 4 + 3 + n_regions + n_sites + 4
+  ## The axis: the bands the default window trims, the peak's flank, apex
+  ## and flank, a band per region, a band per site, and the trimmed bands
+  ## at the other edge
+  trim        <- (DEFAULT_SG_WINDOW - 1) / 2
+  n_wn        <- trim + 3 + n_regions + n_sites + trim
   band        <- seq_len(n_wn)
-  region_band <- 7 + seq_len(n_regions)
-  site_band   <- 7 + n_regions + seq_len(n_sites)
+  region_band <- trim + 3 + seq_len(n_regions)
+  site_band   <- trim + 3 + n_regions + seq_len(n_sites)
 
   baseline <- cos(pi * (band - 1) / (n_wn - 1))
-  peak     <- exp(-(band - 6)^2 / 2)
+  peak     <- exp(-(band - (trim + 2))^2 / 2)
   height   <- stats::runif(n)
 
   ## Signs alternate from a random start and are then shuffled, so any two or
