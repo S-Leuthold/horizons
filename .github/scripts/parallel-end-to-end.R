@@ -13,10 +13,14 @@
 ##
 ## Settings, from the environment:
 ##
-##   HORIZONS_E2E_OUT            where the outputs go (default: a directory
-##                               under tempdir())
+##   HORIZONS_E2E_OUT            where the outputs go (default: a new
+##                               directory, horizons-e2e-<date>-<time>, in
+##                               the system's temporary directory, so it
+##                               outlives the run; the first INFO line names
+##                               it)
 ##   HORIZONS_E2E_CACHE          where the KSSL library is cached (default:
-##                               cache/ under HORIZONS_E2E_OUT)
+##                               horizons' own cache, where select_training()
+##                               keeps it, so later runs reuse it)
 ##   HORIZONS_E2E_TESTS          the tests/testthat directory part D reads
 ##                               (default: tests/testthat under the working
 ##                               directory)
@@ -156,12 +160,18 @@
 
 suppressPackageStartupMessages(library(horizons))
 
-OUT   <- Sys.getenv("HORIZONS_E2E_OUT", file.path(tempdir(), "horizons-e2e"))
-CACHE <- Sys.getenv("HORIZONS_E2E_CACHE", file.path(OUT, "cache"))
+### The default outputs go beside tempdir(), not in it: R removes tempdir()
+### when the session ends, and with it the summary and child.log
+OUT   <- Sys.getenv("HORIZONS_E2E_OUT",
+                    file.path(dirname(tempdir()), format(Sys.time(), "horizons-e2e-%Y%m%d-%H%M%S")))
+CACHE <- Sys.getenv("HORIZONS_E2E_CACHE")
 RUN   <- OUT
-dir.create(CACHE, recursive = TRUE, showWarnings = FALSE)
+if (nzchar(CACHE)) {
+  dir.create(CACHE, recursive = TRUE, showWarnings = FALSE)
+  options(horizons.cache_dir = CACHE)
+}
 dir.create(RUN, recursive = TRUE, showWarnings = FALSE)
-options(horizons.cache_dir = CACHE, horizons.library_download = TRUE, horizons.verbose = FALSE)
+options(horizons.library_download = TRUE, horizons.verbose = FALSE)
 
 summary_file <- file.path(RUN, "summary.txt")
 cat("", file = summary_file)
@@ -179,6 +189,9 @@ check <- function(name, ok, detail = "") {
 not_run <- function(name, why) say("SKIP  %s (%s)", name, why)
 info <- function(...) say("INFO  %s", sprintf(...))
 `%||%` <- function(a, b) if (is.null(a)) b else a
+
+info("outputs in %s; the KSSL library cached in %s", normalizePath(OUT, winslash = "/"),
+     getOption("horizons.cache_dir", tools::R_user_dir("horizons", which = "cache")))
 
 ## A wait that never ends fails the run instead of running to the job's
 ## timeout
@@ -408,8 +421,8 @@ run_files <- function(output_dir) {
 describe_files <- function(files) if (length(files)) paste(files, collapse = ", ") else "nothing"
 payloads <- function(files) files[grepl("^payload-.*\\.rds$|\\.rds\\.tmp$", files)]
 
-## What this session's tempdir() holds, but this check's own output (under
-## it when HORIZONS_E2E_OUT is unset), relative to it
+## What this session's tempdir() holds, but this check's own output (when
+## HORIZONS_E2E_OUT names a directory under it), relative to it
 temp_files <- function() {
   td  <- normalizePath(tempdir(), winslash = "/", mustWork = FALSE)
   out <- normalizePath(OUT, winslash = "/", mustWork = FALSE)
