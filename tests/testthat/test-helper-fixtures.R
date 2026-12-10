@@ -214,6 +214,14 @@ describe("make_grouped_spectra()", {
       expect_true(all(y >= DEFAULT_OUTCOME_RANGE[1] & y <= DEFAULT_OUTCOME_RANGE[2]))
     }
 
+    ## An outcome made of its parts: the constant site_effect + region_effect
+    ## (2 at the defaults), the within-site signal, and the site's and the
+    ## region's shifts, so the within-site signal followed through every
+    ## preprocessing method above is the outcome's
+    for (x in list(d, d_lone)) {
+      expect_equal(x$outcome, 2 + x$within + unname(x$site_effect[x$site] + x$region_effect[x$region]))
+    }
+
   })
 
   it("gives every region a site above and a site below its level, at every seed", {
