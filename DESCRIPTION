@@ -1,6 +1,6 @@
 Package: horizons
 Title: Build and Compare Predictive Models for Mid-Infrared Soil Spectroscopy
-Version: 0.13.0.9000
+Version: 0.13.0.9001
 Authors@R: 
     person(given   = "Sam",
            family  = "Leuthold",
