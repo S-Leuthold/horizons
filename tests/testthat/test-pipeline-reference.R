@@ -144,12 +144,12 @@ back_of <- function(transformation, bound) {
 hand_metrics <- function(truth, estimate) {
   err  <- estimate - truth
   rmse <- sqrt(mean(err^2))
-  c(rmse  = rmse,
-    rrmse = 100 * rmse / mean(truth),
-    rsq   = stats::cor(truth, estimate)^2,
-    ccc   = yardstick::ccc_vec(truth, estimate),
-    rpd   = stats::sd(truth) / rmse,
-    mae   = mean(abs(err)))
+  c(rmse     = rmse,
+    rrmse    = 100 * rmse / mean(truth),
+    rsq_trad = 1 - sum(err^2) / sum((truth - mean(truth))^2),
+    ccc      = yardstick::ccc_vec(truth, estimate),
+    rpd      = stats::sd(truth) / rmse,
+    mae      = mean(abs(err)))
 }
 
 ## The split's two parts and evaluate()'s folds, redrawn as evaluate() draws

@@ -191,7 +191,7 @@ describe("fit() - cold start from one configuration (#45)", {
       cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
       best_params = tibble::tibble(mtry = 2L, min_n = 5L), warm_start = FALSE, start_grid_size = 2L,
       cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_,
       class = NA_character_, trace = NULL, runtime_secs = 1

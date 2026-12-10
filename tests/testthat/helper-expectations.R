@@ -139,12 +139,12 @@ NONTRIVIAL_RMSE_SHARE <- 0.9
 #' nothing when the fits compared learned nothing from their data (a tuned
 #' model on a fixture with no signal tends to choose its most regularized
 #' candidate, which predicts one value, and a model whose predictions vary
-#' fits noise). So every success in `x`'s results has an R² defined on the
+#' fits noise). So every success in `x`'s results has a CCC defined on the
 #' test set and on the folds, which a constant prediction leaves undefined,
 #' and a cross-validated RMSE under NONTRIVIAL_RMSE_SHARE of the standard
 #' deviation of the outcome on the training rows: it beats predicting their
 #' mean by a tenth of that standard deviation, which a fit to noise does not.
-#' A fit's results hold no cross-validated R², so for a fit the folds'
+#' A fit's results hold no cross-validated CCC, so for a fit the folds'
 #' condition is that its out-of-fold predictions vary within every fold.
 #'
 #' @param x A `horizons_eval` or a `horizons_fit` with at least one success.
@@ -171,12 +171,12 @@ expect_fits_nontrivial <- function(x) {
   } else {
 
     res     <- x$evaluation$results
-    folds   <- !is.na(res$cv_rsq)
+    folds   <- !is.na(res$cv_ccc)
     cv_rmse <- res$cv_rmse
 
   }
 
-  ok      <- !is.na(res$rsq) & folds & !is.na(cv_rmse) & cv_rmse < NONTRIVIAL_RMSE_SHARE * sd_train
+  ok      <- !is.na(res$ccc) & folds & !is.na(cv_rmse) & cv_rmse < NONTRIVIAL_RMSE_SHARE * sd_train
   success <- res$status == "success"
   trivial <- res$config_id[success & !ok]
 
@@ -185,7 +185,7 @@ expect_fits_nontrivial <- function(x) {
     if (!any(success)) {
       sprintf("%s holds no successful fit to read.", act$lab)
     } else {
-      sprintf(paste("%s holds fits that learned nothing: %s (an R² undefined on the test set or the folds,",
+      sprintf(paste("%s holds fits that learned nothing: %s (a CCC undefined on the test set or the folds,",
                     "or a cross-validated RMSE not under %s of the training outcome's standard deviation, %.3f)."),
               act$lab, paste(trivial, collapse = ", "), format(NONTRIVIAL_RMSE_SHARE), sd_train)
     }

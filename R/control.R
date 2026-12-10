@@ -299,7 +299,8 @@ CONTROL_FIELDS <- list(
 #'   rows than this, no finite CV RPD, constant test outcomes, or a test RPD
 #'   that is not finite), with a `horizons_warning_skipped` warning naming
 #'   which. Below the default the bootstrap interval widens and a member is
-#'   flagged more often by chance.
+#'   flagged more often by chance. The check reads RPD whatever metric ranks
+#'   the members (see "Metrics" in [evaluate()]).
 #' @param isolate `logical(1)`. Run work that would otherwise depend on what
 #'   ran before it in the session in a process started for it alone, which
 #'   ends when the work returns: each fit of a model whose engine carries

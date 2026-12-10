@@ -561,7 +561,7 @@ make_tune_setup <- function(n = 40, n_wn = 10, seed = 42) {
     folds      = folds,
     wf         = wf,
     param_set  = param_set,
-    metric_set = yardstick::metric_set(yardstick::rmse, yardstick::rsq)
+    metric_set = yardstick::metric_set(yardstick::rmse, yardstick::rsq_trad)
   )
 
 }
@@ -907,7 +907,7 @@ describe("tune_warmstart_bayes() - Bayesian stage", {
     )
     ps   <- workflows::extract_parameter_set_dials(wf)
     grid <- build_warmstart_grid(NULL, ps, max_points = 3L)
-    ms   <- tuning_metric_set("none", metrics = c("rmse", "rsq"))
+    ms   <- tuning_metric_set("none", metrics = c("rmse", "rsq_trad"))
 
     run <- function(caller_seed) {
 
@@ -1228,7 +1228,7 @@ describe("bayes_search()", {
                                 parsnip::set_engine("glmnet"))
     ps      <- dials::parameters(list(dials::penalty(c(-3, 0)), dials::mixture(c(0, 1))))
     folds   <- withr::with_seed(3, rsample::vfold_cv(mtcars, v = 3))
-    ms      <- tuning_metric_set("none", metrics = c("rmse", "rsq"))
+    ms      <- tuning_metric_set("none", metrics = c("rmse", "rsq_trad"))
     initial <- withr::with_seed(4, tune::tune_grid(wf, folds, grid = 4, param_info = ps, metrics = ms))
 
     stopped <- bayes_search(workflow = wf, resamples = folds, initial = initial, iter = 20L,

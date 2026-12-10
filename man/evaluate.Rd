@@ -19,11 +19,12 @@ evaluate(
 
 \item{metric}{Character. The metric that chooses each configuration's
 hyperparameters and ranks the configurations. One of \code{"rmse"},
-\code{"rrmse"}, \code{"rsq"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"}. The Bayesian search
-optimizes it, the candidate best on it is kept, and the configurations
-are ranked by its cross-validated value at those hyperparameters
-(\verb{evaluation$results$cv_<metric>}); the test-set columns are reported
-but never used for selection, so they remain honest held-out estimates.
+\code{"rrmse"}, \code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"} (see "Metrics").
+The Bayesian search optimizes it, the candidate best on it is kept, and
+the configurations are ranked by its cross-validated value at those
+hyperparameters (\verb{evaluation$results$cv_<metric>}); the test-set
+columns are reported but never used for selection, so they remain
+honest held-out estimates.
 It is recorded as \code{evaluation$rank_metric}, and \code{\link[=fit]{fit()}} ranks by it
 unless given another. The prune gate reads RPD whatever it is. Default
 \code{"rmse"}.}
@@ -116,6 +117,44 @@ stratified on the outcome, so related samples (replicates under distinct
 ids, cores of one field) can fall on both sides; grouped validation is
 planned.
 }
+\section{Metrics}{
+
+Each configuration is scored on six metrics, on the outcome's original
+scale: on the test set (\verb{evaluation$results$<metric>}) and as the mean
+over the cross-validation folds at its chosen hyperparameters
+(\verb{cv_<metric>}). \code{\link[=fit]{fit()}}'s members and \code{\link[=ensemble]{ensemble()}} are scored on the
+same six.
+\itemize{
+\item \code{rmse}: the root mean squared error. Lower is better.
+\item \code{rrmse}: the RMSE as a percentage of the mean measured value. Lower is
+better.
+\item \code{rsq_trad}: R², 1 - SSE/SST, the sum of squared errors over the sum of
+squares of the measured values about their mean, subtracted from 1
+(yardstick's \code{rsq_trad()}). Higher is better, and a perfect fit is 1.
+It counts every difference between the predicted and measured values,
+so predictions that are biased (too high or too low by the same amount)
+or compressed (pulled toward the mean) score below 1 even when they are
+perfectly correlated with the measured values, where the squared
+correlation would be 1. It is 0 for predictions no closer than the
+measured values' mean, negative for predictions further off, and \code{-Inf}
+on a set whose measured values are all the same, since SST is then 0;
+a cross-validated mean that is not finite is recorded as \code{NA}.
+\item \code{ccc}: Lin's concordance correlation coefficient, the agreement between
+measured and predicted values. Higher is better. It is undefined (\code{NA})
+on a fold whose predictions or measured values are all the same, so
+under \code{metric = "ccc"} a hyperparameter candidate with such a fold takes
+no part in the choice, and a configuration with no grid candidate that
+has it on every fold fails (see "Failed configurations").
+\item \code{rpd}: the standard deviation of the measured values over the RMSE.
+Higher is better; about 1 is no better than predicting the mean.
+\item \code{mae}: the mean absolute error. Lower is better.
+}
+
+\code{metric} chooses each configuration's hyperparameters and ranks the
+configurations. The prune gate (\code{prune_threshold}) and \code{\link[=fit]{fit()}}'s
+CV-above-test check read RPD whatever \code{metric} is.
+}
+
 \section{The Bayesian search's stopping rule}{
 
 Each configuration's Bayesian search stops once \code{no_improve} iterations in
@@ -504,7 +543,7 @@ reproduced by prepping the recipe once on the training part. A failure
 tune keeps only as text (a model's fit failing inside tuning) is
 \code{horizons_error_run}. A hyperparameter candidate without a value of
 \code{metric} on every cross-validation fold drawn (a fold its model failed
-on, or, for \code{"rsq"} and \code{"ccc"}, one whose predictions were constant)
+on, or, for \code{"ccc"}, one whose predictions were constant)
 takes no part in the choice of hyperparameters, nor one without RPD on
 every fold in the prune gate, and a configuration with no grid candidate
 that has \code{metric} on every fold fails, its message naming the metric; a

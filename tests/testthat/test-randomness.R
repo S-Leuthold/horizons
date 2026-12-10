@@ -249,7 +249,7 @@ rng_fit <- function(ev, ...) {
 ## The configurations' results in evaluate(), by config_id
 eval_rows <- function(ev, ids = ev$evaluation$results$config_id) {
   r <- ev$evaluation$results
-  r <- r[r$config_id %in% ids, c("config_id", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+  r <- r[r$config_id %in% ids, c("config_id", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
                                   "cv_rmse", "cv_rpd", "best_params")]
   r[order(r$config_id), ]
 }

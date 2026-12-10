@@ -309,12 +309,12 @@ FOLD_PREP_COST_SECONDS <- c(
 # metric is added here and in the two metric sets. Every metric can rank, by
 # its cv_<metric> column.
 METRICS <- c(
-  rmse  = "minimize",
-  rrmse = "minimize",
-  rsq   = "maximize",
-  ccc   = "maximize",
-  rpd   = "maximize",
-  mae   = "minimize"
+  rmse     = "minimize",
+  rrmse    = "minimize",
+  rsq_trad = "maximize",
+  ccc      = "maximize",
+  rpd      = "maximize",
+  mae      = "minimize"
 )
 
 # The metric evaluate() chooses each configuration's hyperparameters and
@@ -679,7 +679,10 @@ CONFIG_ROW_EXPONENT <- c(
 #      the recipe is built, a fold's prep its own and the final fit the
 #      training part's, so the final fit selects what the bounds were read
 #      from rather than making a draw of its own.
-SCORING_SCHEMA <- 11L
+#  12  2026-12-10: R-squared is 1 - SSE/SST (rsq_trad) in place of the squared
+#      correlation (rsq), and the metric that chose the hyperparameters is
+#      a recorded setting, so rows scored before either are re-evaluated.
+SCORING_SCHEMA <- 12L
 
 # Schema of eval_manifest.rds, which evaluate() writes at the start of every
 # run with an output_dir and monitor_evaluate() reads. Schema 4 (#42) records

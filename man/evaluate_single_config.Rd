@@ -159,9 +159,10 @@ was taken against; \code{NA} when \code{prune = FALSE}), \code{bayes_iter} and
 ended: \code{"no_improve"}, \code{"budget"} or \code{"failed"}; kept on a
 configuration that failed after its search, and both \code{NA} when no
 search ran), the test-set value of each metric of \code{METRICS} (\code{rmse},
-\code{rrmse}, \code{rsq}, \code{ccc}, \code{rpd}, \code{mae}), the cross-validated mean of each
-at the selected hyperparameters (\code{cv_rmse}, \code{cv_rrmse}, \code{cv_rsq},
-\code{cv_ccc}, \code{cv_rpd}, \code{cv_mae}: what \code{evaluate()} and \code{fit()} rank on),
+\code{rrmse}, \code{rsq_trad}, \code{ccc}, \code{rpd}, \code{mae}), the cross-validated mean of
+each at the selected hyperparameters (\code{cv_rmse}, \code{cv_rrmse},
+\code{cv_rsq_trad}, \code{cv_ccc}, \code{cv_rpd}, \code{cv_mae}: what \code{evaluate()} and
+\code{fit()} rank on),
 \code{scoring_schema}, \code{best_params} (list-column), \code{error_message} (the
 failed step and the cause), \code{class} (the failure's root class), \code{trace}
 (list-column: the backtrace as text under \code{keep_traces}, else \code{NULL}),

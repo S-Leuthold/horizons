@@ -24,7 +24,8 @@ A cold start has one.}
 
 \item{metric}{Character or NULL. The metric \code{fit()} ranks the
 configurations by, and its re-tune chooses hyperparameters by, by bare
-name: one of \code{"rmse"}, \code{"rrmse"}, \code{"rsq"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"}, or
+name: one of \code{"rmse"}, \code{"rrmse"}, \code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"}
+(see "Metrics" in \code{\link[=evaluate]{evaluate()}}), or
 \code{fit()} aborts with class \code{horizons_error_input}. If NULL, the metric
 \code{evaluate()} tuned and ranked by (\code{evaluation$rank_metric}); on a cold
 start, which tunes its one configuration by it, the one a cold-started

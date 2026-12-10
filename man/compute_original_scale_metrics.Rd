@@ -13,7 +13,7 @@ compute_original_scale_metrics(truth, estimate)
 }
 \value{
 Tibble with one row per metric of \code{METRICS}, in its order (\code{rmse},
-\code{rrmse}, \code{rsq}, \code{ccc}, \code{rpd}, \code{mae}), and the columns \code{.metric},
+\code{rrmse}, \code{rsq_trad}, \code{ccc}, \code{rpd}, \code{mae}), and the columns \code{.metric},
 \code{.estimator}, \code{.estimate} and \code{n}, the complete pairs the metrics were
 scored on. Every \code{.estimate} is \code{NA} when \code{n} is below 2.
 }

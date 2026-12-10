@@ -1617,11 +1617,11 @@ make_valid_eval <- function() {
     config_id = c("cfg_a", "cfg_b"),
     status    = c("success", "success"),
     rmse      = c(1.0, 2.0),  rrmse = c(0.1, 0.2),
-    rsq       = c(0.9, 0.8),  ccc   = c(0.9, 0.8),
+    rsq_trad  = c(0.9, 0.8),  ccc   = c(0.9, 0.8),
     rpd       = c(2.0, 1.5),  mae   = c(0.8, 1.1),
     ## cross-validated means at the selected hyperparameters (#50)
     cv_rmse   = c(1.1, 2.1),  cv_rrmse = c(0.11, 0.21),
-    cv_rsq    = c(0.88, 0.78), cv_ccc  = c(0.88, 0.78),
+    cv_rsq_trad = c(0.88, 0.78), cv_ccc = c(0.88, 0.78),
     cv_rpd    = c(1.9, 1.4),  cv_mae   = c(0.9, 1.2),
     class     = NA_character_,
     ## the prune gate's reading, as prune = FALSE writes it
@@ -2427,8 +2427,39 @@ test_that("validate_horizons_eval rejects an unknown rank_metric", {
   obj <- make_valid_eval()
   obj$evaluation$rank_metric <- "banana"
   expect_error(suppressMessages(validate_horizons_eval(obj)),
-               "rank_metric must be one of: rmse, rrmse, rsq, ccc, rpd, mae",
+               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae",
                fixed = TRUE, class = "horizons_error_validation")
+
+})
+
+test_that("both validators refuse results holding rsq in place of rsq_trad, and a rank_metric of rsq, and take rsq_trad", {
+
+  ## Results with the squared correlation where R² as 1 - SSE/SST now is
+  old_eval <- make_valid_eval()
+  names(old_eval$evaluation$results) <- sub("^(cv_)?rsq_trad$", "\\1rsq", names(old_eval$evaluation$results))
+  expect_error(suppressMessages(validate_horizons_eval(old_eval)), "rsq_trad",
+               class = "horizons_error_validation")
+
+  old_fit <- make_valid_fit()
+  names(old_fit$models$results) <- sub("^rsq_trad$", "rsq", names(old_fit$models$results))
+  expect_error(suppressMessages(validate_horizons_fit(old_fit)), "rsq_trad",
+               class = "horizons_error_validation")
+
+  ## rsq is no metric of the set; rsq_trad ranks like any other
+  ev  <- make_valid_eval()
+  fit <- make_valid_fit()
+
+  ev$evaluation$rank_metric <- "rsq"
+  fit$models$rank_metric    <- "rsq"
+  expect_error(suppressMessages(validate_horizons_eval(ev)), "rank_metric must be one of",
+               fixed = TRUE, class = "horizons_error_validation")
+  expect_error(suppressMessages(validate_horizons_fit(fit)), "rank_metric must be one of",
+               fixed = TRUE, class = "horizons_error_validation")
+
+  ev$evaluation$rank_metric <- "rsq_trad"
+  fit$models$rank_metric    <- "rsq_trad"
+  expect_no_error(validate_horizons_eval(ev))
+  expect_no_error(validate_horizons_fit(fit))
 
 })
 
@@ -3364,7 +3395,7 @@ test_that("summary() reports models$best_config, its test and CV metrics, and it
     section[at + 1:2],
     c(paste0("   │     ├─ Test RMSE = ", round(best_row$rmse, 3),
              ", RPD = ", round(best_row$rpd, 2),
-             ", R² = ", round(best_row$rsq, 3)),
+             ", R² = ", round(best_row$rsq_trad, 3)),
       paste0("   │     └─ CV RMSE = ", round(best_row$cv_rmse_mean, 3),
              " ± ", round(best_row$cv_rmse_se, 3)))
   )
@@ -3497,7 +3528,7 @@ test_that("print() heads a fitted object with its class, and gives the best conf
 
 })
 
-test_that("summary() gives the best configuration with its model, its CV and test values of the rank metric as print() labels them, and its other test metrics, and counts failed members only when there are some", {
+test_that("summary() gives the best configuration with its model, its CV and test values of the rank metric as print() labels them, and its other test metrics, and counts failed members and members flagged CV above test only when there are some", {
 
   fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
   ev       <- fx$evaluation
@@ -3517,7 +3548,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
                    c(paste0("   │     ├─ CV RPD = ", round(best_row$cv_rpd, 3),
                             " (test RPD = ", round(best_row$rpd, 3), ")"),
                      paste0("   │     └─ Test RMSE = ", round(best_row$rmse, 3),
-                            ", RSQ = ", round(best_row$rsq, 3),
+                            ", R² = ", round(best_row$rsq_trad, 3),
                             ", CCC = ", round(best_row$ccc, 3))))
 
   ## Ranked on a metric outside those four, the rank metric is still the one
@@ -3531,7 +3562,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
                             " (test MAE = ", round(best_row$mae, 3), ")"),
                      paste0("   │     └─ Test RMSE = ", round(best_row$rmse, 3),
                             ", RPD = ", round(best_row$rpd, 3),
-                            ", RSQ = ", round(best_row$rsq, 3),
+                            ", R² = ", round(best_row$rsq_trad, 3),
                             ", CCC = ", round(best_row$ccc, 3))))
   expect_identical(printed[length(printed)],
                    paste0("   └─ Best: ", ev$best_config, " — ", sub("^.*├─ ", "", section[at + 1])))

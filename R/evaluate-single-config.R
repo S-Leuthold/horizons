@@ -132,9 +132,10 @@
 #'   ended: `"no_improve"`, `"budget"` or `"failed"`; kept on a
 #'   configuration that failed after its search, and both `NA` when no
 #'   search ran), the test-set value of each metric of `METRICS` (`rmse`,
-#'   `rrmse`, `rsq`, `ccc`, `rpd`, `mae`), the cross-validated mean of each
-#'   at the selected hyperparameters (`cv_rmse`, `cv_rrmse`, `cv_rsq`,
-#'   `cv_ccc`, `cv_rpd`, `cv_mae`: what `evaluate()` and `fit()` rank on),
+#'   `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`), the cross-validated mean of
+#'   each at the selected hyperparameters (`cv_rmse`, `cv_rrmse`,
+#'   `cv_rsq_trad`, `cv_ccc`, `cv_rpd`, `cv_mae`: what `evaluate()` and
+#'   `fit()` rank on),
 #'   `scoring_schema`, `best_params` (list-column), `error_message` (the
 #'   failed step and the cause), `class` (the failure's root class), `trace`
 #'   (list-column: the backtrace as text under `keep_traces`, else `NULL`),
@@ -681,7 +682,7 @@ prepped_predictors <- function(prepped, baked) {
 #' rank on. A value that is missing or not finite is `NA_real_`, and so is
 #' every value when there is nothing to look up; a failure to read the
 #' metrics is the configuration's failure, at its `cv_panel` step. With
-#' `n_folds`, a mean over fewer folds than that is `NA_real_` too (an `rsq`
+#' `n_folds`, a mean over fewer folds than that is `NA_real_` too (a `ccc`
 #' undefined on a fold whose predictions were constant, say), so every value
 #' ranked covers every fold.
 #'

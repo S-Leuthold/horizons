@@ -400,7 +400,7 @@ describe("tuning_metric_set()", {
 
 describe("METRICS", {
 
-  directions <- c(rmse = "minimize", rrmse = "minimize", rsq = "maximize",
+  directions <- c(rmse = "minimize", rrmse = "minimize", rsq_trad = "maximize",
                   ccc = "maximize", rpd = "maximize", mae = "minimize")
 
   truth    <- c(3, 5, 6, 8, 9, 11, 12, 14, 15, 17)
@@ -455,10 +455,11 @@ describe("METRICS", {
 ## (small unbiased errors), one biased by a constant, one shrunk halfway to
 ## the mean (as an over-regularized model is), and a noisy one (large
 ## unbiased errors). Each metric is computed by hand from its definition, and
-## the places the metrics disagree are stated: R² reads only the
-## correlation, so it scores both biased models a perfect 1; RPD and RRMSE
-## read only the size of the errors; CCC reads agreement, so it ranks the
-## shrunk model last where RPD ranks it second.
+## the places the metrics disagree are stated: R², 1 - SSE/SST, counts the
+## bias the squared correlation would not, so on one truth it ranks the
+## models as RPD does; RPD and RRMSE read only the size of the errors; CCC
+## reads agreement, so it ranks the shrunk model last where RPD ranks it
+## second.
 
 describe("tuning_metric_set() - the six metrics on a good, a biased and a noisy model", {
 
@@ -471,17 +472,17 @@ describe("tuning_metric_set() - the six metrics on a good, a biased and a noisy 
   )
 
   ## By hand: RMSE and MAE from the errors, RRMSE as a percentage of the mean
-  ## truth, R² the squared Pearson correlation, RPD the truth's standard
-  ## deviation over the RMSE, and Lin's CCC on sample moments
+  ## truth, R² as 1 - SSE/SST, RPD the truth's standard deviation over the
+  ## RMSE, and Lin's CCC on sample moments
   by_hand <- function(t, e) {
     err  <- e - t
     rmse <- sqrt(mean(err^2))
-    c(rmse  = rmse,
-      rrmse = 100 * rmse / mean(t),
-      rsq   = stats::cor(t, e)^2,
-      ccc   = 2 * stats::cov(t, e) / (stats::var(t) + stats::var(e) + (mean(t) - mean(e))^2),
-      rpd   = stats::sd(t) / rmse,
-      mae   = mean(abs(err)))
+    c(rmse     = rmse,
+      rrmse    = 100 * rmse / mean(t),
+      rsq_trad = 1 - sum(err^2) / sum((t - mean(t))^2),
+      ccc      = 2 * stats::cov(t, e) / (stats::var(t) + stats::var(e) + (mean(t) - mean(e))^2),
+      rpd      = stats::sd(t) / rmse,
+      mae      = mean(abs(err)))
   }
 
   scored_by_set <- function(e) {
@@ -505,35 +506,32 @@ describe("tuning_metric_set() - the six metrics on a good, a biased and a noisy 
 
     }
 
-    ## Two values written out, so the hand definitions are pinned as well:
+    ## Three values written out, so the hand definitions are pinned as well:
     ## the shrunk model's errors are half the truth's deviations, so its MAE
-    ## is half their mean absolute deviation, 1.9, and its CCC is
-    ## 2 * 0.5 / (1 + 0.25) = 0.8
+    ## is half their mean absolute deviation, 1.9, its CCC is
+    ## 2 * 0.5 / (1 + 0.25) = 0.8, and its R² is 1 - 0.5^2 = 0.75
     expect_equal(scored_by_set(models$shrunk)[["mae"]], 1.9, tolerance = 1e-12)
     expect_equal(scored_by_set(models$shrunk)[["ccc"]], 0.8, tolerance = 1e-12)
+    expect_equal(scored_by_set(models$shrunk)[["rsq_trad"]], 0.75, tolerance = 1e-12)
 
   })
 
-  it("gives the biased models an R² of 1, above the good model's, where CCC, RPD and RRMSE count the bias", {
+  it("gives the biased models an R² below the good model's, as CCC, RPD and RRMSE count the bias, though each is perfectly correlated with the truth", {
 
     scored <- lapply(models, scored_by_set)
     metric <- function(m) vapply(scored, `[[`, numeric(1), m)
 
-    rsq <- metric("rsq")
-    expect_equal(rsq[["shifted"]], 1, tolerance = 1e-12)
-    expect_equal(rsq[["shrunk"]],  1, tolerance = 1e-12)
-    expect_gt(min(rsq[c("shifted", "shrunk")]), rsq[["good"]])
-    expect_gt(rsq[["good"]], rsq[["noisy"]])
-
     for (biased in c("shifted", "shrunk")) {
-      expect_lt(metric("ccc")[[biased]],   metric("ccc")[["good"]])
-      expect_lt(metric("rpd")[[biased]],   metric("rpd")[["good"]])
-      expect_gt(metric("rrmse")[[biased]], metric("rrmse")[["good"]])
+      expect_equal(stats::cor(truth, models[[biased]])^2, 1, tolerance = 1e-12)
+      expect_lt(metric("rsq_trad")[[biased]], metric("rsq_trad")[["good"]])
+      expect_lt(metric("ccc")[[biased]],      metric("ccc")[["good"]])
+      expect_lt(metric("rpd")[[biased]],      metric("rpd")[["good"]])
+      expect_gt(metric("rrmse")[[biased]],    metric("rrmse")[["good"]])
     }
 
   })
 
-  it("ranks the models differently by RPD and RRMSE, by CCC, and by R²", {
+  it("ranks the models alike by RPD, RRMSE and R², and differently by CCC", {
 
     scored <- lapply(models, scored_by_set)
     metric <- function(m) vapply(scored, `[[`, numeric(1), m)
@@ -549,9 +547,101 @@ describe("tuning_metric_set() - the six metrics on a good, a biased and a noisy 
     expect_identical(names(sort(metric("ccc"), decreasing = TRUE)),
                      c("good", "noisy", "shifted", "shrunk"))
 
-    ## R² reads correlation alone: the noisy model is the only one below the
-    ## good one
-    expect_identical(names(which.min(metric("rsq"))), "noisy")
+    ## R² is 1 - SSE/SST, a function of RPD on one truth, so it ranks as RPD
+    ## does
+    expect_identical(names(sort(metric("rsq_trad"), decreasing = TRUE)),
+                     c("good", "shrunk", "noisy", "shifted"))
+
+  })
+
+})
+
+## ===========================================================================
+## rsq_trad: R² as 1 - SSE/SST
+## ===========================================================================
+## yardstick's rsq_trad, through both metric sets: equal to 1 - SSE/SST by
+## hand on predictions that are good, biased, compressed, or constant (where
+## the squared correlation and CCC are undefined), under every
+## transformation; -Inf on measured values that are all the same.
+
+describe("rsq_trad", {
+
+  truth   <- c(3, 5, 6, 8, 9, 11, 12, 14, 15, 17)
+  by_hand <- function(t, e) 1 - sum((t - e)^2) / sum((t - mean(t))^2)
+  cases   <- list(
+    good       = truth + c(0.3, -0.2, 0.1, -0.4, 0.2, -0.1, 0.3, -0.2, 0.1, -0.1),
+    biased     = truth + 3,
+    compressed = mean(truth) + 0.5 * (truth - mean(truth)),
+    at_mean    = rep(mean(truth), length(truth)),
+    flat_low   = rep(4, length(truth))
+  )
+
+  ## The estimate as tune hands it to the metric: on the transformed scale
+  forward <- list(none = identity, log = function(y) log(y + 1),
+                  log10 = function(y) log10(y + 1), sqrt = sqrt)
+
+  it("is 1 - SSE/SST, as yardstick's rsq_trad is, through both metric sets and every transformation, constant predictions included", {
+
+    for (name in names(cases)) {
+
+      e    <- cases[[name]]
+      want <- by_hand(truth, e)
+
+      expect_equal(yardstick::rsq_trad_vec(truth, e), want, tolerance = 1e-12, label = name)
+
+      scored <- compute_original_scale_metrics(truth, e)
+      expect_equal(scored$.estimate[scored$.metric == "rsq_trad"], want, tolerance = 1e-12,
+                   label = paste(name, "compute_original_scale_metrics()"))
+
+      for (trans in names(forward)) {
+        set <- tuning_metric_set(trans, metrics = "rsq_trad")
+        got <- set(tibble::tibble(truth = truth, estimate = forward[[trans]](e)),
+                   truth = truth, estimate = estimate)
+        expect_equal(got$.estimate, want, tolerance = 1e-10, label = paste(name, trans))
+      }
+
+    }
+
+    ## Written out: compressed halfway to the mean, 1 - 0.5^2; biased by 3 on
+    ## a truth whose squares about the mean sum to 190, 1 - 90 / 190; at the
+    ## truth's mean, 0; constant below it, negative
+    expect_equal(by_hand(truth, cases$compressed), 0.75)
+    expect_equal(by_hand(truth, cases$biased), 1 - 90 / 190)
+    expect_equal(by_hand(truth, cases$at_mean), 0)
+    expect_lt(by_hand(truth, cases$flat_low), 0)
+
+  })
+
+  it("is -Inf on measured values that are all the same, as yardstick's is, through both metric sets", {
+
+    flat <- rep(5, 10)
+    e    <- flat + c(0.3, -0.2, 0.1, -0.4, 0.2, -0.1, 0.3, -0.2, 0.1, -0.1)
+
+    expect_identical(yardstick::rsq_trad_vec(flat, e), -Inf)
+
+    scored <- compute_original_scale_metrics(flat, e)
+    expect_identical(scored$.estimate[scored$.metric == "rsq_trad"], -Inf)
+
+    got <- tuning_metric_set("none", metrics = "rsq_trad")(tibble::tibble(truth = flat, estimate = e),
+                                                           truth = truth, estimate = estimate)
+    expect_identical(got$.estimate, -Inf)
+
+  })
+
+})
+
+## ===========================================================================
+## metric_label(): the name a metric is printed under
+## ===========================================================================
+
+describe("metric_label()", {
+
+  it("prints rsq_trad as R², and every other metric in upper case", {
+
+    expect_identical(metric_label(names(METRICS)),
+                     c("RMSE", "RRMSE", "R\u00B2", "CCC", "RPD", "MAE"))
+    expect_identical(metric_change_line("rmse", "rsq_trad", retune = FALSE),
+                     "Ranking by R\u00B2, where evaluate() tuned by RMSE: each member keeps the hyperparameters RMSE chose.")
 
   })
 

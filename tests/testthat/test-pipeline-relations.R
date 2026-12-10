@@ -106,7 +106,7 @@ relations_scaled <- function(k, models = c("plsr", "rf")) {
 
 ## The metric columns of evaluate()'s results, test and cross-validated
 metric_columns <- function(results) {
-  m <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")
+  m <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae")
   results[, c("config_id", m, paste0("cv_", m))]
 }
 
@@ -452,7 +452,7 @@ describe("relations - outcome units", {
     for (m in c("rmse", "mae", "cv_rmse", "cv_mae")) {
       expect_identical(scaled_results[[m]], 8 * base_results[[m]], label = m)
     }
-    for (m in c("rrmse", "rpd", "rsq", "ccc", "cv_rrmse", "cv_rpd", "cv_rsq", "cv_ccc")) {
+    for (m in c("rrmse", "rpd", "rsq_trad", "ccc", "cv_rrmse", "cv_rpd", "cv_rsq_trad", "cv_ccc")) {
       expect_identical(scaled_results[[m]], base_results[[m]], label = m)
     }
 
@@ -484,7 +484,7 @@ describe("relations - outcome units", {
     for (m in c("rmse", "mae", "cv_rmse", "cv_mae")) {
       expect_lt(abs(scaled_results[[m]] / (10 * base_results[[m]]) - 1), 1e-10, label = m)
     }
-    for (m in c("rrmse", "rpd", "rsq", "ccc", "cv_rrmse", "cv_rpd", "cv_rsq", "cv_ccc")) {
+    for (m in c("rrmse", "rpd", "rsq_trad", "ccc", "cv_rrmse", "cv_rpd", "cv_rsq_trad", "cv_ccc")) {
       expect_lt(abs(scaled_results[[m]] / base_results[[m]] - 1), 1e-10, label = m)
     }
 
@@ -557,8 +557,8 @@ describe("relations - permuted labels", {
 ## cross-validation, on the test set and in fit(). How near is per engine:
 ## elastic_net's penalty can select the three bands, while plsr's components
 ## smooth over every band's noise. Floors from 20 seeds of the data and the
-## run: plsr's worst R² was 0.9926 (test) and RPD 9.98, elastic_net's
-## 0.99913 and 25.2.
+## run: plsr's worst R² (1 - SSE/SST) was 0.9896 (test) and RPD 9.98,
+## elastic_net's 0.99838 and 25.2.
 
 describe("relations - recovery on a noiseless outcome", {
 
@@ -578,10 +578,10 @@ describe("relations - recovery on a noiseless outcome", {
     expect_identical(unique(c(ev$status, ft$status)), "success")
     expect_setequal(sub("_raw_.*", "", ft$config_id), c("plsr", "elastic_net"))
 
-    ## Floors with their margins under the worst of 20 seeds: plsr R² 0.99
-    ## (0.0026) and RPD 8 (1.98); elastic_net R² 0.998 (0.0011) and RPD 20
+    ## Floors with their margins under the worst of 20 seeds: plsr R² 0.985
+    ## (0.0046) and RPD 8 (1.98); elastic_net R² 0.997 (0.0014) and RPD 20
     ## (5.2)
-    floors <- list(plsr = c(rsq = 0.99, rpd = 8), elastic_net = c(rsq = 0.998, rpd = 20))
+    floors <- list(plsr = c(rsq_trad = 0.985, rpd = 8), elastic_net = c(rsq_trad = 0.997, rpd = 20))
 
     for (model in names(floors)) {
 
@@ -589,9 +589,9 @@ describe("relations - recovery on a noiseless outcome", {
       fit_row  <- ft[startsWith(ft$config_id, paste0(model, "_raw_")), ]
       expect_identical(c(nrow(eval_row), nrow(fit_row)), c(1L, 1L))
 
-      expect_gt(eval_row$cv_rsq, floors[[model]][["rsq"]], label = paste(model, "CV R²"))
-      expect_gt(eval_row$rsq,    floors[[model]][["rsq"]], label = paste(model, "test R²"))
-      expect_gt(fit_row$rsq,     floors[[model]][["rsq"]], label = paste(model, "fit() test R²"))
+      expect_gt(eval_row$cv_rsq_trad, floors[[model]][["rsq_trad"]], label = paste(model, "CV R²"))
+      expect_gt(eval_row$rsq_trad,    floors[[model]][["rsq_trad"]], label = paste(model, "test R²"))
+      expect_gt(fit_row$rsq_trad,     floors[[model]][["rsq_trad"]], label = paste(model, "fit() test R²"))
       expect_gt(eval_row$cv_rpd, floors[[model]][["rpd"]], label = paste(model, "CV RPD"))
       expect_gt(eval_row$rpd,    floors[[model]][["rpd"]], label = paste(model, "test RPD"))
 
@@ -662,7 +662,7 @@ describe("relations - noise at rounding scale", {
     for (m in c("rmse", "mae", "cv_rmse", "cv_mae")) {
       expect_lt(abs(rounded_results[[m]] - exact_results[[m]]), 1e-8 * sd_y, label = m)
     }
-    for (m in c("rsq", "ccc", "cv_rsq", "cv_ccc")) {
+    for (m in c("rsq_trad", "ccc", "cv_rsq_trad", "cv_ccc")) {
       expect_lt(abs(rounded_results[[m]] - exact_results[[m]]), 1e-8, label = m)
     }
     expect_identical(rounded_results$best_params, exact_results$best_params)

@@ -8,7 +8,7 @@
 ## Expected columns in models$results
 EXPECTED_FIT_RESULT_COLS <- c(
   "config_id", "status", "cv_above_test", "cv_above_test_reason",
-  "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+  "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
   "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se",
   "best_params", "error_message", "runtime_secs"
 )
@@ -825,7 +825,7 @@ describe("evaluate(), fit() and predict() - masked columns are never read", {
     clean <- run(base)
     wild  <- run(poison(base))
 
-    scores <- c("config_id", "rmse", "rsq", "rpd", "cv_rmse", "cv_rpd")
+    scores <- c("config_id", "rmse", "rsq_trad", "rpd", "cv_rmse", "cv_rpd")
     expect_identical(wild$ev$evaluation$results[, scores], clean$ev$evaluation$results[, scores])
     expect_identical(wild$ft$models$cv_predictions, clean$ft$models$cv_predictions)
     expect_identical(wild$ft$models$results[, c("config_id", "rmse", "rpd", "cv_rmse_mean")],
@@ -1163,7 +1163,7 @@ describe("fit() - a PCA member stores only the components it uses", {
     expect_identical(predict(cut, new_rows, interval = TRUE),
                      predict(full, new_rows, interval = TRUE))
 
-    metrics <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae", "cv_rmse_mean", "cv_rpd_mean")
+    metrics <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae", "cv_rmse_mean", "cv_rpd_mean")
     expect_identical(cut$models$results[metrics], full$models$results[metrics])
     expect_identical(cut$models$cv_predictions, full$models$cv_predictions)
     expect_identical(cut$models$ad, full$models$ad)
@@ -1294,7 +1294,7 @@ describe("fit() - on two daemons", {
     ## daemons than the one each that the check at the door spends
     expect_gt(mirai::info()[["completed"]], 2L)
 
-    cols <- c("config_id", "status", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+    cols <- c("config_id", "status", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
               "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")
 
     expect_equal(par_fit$models$results[cols], seq_fit$models$results[cols])
@@ -1425,7 +1425,7 @@ fake_member <- function(config_row, ...) {
     cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
     best_params = tibble::tibble(mtry = 2L), warm_start = TRUE, start_grid_size = 2L,
     cv_predictions = NULL,
-    test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+    test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
     cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
     uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_, runtime_secs = 1
   )
@@ -1810,7 +1810,7 @@ describe("fit() - the progress tree", {
         cv_above_test_reason = "test RPD 1.100 (95% bootstrap interval [0.900, 1.300], 12 test rows) is below the CV mean RPD 2.000",
         fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
         warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq = 0.61,
+        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61,
                                       ccc = 0.72, rpd = 1.1, mae = 0.41),
         cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.4567, 2.0),
                                     std_err = c(0.0321, 0.1234)),
@@ -1860,7 +1860,7 @@ describe("fit() - the progress tree", {
         config_id = "cfg_001", status = "success", cv_above_test = FALSE, cv_above_test_reason = NA_character_,
         fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
         warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
+        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
         cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.4567, 2.0), std_err = c(0.0321, 0.1234)),
         uq = NULL, ad = NULL, warnings = "The final fit warned", error_message = NA_character_, runtime_secs = 12.34
       ),
@@ -1924,7 +1924,7 @@ describe("fit() - its door on daemons", {
       config_id = id, status = "success", cv_above_test = FALSE, cv_above_test_reason = NA_character_,
       fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
       warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 2.0), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_, runtime_secs = 1
     )

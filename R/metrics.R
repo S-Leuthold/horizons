@@ -293,12 +293,12 @@ tuning_metric_set <- function(transformation,
 
   ### Each metric's function; its direction is METRICS'
   registry <- list(
-    rmse  = yardstick::rmse_vec,
-    rrmse = rrmse_vec,
-    rsq   = yardstick::rsq_vec,
-    ccc   = ccc_vec,
-    rpd   = rpd_vec,
-    mae   = yardstick::mae_vec
+    rmse     = yardstick::rmse_vec,
+    rrmse    = rrmse_vec,
+    rsq_trad = yardstick::rsq_trad_vec,
+    ccc      = ccc_vec,
+    rpd      = rpd_vec,
+    mae      = yardstick::mae_vec
   )
 
   ### Both callers pass constant metric names, and every caller reads the range
@@ -383,5 +383,28 @@ make_original_scale_metric <- function(name, vec_fn, direction, transformation,
   }
 
   yardstick::new_numeric_metric(fn = impl, direction = direction)
+
+}
+
+## ===========================================================================
+## The name a metric is printed under
+## ===========================================================================
+
+#' The name a metric is printed under
+#'
+#' @description
+#' Upper case, as RMSE and RPD are written, except `rsq_trad`, which is
+#' printed as R squared. The one place a printed metric's name comes from.
+#'
+#' @param metric Character. Names from `names(METRICS)`.
+#' @return Character, as long as `metric`.
+#' @keywords internal
+#' @noRd
+metric_label <- function(metric) {
+
+  labels <- toupper(metric)
+  labels[metric == "rsq_trad"] <- "R\u00B2"
+
+  labels
 
 }

@@ -5,7 +5,7 @@
 
 ## Expected columns in evaluation$results
 EXPECTED_EVAL_COLS <- c(
-  "config_id", "status", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+  "config_id", "status", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
   "best_params", "error_message", "warnings", "runtime_secs"
 )
 
@@ -35,7 +35,7 @@ mock_eval_row <- function(template, config_id, status, rpd = 1.5,
   row$config_id <- config_id
   row$status    <- status
 
-  metrics <- c(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = rpd, mae = 0.4)
+  metrics <- c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = rpd, mae = 0.4)
 
   for (m in names(metrics)) {
     row[[m]]                  <- if (status == "failed") NA_real_ else unname(metrics[m])
@@ -239,6 +239,15 @@ describe("evaluate() - gate checks", {
 
   })
 
+  it("refuses rsq at evaluate()'s and fit()'s door, offering rsq_trad", {
+
+    ## R² is 1 - SSE/SST, rsq_trad; the squared correlation is no metric of
+    ## the set
+    expect_error(check_rank_metric_arg("rsq"), "rsq_trad", class = "horizons_error_input")
+    expect_null(check_rank_metric_arg("rsq_trad"))
+
+  })
+
   it("refuses a seed, prune or prune_threshold it cannot use, before anything is drawn", {
 
     local_mocked_bindings(
@@ -428,8 +437,8 @@ describe("evaluate() - success path", {
     success_rows <- result$evaluation$results$status == "success"
     expect_true(any(success_rows))
 
-    ## The metrics two test rows define. rsq and ccc are also undefined, and
-    ## NA, when a success's test predictions are constant.
+    ## The metrics two test rows define. ccc is also undefined, and NA, when
+    ## a success's test predictions are constant.
     for (m in c("rmse", "rrmse", "rpd", "mae")) {
       expect_false(any(is.na(result$evaluation$results[[m]][success_rows])),
                    info = paste("NA found in", m))
@@ -589,15 +598,16 @@ describe("evaluate() - metric ranking", {
     skip_unless_slow_tier()
 
     obj <- make_eval_object(n_configs = 2)
-    result <- suppressWarnings(evaluate(obj, metric = "rsq", seed = 42L))
+    result <- suppressWarnings(evaluate(obj, metric = "rsq_trad", seed = 42L))
 
-    expect_equal(result$evaluation$rank_metric, "rsq")
+    expect_equal(result$evaluation$rank_metric, "rsq_trad")
 
-    ## Best config is the highest CROSS-VALIDATED rsq among successes (#50).
-    ## rank_metric keeps the bare name; the ranking column is cv_rsq.
+    ## Best config is the highest CROSS-VALIDATED rsq_trad among successes
+    ## (#50). rank_metric keeps the bare name; the ranking column is
+    ## cv_rsq_trad.
     successes <- result$evaluation$results %>%
       dplyr::filter(status == "success")
-    best_row <- successes[which.max(successes$cv_rsq), ]
+    best_row <- successes[which.max(successes$cv_rsq_trad), ]
 
     expect_equal(result$evaluation$best_config, best_row$config_id)
 
@@ -607,12 +617,12 @@ describe("evaluate() - metric ranking", {
 
     result <- ev60()
 
-    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
+    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
     res     <- result$evaluation$results
 
     expect_true(all(cv_cols %in% names(res)))
 
-    ## rmse and rpd are always defined; rsq / ccc can be NA when a fold's
+    ## rmse and rpd are always defined; ccc can be NA when a fold's
     ## predictions are near-constant, and tune's mean carries that NA.
     ok <- res[res$status == "success", ]
     expect_true(all(is.finite(ok$cv_rmse)))
@@ -2001,7 +2011,7 @@ describe("evaluate() - no window method across a gap in the axis", {
     masked  <- suppressWarnings(evaluate(mask_axis_columns(obj, band), prune = FALSE, seed = 5L))
     deleted <- suppressWarnings(evaluate(delete_axis_columns(obj, band), prune = FALSE, seed = 5L))
 
-    scores <- c("config_id", "status", "rmse", "rsq", "rpd", "cv_rmse", "cv_rpd")
+    scores <- c("config_id", "status", "rmse", "rsq_trad", "rpd", "cv_rmse", "cv_rpd")
     expect_identical(masked$evaluation$results[, scores], deleted$evaluation$results[, scores])
 
     expect_identical(runs(mask_axis_columns(obj, band), c("deriv1", "snv_deriv2"))$ran, 2L)
@@ -4688,12 +4698,12 @@ describe("evaluate() - a package missing where a configuration ran", {
 
 describe("evaluate() - the ranking report when pruned configurations hold the metric", {
 
-  rows_with <- function(template, statuses, cv_rsq) {
-    rows <- Map(function(id, status, rsq) {
+  rows_with <- function(template, statuses, cv_ccc) {
+    rows <- Map(function(id, status, ccc) {
       row <- mock_eval_row(template, id, status)
-      row$cv_rsq <- rsq
+      row$cv_ccc <- ccc
       row
-    }, sprintf("cfg_%03d", seq_along(statuses)), statuses, cv_rsq)
+    }, sprintf("cfg_%03d", seq_along(statuses)), statuses, cv_ccc)
     stats::setNames(rows, sprintf("cfg_%03d", seq_along(statuses)))
   }
 
@@ -4704,31 +4714,31 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
     local_mocked_bindings(evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]])
 
     out <- utils::capture.output(got <- collect_warnings(
-      evaluate(make_eval_object(n = 60, n_configs = 2), metric = "rsq", seed = 42L,
+      evaluate(make_eval_object(n = 60, n_configs = 2), metric = "ccc", seed = 42L,
                control = control_horizons(verbose = TRUE))
     ))
     ev <- got$value
 
     expect_identical(ev$evaluation$best_config, NA_character_)
-    expect_true("\u2514\u2500 Best: none, since no configuration that succeeded has a CV RSQ" %in% out)
+    expect_true("\u2514\u2500 Best: none, since no configuration that succeeded has a CV CCC" %in% out)
 
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
     msg <- gsub("\\s+", " ", conditionMessage(skipped[[1]]))
-    expect_match(msg, "1 succeeded, but none has a cv_rsq value.", fixed = TRUE)
+    expect_match(msg, "1 succeeded, but none has a cv_ccc value.", fixed = TRUE)
     expect_match(msg, "1 pruned configuration has one, but pruned configurations are ranked only when none succeeded.",
                  fixed = TRUE)
     expect_match(msg, "Rank by a metric the results hold: `fit(metric = )`, or `evaluate(metric = )` to tune by it too, with one of",
                  fixed = TRUE)
-    expect_no_match(msg, "\"rsq\"", fixed = TRUE)
+    expect_no_match(msg, "\"ccc\"", fixed = TRUE)
     expect_identical(ev$log$ids[ev$log$topic %in% "skipped"][[1]], "cfg_001")
 
     ## fit() refuses it the same way, and suggests only a metric that ranks
-    err <- expect_error(fit(ev, metric = "rsq", compute_uq = FALSE, compute_ad = FALSE),
-                        "1 succeeded, but none has a cv_rsq value.", fixed = TRUE)
+    err <- expect_error(fit(ev, metric = "ccc", compute_uq = FALSE, compute_ad = FALSE),
+                        "1 succeeded, but none has a cv_ccc value.", fixed = TRUE)
     fit_msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(fit_msg, "fit(x, metric = )", fixed = TRUE)
-    expect_no_match(fit_msg, "\"rsq\"", fixed = TRUE)
+    expect_no_match(fit_msg, "\"ccc\"", fixed = TRUE)
 
   })
 
@@ -4738,14 +4748,14 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
     rows     <- rows_with(template, c("pruned", "pruned"), c(NA_real_, 0.6))
     local_mocked_bindings(evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]])
 
-    got <- collect_warnings(evaluate(make_eval_object(n = 60, n_configs = 2), metric = "rsq", seed = 42L))
+    got <- collect_warnings(evaluate(make_eval_object(n = 60, n_configs = 2), metric = "ccc", seed = 42L))
     ev  <- got$value
 
     expect_identical(ev$evaluation$best_config, "cfg_002")
 
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
-    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cv_rsq value.",
+    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cv_ccc value.",
                  fixed = TRUE)
     expect_identical(ev$log$ids[ev$log$topic %in% "skipped"][[1]], "cfg_001")
 
@@ -4758,12 +4768,12 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
     local_mocked_bindings(evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]])
 
     out <- utils::capture.output(ev <- suppressWarnings(
-      evaluate(make_eval_object(n = 60, n_configs = 2), metric = "rsq", seed = 42L,
+      evaluate(make_eval_object(n = 60, n_configs = 2), metric = "ccc", seed = 42L,
                control = control_horizons(verbose = TRUE))
     ))
 
     expect_identical(ev$evaluation$best_config, NA_character_)
-    expect_true("\u2514\u2500 Best: none, since no pruned configuration has a CV RSQ" %in% out)
+    expect_true("\u2514\u2500 Best: none, since no pruned configuration has a CV CCC" %in% out)
 
   })
 

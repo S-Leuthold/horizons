@@ -94,7 +94,7 @@ between members.
 All three train on the members' out-of-fold predictions and are evaluated on
 the held-out Split-F test set, so the reported ensemble metrics are directly
 comparable to its members' test metrics (\code{member_metrics}), which are scored
-on the same rows. A test row a member could not use (not finite after its
+on the same rows (the metrics are those of "Metrics" in \code{\link[=evaluate]{evaluate()}}). A test row a member could not use (not finite after its
 recipe) is left out of the ensemble's test predictions and of its and its
 members' test metrics, as \code{predict()} leaves such a row out of what it
 combines, while \code{fit()}'s test metrics for the members that could use it

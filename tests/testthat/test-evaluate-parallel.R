@@ -907,8 +907,8 @@ describe("evaluate() - the run's files without an output_dir", {
     skip_on_cran()
     skip_if_dev_package()
 
-    row_cols <- c("config_id", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
-                  "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae", "best_params")
+    row_cols <- c("config_id", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
+                  "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae", "best_params")
 
     obj <- make_eval_object(n = 60, n_configs = 4)
     obj$config$configs$model <- "plsr"
@@ -1836,8 +1836,8 @@ describe("evaluate() - the configs axis on mirai", {
     skip_on_cran()
     skip_if_dev_package()
 
-    row_cols <- c("config_id", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
-                  "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae")
+    row_cols <- c("config_id", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
+                  "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 
     obj <- plsr_object(3)
     seq_result <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(verbose = FALSE)))
@@ -3245,7 +3245,7 @@ describe("monitor_evaluate()", {
     unlink(file.path(ckpt, "cfg_004.rds"))
     failed <- readRDS(file.path(ckpt, "cfg_002.rds"))
     failed$status <- "failed"
-    failed[paste0("cv_", c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))] <- NA_real_
+    failed[paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))] <- NA_real_
     saveRDS(failed, file.path(ckpt, "cfg_002.rds"))
 
     three <- snapshot_at(Sys.time() - 3600)
@@ -3379,8 +3379,8 @@ build_axes_seq_run <- function() {
 
 describe("evaluate() - results are identical across axes", {
 
-  row_cols <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
-                "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae")
+  row_cols <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
+                "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 
   it("resamples axis, at the full width on two daemons, matches the sequential run exactly (installed build)", {
 
@@ -3456,8 +3456,8 @@ describe("evaluate() - recipe settings on the configs axis", {
     skip_on_cran()
     skip_if_dev_package()
 
-    row_cols <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
-                  "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae")
+    row_cols <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
+                  "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 
     obj <- make_eval_object(n = 60, n_wn = 20, n_configs = 1)
     obj$config$configs$model <- "plsr"

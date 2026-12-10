@@ -882,7 +882,7 @@ abort_tune_failure <- function(results, what, call = rlang::caller_env()) {
 ## none to choose from, so it fails. (A recipe step that fails on a fold
 ## fails the fold's prep, in the unit, before tune runs.) The folds are
 ## counted on the metric that does the choosing: a candidate scored on every
-## fold can still lack rsq or ccc on one whose predictions were constant, and
+## fold can still lack ccc on one whose predictions were constant, and
 ## tune would compare it on the folds that have it.
 
 #' A metric's mean and standard error over the folds
@@ -1004,8 +1004,8 @@ cv_na_line <- function(metrics, n_metrics) {
 #' @param metric Character(1). The metric the candidates are compared on,
 #'   whose value each needs on every fold. `rmse` is `NA` on a fold only when
 #'   the fit made no predictions there, so counted on it the question is only
-#'   whether each fold was scored; `rsq` and `ccc` are also undefined on a
-#'   fold whose predictions were constant.
+#'   whether each fold was scored; `ccc` is also undefined on a fold whose
+#'   predictions were constant.
 #' @param n_folds Integer(1). The folds drawn.
 #' @return Character: their `.config`s.
 #' @keywords internal
@@ -1024,7 +1024,7 @@ complete_configs <- function(results, metric, n_folds) {
 #' Under `rmse`, which is `NA` on a fold only when the fit made no
 #' predictions there, a candidate without it was not "scored on every fold",
 #' as the messages have always said. Under any other metric the messages
-#' name it, and say why for `rsq` and `ccc`, which can be undefined on a fold
+#' name it, and say why for `ccc`, which can be undefined on a fold
 #' the fit made predictions on.
 #'
 #' @param metric Character(1). The metric the candidates are compared on.
@@ -1036,7 +1036,7 @@ fold_rule_words <- function(metric) {
 
   list(
     scored = if (identical(metric, "rmse")) "scored on every fold" else paste0("scored on every fold by ", metric),
-    why    = if (metric %in% c("rsq", "ccc")) {
+    why    = if (identical(metric, "ccc")) {
       paste0(metric, " is undefined on a fold whose predictions are constant")
     }
   )

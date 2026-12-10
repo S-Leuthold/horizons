@@ -105,7 +105,7 @@
     Condition
       Error:
       ! The <horizons_eval> object failed validation.
-      x rank_metric must be one of: rmse, rrmse, rsq, ccc, rpd, mae
+      x rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae
       x n_train must be a single non-negative whole number
       i Re-run evaluate() on the object, which rewrites its evaluation record.
 

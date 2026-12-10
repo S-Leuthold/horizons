@@ -357,7 +357,7 @@ describe("fit() - member failures", {
 
     ## The metric and CV columns are present and double, though no member
     ## filled them (the fit validator holds the full column table, #203)
-    metric_cols <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+    metric_cols <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
                      "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")
     expect_true(all(metric_cols %in% names(err$results)))
     expect_true(all(vapply(err$results[metric_cols], is.double, logical(1))))
@@ -416,7 +416,7 @@ describe("fit() - each member is one unit", {
       cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
       best_params = tibble::tibble(mtry = 2L), warm_start = TRUE, start_grid_size = 2L,
       cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = "The member's engine warned", error_message = NA_character_,
       class = NA_character_, trace = NULL, runtime_secs = 1
@@ -1494,7 +1494,7 @@ describe("fit() - the members axis (#60)", {
       cv_above_test = if (failed) NA else FALSE, cv_above_test_reason = NA_character_,
       fitted_workflow = if (!failed) "fitted workflow", best_params = if (!failed) tibble::tibble(mtry = 2L),
       warm_start = TRUE, start_grid_size = NA_integer_, cv_predictions = NULL,
-      test_metrics = if (!failed) tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = if (!failed) tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = if (!failed) tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = NULL,
       error_message = if (failed) "Final model fit failed: the engine broke on 12 rows" else NA_character_,

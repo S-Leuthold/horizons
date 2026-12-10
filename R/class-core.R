@@ -2261,7 +2261,7 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    and `upper` single numbers, finite whenever rows were trimmed, since
 #'    the CV-above-test check reads them.
 #' 2. **results**: data frame carrying `config_id`, `status`, and the six
-#'    metric columns (`rmse`, `rrmse`, `rsq`, `ccc`, `rpd`, `mae`); the prune
+#'    metric columns (`rmse`, `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`); the prune
 #'    gate's reading (`below_prune_threshold`, logical, and `prune_threshold`,
 #'    numeric) and, when `screened`, the `settings` list column `evaluate()`
 #'    stamps on every row; at least
@@ -3515,8 +3515,8 @@ summary_log <- function(log) {
 #' @noRd
 best_config_score <- function(best_row, metric) {
 
-  paste0("CV ", toupper(metric), " = ", round(best_row[[paste0("cv_", metric)]], 3),
-         " (test ", toupper(metric), " = ", round(best_row[[metric]], 3), ")")
+  paste0("CV ", metric_label(metric), " = ", round(best_row[[paste0("cv_", metric)]], 3),
+         " (test ", metric_label(metric), " = ", round(best_row[[metric]], 3), ")")
 
 }
 
@@ -4079,7 +4079,7 @@ summary.horizons_data <- function(object, ...) {
                cli::col_red(paste0(n_failed, " failed")), "\n"))
 
     metric <- x$evaluation$rank_metric %||% DEFAULT_METRIC
-    cat(paste0("   \u251C\u2500 Rank metric: ", toupper(metric), "\n"))
+    cat(paste0("   \u251C\u2500 Rank metric: ", metric_label(metric), "\n"))
 
     ## Best config with metrics. NA when no configuration has the ranking
     ## metric, which the eval validator allows.
@@ -4107,13 +4107,13 @@ summary.horizons_data <- function(object, ...) {
           lines <- best_config_score(best_row, metric)
         }
 
-        metric_cols <- intersect(setdiff(c("rmse", "rpd", "rsq", "ccc"), metric),
+        metric_cols <- intersect(setdiff(c("rmse", "rpd", "rsq_trad", "ccc"), metric),
                                  intersect(names(METRICS), names(best_row)))
 
         if (length(metric_cols) > 0) {
 
           metric_strs <- vapply(metric_cols, function(m) {
-            paste0(toupper(m), " = ", round(best_row[[m]], 3))
+            paste0(metric_label(m), " = ", round(best_row[[m]], 3))
           }, character(1))
 
           lines <- c(lines, paste0("Test ", paste(metric_strs, collapse = ", ")))
@@ -4182,7 +4182,7 @@ summary.horizons_data <- function(object, ...) {
         cat(paste0("   \u251C\u2500 ", sel$label, ": ", sel$id, "\n"))
         cat(paste0("   \u2502     \u251C\u2500 Test RMSE = ", round(sel$row$rmse, 3),
                    ", RPD = ", round(sel$row$rpd, 2),
-                   ", R\u00B2 = ", round(sel$row$rsq, 3), "\n"))
+                   ", R\u00B2 = ", round(sel$row$rsq_trad, 3), "\n"))
         cat(paste0("   \u2502     \u2514\u2500 CV RMSE = ",
                    round(sel$row$cv_rmse_mean, 3), " \u00B1 ",
                    round(sel$row$cv_rmse_se, 3), "\n"))

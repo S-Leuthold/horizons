@@ -241,7 +241,7 @@ describe("fit_single_config() - cv_metrics", {
     result <- fsc()$result
     cv_met <- result$cv_metrics
     expect_s3_class(cv_met, "tbl_df")
-    expect_setequal(cv_met$.metric, c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
+    expect_setequal(cv_met$.metric, c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
 
     ## Recomputed from the OOF predictions, fold by fold: the standard error
     ## is the folds' sd over sqrt(folds). fit() reports it as cv_rmse_se and
@@ -307,7 +307,7 @@ describe("fit_single_config() - cv_metrics", {
 
   })
 
-  it("averages rmse and rpd over every fold when a fold's predictions are constant, leaves rsq NA, and keeps yardstick's warning on the row (#102)", {
+  it("averages rmse, rpd and rsq_trad over every fold when a fold's predictions are constant, leaves ccc NA, and keeps a warning raised while scoring on the row (#102)", {
 
     shared <- fsc()
     preds  <- shared$result$cv_predictions
@@ -315,7 +315,10 @@ describe("fit_single_config() - cv_metrics", {
     real   <- compute_original_scale_metrics
 
     result <- rerun_with_fold_metrics(shared, function(truth, estimate) {
-      if (identical(truth, folds[[1]]$truth)) estimate <- rep(mean(estimate), length(estimate))
+      if (identical(truth, folds[[1]]$truth)) {
+        estimate <- rep(mean(estimate), length(estimate))
+        warning("the first fold's predictions are constant")
+      }
       real(truth, estimate)
     })
 
@@ -326,12 +329,13 @@ describe("fit_single_config() - cv_metrics", {
     expect_equal(cv_met$mean[cv_met$.metric == "rmse"], mean(rmse))
     expect_equal(cv_met$std_err[cv_met$.metric == "rmse"], stats::sd(rmse) / sqrt(3))
     expect_true(is.finite(cv_met$mean[cv_met$.metric == "rpd"]))
-    expect_true(is.na(cv_met$mean[cv_met$.metric == "rsq"]))
+    expect_true(is.finite(cv_met$mean[cv_met$.metric == "rsq_trad"]))
+    expect_true(is.na(cv_met$mean[cv_met$.metric == "ccc"]))
 
     ## rmse and rpd, which models$results shows, are whole, so no line; the
-    ## warning yardstick raised on the constant fold is the member's
+    ## warning raised while the constant fold was scored is the member's
     expect_false(any(startsWith(result$warnings, "Cross-validated")))
-    expect_true(any(grepl("estimate. is constant", result$warnings)))
+    expect_true(any(grepl("the first fold's predictions are constant", result$warnings, fixed = TRUE)))
 
   })
 
@@ -349,7 +353,7 @@ describe("fit_single_config() - test_metrics", {
     test_met <- fsc()$result$test_metrics
     expect_s3_class(test_met, "tbl_df")
     expect_equal(nrow(test_met), 1)
-    expected <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")
+    expected <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae")
     expect_true(all(expected %in% names(test_met)))
     expect_true(is.finite(test_met$rmse))
     expect_true(test_met$rmse > 0)
@@ -1042,7 +1046,7 @@ describe("fit_single_config() - a run whose stages warn and whose last steps fai
 
     expect_identical(
       fsc_mocked()$result$test_metrics,
-      tibble::tibble(rmse = NA_real_, rrmse = NA_real_, rsq = NA_real_,
+      tibble::tibble(rmse = NA_real_, rrmse = NA_real_, rsq_trad = NA_real_,
                      ccc  = NA_real_, rpd   = NA_real_, mae = NA_real_)
     )
     expect_true(

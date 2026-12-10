@@ -218,7 +218,7 @@ compute_response_bound <- function(y, outcome_range = DEFAULT_OUTCOME_RANGE) {
 #' @param estimate Numeric vector of predicted values (back-transformed).
 #'
 #' @return Tibble with one row per metric of `METRICS`, in its order (`rmse`,
-#'   `rrmse`, `rsq`, `ccc`, `rpd`, `mae`), and the columns `.metric`,
+#'   `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`), and the columns `.metric`,
 #'   `.estimator`, `.estimate` and `n`, the complete pairs the metrics were
 #'   scored on. Every `.estimate` is `NA` when `n` is below 2.
 #' @keywords internal
@@ -248,12 +248,12 @@ compute_original_scale_metrics <- function(truth, estimate) {
   ## Compute every metric, in METRICS' order -------------------------------
 
   metric_objects <- list(
-    rmse  = yardstick::rmse,
-    rrmse = rrmse,
-    rsq   = yardstick::rsq,
-    ccc   = ccc,
-    rpd   = rpd,
-    mae   = yardstick::mae
+    rmse     = yardstick::rmse,
+    rrmse    = rrmse,
+    rsq_trad = yardstick::rsq_trad,
+    ccc      = ccc,
+    rpd      = rpd,
+    mae      = yardstick::mae
   )
 
   metric_fn <- do.call(yardstick::metric_set, metric_objects[names(METRICS)])

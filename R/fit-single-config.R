@@ -535,7 +535,7 @@ fit_single_config <- function(config_row,
     ## Inside the unit, so a warning yardstick raises here is the member's
     ## (#102). Each metric averages every fold or is NA, with its standard
     ## error over every fold, as evaluate()'s cross-validated metrics do: a
-    ## mean over the folds a metric happened to be defined on (rsq on a fold
+    ## mean over the folds a metric happened to be defined on (ccc on a fold
     ## whose predictions were constant) would compare unlike quantities.
 
     cv_metrics <- unit_step("cv_panel", {

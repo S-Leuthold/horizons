@@ -236,7 +236,8 @@
 #'   A cold start has one.
 #' @param metric Character or NULL. The metric `fit()` ranks the
 #'   configurations by, and its re-tune chooses hyperparameters by, by bare
-#'   name: one of `"rmse"`, `"rrmse"`, `"rsq"`, `"ccc"`, `"rpd"`, `"mae"`, or
+#'   name: one of `"rmse"`, `"rrmse"`, `"rsq_trad"`, `"ccc"`, `"rpd"`, `"mae"`
+#'   (see "Metrics" in [evaluate()]), or
 #'   `fit()` aborts with class `horizons_error_input`. If NULL, the metric
 #'   `evaluate()` tuned and ranked by (`evaluation$rank_metric`); on a cold
 #'   start, which tunes its one configuration by it, the one a cold-started
@@ -2013,7 +2014,7 @@ render_member_block <- function(config_result, last, cold_start, final_bayesian_
     cat(paste0(
       "\u2502  ", cont, "\u251C\u2500 Test: ",
       "RPD = ", round(tm$rpd, 2),
-      ", R\u00B2 = ", round(tm$rsq, 2),
+      ", R\u00B2 = ", round(tm$rsq_trad, 2),
       ", RMSE = ", round(tm$rmse, 3), "\n"
     ))
 
@@ -2295,8 +2296,8 @@ metric_change_line <- function(tuned_by, ranked_by, retune) {
 
   if (identical(tuned_by, ranked_by)) return(NULL)
 
-  tuned  <- toupper(tuned_by)
-  ranked <- toupper(ranked_by)
+  tuned  <- metric_label(tuned_by)
+  ranked <- metric_label(ranked_by)
 
   paste0("Ranking by ", ranked, ", where evaluate() tuned by ", tuned, ": ",
          if (retune) {
