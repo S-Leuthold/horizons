@@ -302,6 +302,24 @@ describe("cv_panel_at()", {
 
   })
 
+  it("words the fold rule naming the metric, whichever it is, and saying why for the three that can be undefined on a fold the fit predicted", {
+
+    words <- lapply(names(METRICS), fold_rule_words)
+
+    expect_identical(vapply(words, `[[`, character(1), "scored"),
+                     paste0("scored on every fold by ", names(METRICS)))
+    expect_identical(
+      stats::setNames(lapply(words, `[[`, "why"), names(METRICS)),
+      list(rmse     = NULL,
+           rrmse    = "rrmse is undefined on a fold whose measured values average 0",
+           rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same",
+           ccc      = "ccc is undefined on a fold whose predictions or measured values are all the same",
+           rpd      = NULL,
+           mae      = NULL)
+    )
+
+  })
+
   it("counts a fold whose value is not finite as a fold without it, and names why rsq_trad can be missing", {
 
     ## The candidate best by rsq_trad has -Inf on one fold, as on a fold whose
