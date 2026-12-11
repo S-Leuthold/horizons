@@ -1,5 +1,11 @@
 # horizons (development version)
 
+* One metric now chooses each configuration's hyperparameters and ranks the configurations: the `metric` passed to `evaluate()`, which defaults to `"rmse"`. In 0.13.0 the hyperparameters were always chosen by RMSE and the configurations ranked by RPD, so a run at the default can now pick a different best configuration, and `fit()` different members, than 0.13.0 did. `metric = "rpd"` ranks as before, and now also tunes by RPD. The metric is recorded with each checkpoint, so resuming an `output_dir` under another metric than it was written under is refused, with a message naming the metric, and checkpoints from 0.13.0 are evaluated again. `fit(metric = )` can still rank the members by another metric than `evaluate()` tuned by, and says so in its output. (#314)
+
+* R² is now 1 - SSE/SST (`rsq_trad`, yardstick's name for it), in place of the squared correlation between measured and predicted values (`rsq`), in every metric table and wherever R² is printed. It is lower than the squared correlation when the predictions are biased or compressed toward the mean, and it can be negative. `metric = "rsq"` is no longer accepted; use `"rsq_trad"`. Objects saved by 0.13.0 lack it and are refused; run `evaluate()` again. (#314)
+
+* The flag that marks a member whose cross-validated RPD lies above the whole bootstrap interval of its test RPD is renamed from "DEGRADED" to "CV above test", which says what it measures: `models$results$degraded` and `degraded_reason` are now `cv_above_test` and `cv_above_test_reason`, and `control_horizons(min_degradation_rows = )` is now `min_cv_above_test_rows`. The old names are not kept as aliases. (#314)
+
 * `print()`, `summary()` and `spectra()`'s column detection read wavenumber names in scientific notation as the validator does, so such an axis shows its range and is detected whole; a header mixing `4e3` with `3998` no longer keeps `4e3` as metadata (#307).
 * `select_training(isolate = TRUE)` no longer passes on a warning from reading horizons' own DESCRIPTION after the package was removed from its library mid-session (#308).
 * Help pages, roxygen and messages now use American spelling. Function names, arguments and the values horizons records are unchanged.
