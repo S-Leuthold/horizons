@@ -1102,10 +1102,15 @@ rank_complete <- function(results, metric, n_folds, debug = FALSE) {
 
   }
 
-  ranked   <- tune::show_best(results, metric = metric, n = Inf)
-  complete <- ranked$.config %in% complete_configs(results, metric, n_folds)
+  complete <- complete_configs(results, metric, n_folds)
 
-  ranked[complete, , drop = FALSE]
+  ### show_best() errors when no candidate has the metric on any fold, so
+  ### with none complete the callers get no rows, and fail naming the metric
+  if (length(complete) == 0) return(tune::collect_metrics(results)[0, , drop = FALSE])
+
+  ranked <- tune::show_best(results, metric = metric, n = Inf)
+
+  ranked[ranked$.config %in% complete, , drop = FALSE]
 
 }
 

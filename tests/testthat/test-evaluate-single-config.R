@@ -798,6 +798,25 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
 
   })
 
+  it("fails a configuration whose grid candidates have the metric on no fold at all, naming the metric and why", {
+
+    ## ccc undefined on every fold for every candidate, as for a model that
+    ## predicts a constant: tune's own ranking has no candidate left to read
+    never_ccc <- function(m, f) {
+      m$.estimate[m$.metric == "ccc"] <- NA_real_
+      m
+    }
+
+    row <- run_scored("ccc", never_ccc)
+
+    expect_identical(row$status, "failed")
+    expect_match(row$error_message,
+                 "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions are constant",
+                 fixed = TRUE)
+    expect_identical(row$class, "horizons_error_run")
+
+  })
+
 })
 
 ## =========================================================================
