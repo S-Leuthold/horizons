@@ -1025,24 +1025,24 @@ complete_configs <- function(results, metric, n_folds) {
 #' The fold rule's words for a candidate without a metric on every fold
 #'
 #' @description
-#' Under `rmse`, which is `NA` on a fold only when the fit made no
-#' predictions there, a candidate without it was not "scored on every fold",
-#' as the messages have always said. Under any other metric the messages
-#' name it, and say why for `ccc` and `rsq_trad`, which can be undefined
-#' on a fold the fit made predictions on.
+#' The messages name the metric, whichever it is, and say why for the
+#' metrics that can be undefined on a fold the fit made predictions on:
+#' `ccc`, `rsq_trad` and `rrmse`. `rmse` is missing on a fold only when the
+#' fit made no predictions there, which needs no reason.
 #'
 #' @param metric Character(1). The metric the candidates are compared on.
-#' @return List with `scored` (`"scored on every fold"`, or `"scored on every
-#'   fold by <metric>"`) and `why` (Character(1), or `NULL`).
+#' @return List with `scored` (`"scored on every fold by <metric>"`) and
+#'   `why` (Character(1), or `NULL`).
 #' @keywords internal
 #' @noRd
 fold_rule_words <- function(metric) {
 
   list(
-    scored = if (identical(metric, "rmse")) "scored on every fold" else paste0("scored on every fold by ", metric),
+    scored = paste0("scored on every fold by ", metric),
     why    = switch(metric,
-      ccc      = "ccc is undefined on a fold whose predictions are constant",
-      rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same"
+      ccc      = "ccc is undefined on a fold whose predictions or measured values are all the same",
+      rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same",
+      rrmse    = "rrmse is undefined on a fold whose measured values average 0"
     )
   )
 
@@ -1148,8 +1148,7 @@ select_complete <- function(results, metric, n_folds, debug = FALSE) {
 #'
 #' @param results The tune result the hyperparameters were chosen from.
 #' @param metric Character(1). The metric they were chosen by, which the
-#'   folds are counted on and the note names when it is not `rmse`
-#'   ([fold_rule_words()]).
+#'   folds are counted on and the note names ([fold_rule_words()]).
 #' @param n_folds Integer(1). The folds drawn.
 #' @param n_grid Integer(1). The candidates in the grid `tune_grid()` ran.
 #' @param n_dropped Integer(1). Candidates the Bayesian search proposed and

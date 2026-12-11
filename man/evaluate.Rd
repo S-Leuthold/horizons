@@ -546,8 +546,10 @@ reproduced by prepping the recipe once on the training part. A failure
 tune keeps only as text (a model's fit failing inside tuning) is
 \code{horizons_error_run}. A hyperparameter candidate without a value of
 \code{metric} on every cross-validation fold drawn (a fold its model failed
-on, or, for \code{"ccc"}, one whose predictions were constant)
-takes no part in the choice of hyperparameters, nor one without RPD on
+on, or one where the metric is undefined: for \code{"ccc"} one whose
+predictions or measured values are all the same, for \code{"rsq_trad"} one
+whose measured values are all the same, for \code{"rrmse"} one whose measured
+values average 0) takes no part in the choice of hyperparameters, nor one without RPD on
 every fold in the prune gate, and a configuration with no grid candidate
 that has \code{metric} on every fold fails, its message naming the metric; a
 \verb{cv_*} mean is kept only when it covers every fold, so every ranked value

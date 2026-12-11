@@ -794,7 +794,7 @@ describe("evaluate_single_config() chooses only among candidates scored on every
 
     expect_identical(result$status, "failed")
     expect_match(result$error_message,
-                 "^Grid search failed: no grid candidate was scored on every fold \u2014 ")
+                 "^Grid search failed: no grid candidate was scored on every fold by rmse \u2014 ")
     expect_match(result$error_message, "boom on one fold", fixed = TRUE)
     expect_match(result$error_message, "1 of 3 folds)", fixed = TRUE)
     expect_identical(result$class, "horizons_error_run")
@@ -822,7 +822,7 @@ describe("evaluate_single_config() chooses only among candidates scored on every
     expect_identical(result$best_params[[1]]$mixture, 1)
     expect_true(is.finite(result$cv_rmse))
     expect_true(any(grepl(
-      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold: the engine broke (1 of 3 folds).",
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke (1 of 3 folds).",
       result$warnings[[1]], fixed = TRUE
     )))
 
@@ -872,7 +872,7 @@ describe("evaluate_single_config() chooses only among candidates scored on every
     expect_identical(result$status, "success")
     expect_identical(result$best_params[[1]]$mixture, 1)
     expect_true(any(grepl(
-      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold: the engine broke on every fold (3 of 3 folds).",
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke on every fold (3 of 3 folds).",
       result$warnings[[1]], fixed = TRUE
     )))
 
@@ -1005,7 +1005,7 @@ describe("fit_single_config() chooses only among candidates scored on every fold
 
     expect_identical(result$status, "failed")
     expect_match(result$error_message,
-                 "^Warm-start grid search failed: no grid candidate was scored on every fold \u2014 ")
+                 "^Warm-start grid search failed: no grid candidate was scored on every fold by rmse \u2014 ")
     expect_match(result$error_message, "boom on one fold", fixed = TRUE)
     expect_match(result$error_message, "1 of 3 folds)", fixed = TRUE)
     expect_identical(result$class, "horizons_error_run")
@@ -1031,7 +1031,7 @@ describe("fit_single_config() chooses only among candidates scored on every fold
     expect_identical(result$status, "success")
     expect_identical(result$best_params$mixture, 1)
     expect_true(any(grepl(
-      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold: the engine broke (1 of 3 folds).",
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke (1 of 3 folds).",
       result$warnings, fixed = TRUE
     )))
 
@@ -1050,7 +1050,7 @@ describe("fit_single_config() chooses only among candidates scored on every fold
     expect_identical(result$status, "success")
     expect_identical(result$best_params$mixture, 1)
     expect_true(any(grepl(
-      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold: the engine broke on every fold (3 of 3 folds).",
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke on every fold (3 of 3 folds).",
       result$warnings, fixed = TRUE
     )))
 
@@ -1090,7 +1090,7 @@ describe("fit_single_config() chooses only among candidates scored on every fold
     expect_identical(result$status, "success")
     expect_true(any(grepl("The warm-start Bayesian search failed", result$warnings, fixed = TRUE)))
     expect_true(any(grepl(
-      "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold.",
+      "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse.",
       result$warnings, fixed = TRUE
     )))
 

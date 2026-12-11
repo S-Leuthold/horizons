@@ -477,8 +477,10 @@
 #' tune keeps only as text (a model's fit failing inside tuning) is
 #' `horizons_error_run`. A hyperparameter candidate without a value of
 #' `metric` on every cross-validation fold drawn (a fold its model failed
-#' on, or, for `"ccc"`, one whose predictions were constant)
-#' takes no part in the choice of hyperparameters, nor one without RPD on
+#' on, or one where the metric is undefined: for `"ccc"` one whose
+#' predictions or measured values are all the same, for `"rsq_trad"` one
+#' whose measured values are all the same, for `"rrmse"` one whose measured
+#' values average 0) takes no part in the choice of hyperparameters, nor one without RPD on
 #' every fold in the prune gate, and a configuration with no grid candidate
 #' that has `metric` on every fold fails, its message naming the metric; a
 #' `cv_*` mean is kept only when it covers every fold, so every ranked value

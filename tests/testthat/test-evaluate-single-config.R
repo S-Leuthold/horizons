@@ -296,7 +296,7 @@ describe("cv_panel_at()", {
     ## The row's note names the metric, and why it can be missing
     expect_identical(
       incomplete_note(tr, "ccc", 3L, n_grid = 2L),
-      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by ccc (ccc is undefined on a fold whose predictions are constant)."
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by ccc (ccc is undefined on a fold whose predictions or measured values are all the same)."
     )
     expect_null(incomplete_note(tr, "rmse", 3L, n_grid = 2L))
 
@@ -808,7 +808,7 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
 
     expect_identical(row$status, "failed")
     expect_match(row$error_message,
-                 "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions are constant",
+                 "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions or measured values are all the same",
                  fixed = TRUE)
     expect_identical(row$cv_ccc, NA_real_)
 
@@ -835,7 +835,7 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
 
     expect_identical(row$status, "failed")
     expect_match(row$error_message,
-                 "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions are constant",
+                 "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions or measured values are all the same",
                  fixed = TRUE)
     expect_identical(row$class, "horizons_error_run")
 
@@ -1351,7 +1351,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     ## Both iterations' candidates, beside the grid's three
     expect_equal(result$status, "success")
     expect_true(any(grepl(
-      "2 of 5 candidates were left out of the choice of hyperparameters, not being scored on every fold.",
+      "2 of 5 candidates were left out of the choice of hyperparameters, not being scored on every fold by rmse.",
       result$warnings[[1]], fixed = TRUE
     )))
 
@@ -1382,7 +1382,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     expect_equal(result$status, "success")
     expect_true(any(grepl("The Bayesian search failed", result$warnings[[1]], fixed = TRUE)))
     expect_true(any(grepl(
-      "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold.",
+      "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse.",
       result$warnings[[1]], fixed = TRUE
     )))
 
