@@ -2598,9 +2598,9 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   rm <- ev$rank_metric
 
-  if (!is.character(rm) || length(rm) != 1 || !rm %in% metric_cols) {
+  if (!is.character(rm) || length(rm) != 1 || !rm %in% names(METRICS)) {
 
-    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of: {paste(metric_cols, collapse = ', ')}"))
+    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
 
   }
 
@@ -2842,7 +2842,7 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
   if (!is.character(md$rank_metric) || length(md$rank_metric) != 1 ||
       !md$rank_metric %in% names(METRICS)) {
 
-    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of {.val {names(METRICS)}}"))
+    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
 
   }
 

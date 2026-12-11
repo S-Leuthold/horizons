@@ -2422,13 +2422,23 @@ test_that("validate_horizons_eval rejects a malformed results table", {
 
 })
 
-test_that("validate_horizons_eval rejects an unknown rank_metric", {
+test_that("both validators reject an unknown rank_metric in the same words", {
 
-  obj <- make_valid_eval()
-  obj$evaluation$rank_metric <- "banana"
-  expect_error(suppressMessages(validate_horizons_eval(obj)),
-               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae",
-               fixed = TRUE, class = "horizons_error_validation")
+  ## The message of the validation error each raises, or what it did instead
+  refusal <- function(validate, obj) {
+    tryCatch({ suppressMessages(validate(obj)); "no error" },
+             horizons_error_validation = function(e) conditionMessage(e))
+  }
+
+  ev  <- make_valid_eval()
+  fit <- make_valid_fit()
+  ev$evaluation$rank_metric <- "banana"
+  fit$models$rank_metric    <- "banana"
+
+  expect_match(refusal(validate_horizons_eval, ev),
+               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+  expect_match(refusal(validate_horizons_fit, fit),
+               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
 
 })
 
@@ -2437,13 +2447,15 @@ test_that("both validators refuse results holding rsq in place of rsq_trad, and 
   ## Results with the squared correlation where R² as 1 - SSE/SST now is
   old_eval <- make_valid_eval()
   names(old_eval$evaluation$results) <- sub("^(cv_)?rsq_trad$", "\\1rsq", names(old_eval$evaluation$results))
-  expect_error(suppressMessages(validate_horizons_eval(old_eval)), "rsq_trad",
-               class = "horizons_error_validation")
+  expect_error(suppressMessages(validate_horizons_eval(old_eval)),
+               "and a column per metric (rmse, rrmse, rsq_trad, ccc, rpd, mae)",
+               fixed = TRUE, class = "horizons_error_validation")
 
   old_fit <- make_valid_fit()
   names(old_fit$models$results) <- sub("^rsq_trad$", "rsq", names(old_fit$models$results))
-  expect_error(suppressMessages(validate_horizons_fit(old_fit)), "rsq_trad",
-               class = "horizons_error_validation")
+  expect_error(suppressMessages(validate_horizons_fit(old_fit)),
+               "and a column per metric (rmse, rrmse, rsq_trad, ccc, rpd, mae)",
+               fixed = TRUE, class = "horizons_error_validation")
 
   ## rsq is no metric of the set; rsq_trad ranks like any other
   ev  <- make_valid_eval()
