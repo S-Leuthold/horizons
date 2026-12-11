@@ -1074,8 +1074,11 @@ abort_none_complete <- function(results, metric, what, call = rlang::caller_env(
 #' tune's own order and tie rule, as `tune::select_best()` applies them
 #' (`tune::show_best()` with every candidate), restricted to the candidates
 #' with `metric` on every fold ([complete_configs()]). Under `debug` a
-#' candidate missing a fold stops the call rather than being left out, since
-#' leaving it out is containment.
+#' candidate a fit made no predictions for on some fold (`rmse` missing
+#' there) stops the call rather than being left out, since leaving it out
+#' is containment. A candidate that lacks `metric` on a fold it was scored
+#' on (`ccc` on a fold whose predictions are constant) is left out under
+#' `debug` too: that is the fold rule, not a failure.
 #'
 #' @param results A tune result (grid or Bayesian).
 #' @param metric Character(1). The metric to order by, in its own direction,
@@ -1087,14 +1090,20 @@ abort_none_complete <- function(results, metric, what, call = rlang::caller_env(
 #' @noRd
 rank_complete <- function(results, metric, n_folds, debug = FALSE) {
 
-  ranked   <- tune::show_best(results, metric = metric, n = Inf)
-  complete <- ranked$.config %in% complete_configs(results, metric, n_folds)
+  if (debug) {
 
-  if (debug && !all(complete)) {
+    scored <- unique(config_metrics(results)$.config)
 
-    abort_tune_failure(results, "a candidate was not scored on every fold")
+    if (!all(scored %in% complete_configs(results, "rmse", n_folds))) {
+
+      abort_tune_failure(results, paste0("a candidate was not ", fold_rule_words("rmse")$scored))
+
+    }
 
   }
+
+  ranked   <- tune::show_best(results, metric = metric, n = Inf)
+  complete <- ranked$.config %in% complete_configs(results, metric, n_folds)
 
   ranked[complete, , drop = FALSE]
 

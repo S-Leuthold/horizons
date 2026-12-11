@@ -302,6 +302,33 @@ describe("cv_panel_at()", {
 
   })
 
+  it("under debug, leaves out a candidate without the choosing metric on a fold it was scored on, and stops for one with no predictions on a fold", {
+
+    by_ccc   <- tune::show_best(tr, metric = "ccc", n = Inf)$.config
+    per_fold <- tune::collect_metrics(tr, summarize = FALSE)
+    fold_1   <- per_fold$.config == by_ccc[1] & per_fold$id == "Fold1"
+    per_fold$.estimate[fold_1 & per_fold$.metric == "ccc"] <- NA_real_
+
+    real_metrics <- tune::collect_metrics
+    local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune")
+
+    ## ccc undefined on a fold the fit predicted is the fold rule's to leave
+    ## out, not a failure for debug to stop on
+    kept <- tryCatch(rank_complete(tr, "ccc", 3L, debug = TRUE),
+                     horizons_error_run = function(e) conditionMessage(e))
+    expect_identical(if (is.data.frame(kept)) kept$.config else kept, by_ccc[2])
+
+    ## A fold with no predictions leaves every metric missing, rmse included:
+    ## a fit that failed there, which debug stops on
+    per_fold$.estimate[fold_1] <- NA_real_
+
+    err <- expect_error(rank_complete(tr, "ccc", 3L, debug = TRUE), class = "horizons_error_run")
+    expect_match(conditionMessage(err), "a candidate was not scored on every fold", fixed = TRUE)
+
+  })
+
   it("counts each candidate on its own folds, as tune's summary does not when two share their values", {
 
     ## tune pools the folds of candidates with equal hyperparameters, so a
