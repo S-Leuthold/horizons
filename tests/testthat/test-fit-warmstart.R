@@ -996,6 +996,25 @@ describe("choose_member_params()", {
 
   })
 
+  it("keeps evaluate()'s point, with no gain, when the best candidate's standard error is not finite", {
+
+    ## No lead can be shown past a margin with no size, so the point stays
+    res <- scored(LEAD_BASE)
+    local_mocked_bindings(rank_complete = function(...) {
+      tibble::tibble(penalty = c(0.2, 0.1), .metric = "rmse", .estimator = "standard",
+                     mean = c(1, 2), n = 3L, std_err = c(NA_real_, 0.1), .config = c("best", "point"))
+    })
+
+    got <- tryCatch(choose_member_params(res, incumbent, "rmse", 3L),
+                    error = function(e) list(error = conditionMessage(e)))
+
+    expect_null(got$error)
+    expect_identical(got$moved, FALSE)
+    expect_identical(got$best_params$.config, "point")
+    expect_identical(got$gain, NA_real_)
+
+  })
+
   it("chooses as select_complete() does, recording no move, with no incumbent", {
 
     res <- scored(LEAD_BASE + 0.5 * LEAD_SE)

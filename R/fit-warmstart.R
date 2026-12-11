@@ -466,7 +466,9 @@ tune_warmstart_bayes <- function(workflow,
 #' its tuned parameters ([point_matches()]), on the search and on a space
 #' gridded whole alike. With no incumbent (a cold start, or parameters that
 #' were unusable), or one without `metric` on every fold (#101), the best
-#' candidate is chosen, as [select_complete()] chooses it.
+#' candidate is chosen, as [select_complete()] chooses it. With a standard
+#' error that is not finite no lead can be shown past the margin, so the
+#' point is kept.
 #'
 #' @param results The tune result the hyperparameters are chosen from.
 #' @param incumbent Single-row tibble of `evaluate()`'s tuned parameters,
@@ -508,11 +510,11 @@ choose_member_params <- function(results, incumbent, metric, n_folds, debug = FA
   ## own direction, so a lead is positive whichever way the metric improves
   kept  <- ranked[at[1], , drop = FALSE]
   lead  <- if (METRICS[[metric]] == "maximize") best$mean - kept$mean else kept$mean - best$mean
-  moved <- lead > margin * best$std_err
+  moved <- isTRUE(lead > margin * best$std_err)
 
   list(best_params = if (moved) best[params] else kept[params],
        moved       = moved,
-       gain        = if (lead == 0) 0 else lead / best$std_err)
+       gain        = if (isTRUE(lead == 0)) 0 else lead / best$std_err)
 
 }
 

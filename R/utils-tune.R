@@ -883,16 +883,19 @@ abort_tune_failure <- function(results, what, call = rlang::caller_env()) {
 ## fails the fold's prep, in the unit, before tune runs.) The folds are
 ## counted on the metric that does the choosing: a candidate scored on every
 ## fold can still lack ccc on one whose predictions were constant, and
-## tune would compare it on the folds that have it.
+## tune would compare it on the folds that have it. A value that is not
+## finite is no value (rsq_trad is -Inf on a fold whose measured values are
+## all the same), so a mean is always over finite values.
 
 #' A metric's mean and standard error over the folds
 #'
 #' @description
 #' One row per group of per-fold estimates: the mean over the folds with a
 #' value, its standard error (`sd / sqrt(n)`, as tune's), and `n`, the
-#' distinct resamples with a value. Both verbs summarize their folds through
-#' it: `evaluate()` a tune result's ([config_metrics()]), `fit()` a member's
-#' out-of-fold predictions scored fold by fold.
+#' distinct resamples with a value. A value that is not finite counts as
+#' none, as `NA` does: the fold was not scored. Both verbs summarize their
+#' folds through it: `evaluate()` a tune result's ([config_metrics()]),
+#' `fit()` a member's out-of-fold predictions scored fold by fold.
 #'
 #' @param per_fold Data frame with `.metric`, `.estimate` and the resample's
 #'   `id` (and `id2` for repeated folds), one row per fold and metric.
@@ -904,7 +907,7 @@ abort_tune_failure <- function(results, what, call = rlang::caller_env()) {
 summarise_folds <- function(per_fold, by) {
 
   resample <- resample_ids(per_fold)
-  scored   <- !is.na(per_fold$.estimate)
+  scored   <- is.finite(per_fold$.estimate)
   groups   <- split(seq_len(nrow(per_fold)), unname(as.list(per_fold[by])), drop = TRUE)
 
   out <- lapply(by, function(col) {
@@ -1002,10 +1005,11 @@ cv_na_line <- function(metrics, n_metrics) {
 #'
 #' @param results A tune result (grid or Bayesian).
 #' @param metric Character(1). The metric the candidates are compared on,
-#'   whose value each needs on every fold. `rmse` is `NA` on a fold only when
-#'   the fit made no predictions there, so counted on it the question is only
-#'   whether each fold was scored; `ccc` is also undefined on a fold whose
-#'   predictions were constant.
+#'   whose finite value each needs on every fold ([summarise_folds()]).
+#'   `rmse` is `NA` on a fold only when the fit made no predictions there, so
+#'   counted on it the question is only whether each fold was scored; `ccc`
+#'   is also undefined on a fold whose predictions were constant, and
+#'   `rsq_trad` is `-Inf` on one whose measured values are all the same.
 #' @param n_folds Integer(1). The folds drawn.
 #' @return Character: their `.config`s.
 #' @keywords internal
@@ -1024,8 +1028,8 @@ complete_configs <- function(results, metric, n_folds) {
 #' Under `rmse`, which is `NA` on a fold only when the fit made no
 #' predictions there, a candidate without it was not "scored on every fold",
 #' as the messages have always said. Under any other metric the messages
-#' name it, and say why for `ccc`, which can be undefined on a fold
-#' the fit made predictions on.
+#' name it, and say why for `ccc` and `rsq_trad`, which can be undefined
+#' on a fold the fit made predictions on.
 #'
 #' @param metric Character(1). The metric the candidates are compared on.
 #' @return List with `scored` (`"scored on every fold"`, or `"scored on every
@@ -1036,9 +1040,10 @@ fold_rule_words <- function(metric) {
 
   list(
     scored = if (identical(metric, "rmse")) "scored on every fold" else paste0("scored on every fold by ", metric),
-    why    = if (identical(metric, "ccc")) {
-      paste0(metric, " is undefined on a fold whose predictions are constant")
-    }
+    why    = switch(metric,
+      ccc      = "ccc is undefined on a fold whose predictions are constant",
+      rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same"
+    )
   )
 
 }

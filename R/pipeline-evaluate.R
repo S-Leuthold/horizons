@@ -81,8 +81,11 @@
 #'   perfectly correlated with the measured values, where the squared
 #'   correlation would be 1. It is 0 for predictions no closer than the
 #'   measured values' mean, negative for predictions further off, and `-Inf`
-#'   on a set whose measured values are all the same, since SST is then 0;
-#'   a cross-validated mean that is not finite is recorded as `NA`.
+#'   on a set whose measured values are all the same, since SST is then 0.
+#'   A fold where it is `-Inf` counts as a fold without it, as for any
+#'   metric whose value on a fold is not finite: its cross-validated mean is
+#'   `NA`, and under `metric = "rsq_trad"` a hyperparameter candidate with
+#'   such a fold takes no part in the choice.
 #' * `ccc`: Lin's concordance correlation coefficient, the agreement between
 #'   measured and predicted values. Higher is better. It is undefined (`NA`)
 #'   on a fold whose predictions or measured values are all the same, so

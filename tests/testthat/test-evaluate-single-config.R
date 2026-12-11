@@ -269,7 +269,7 @@ describe("cv_panel_at()", {
     )
 
     ## A fold whose measured values are constant gives an rsq_trad of -Inf
-    ## (SST is 0), so the mean is not finite and is recorded as NA
+    ## (SST is 0), which is no value, so there is no mean over every fold
     per_fold$.estimate[mine & per_fold$id == "Fold2" & per_fold$.metric == "rsq_trad"] <- -Inf
 
     expect_true(is.na(cv_panel_at(tr, best, n_folds = 3L)$cv_rsq_trad))
@@ -299,6 +299,30 @@ describe("cv_panel_at()", {
       "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by ccc (ccc is undefined on a fold whose predictions are constant)."
     )
     expect_null(incomplete_note(tr, "rmse", 3L, n_grid = 2L))
+
+  })
+
+  it("counts a fold whose value is not finite as a fold without it, and names why rsq_trad can be missing", {
+
+    ## The candidate best by rsq_trad has -Inf on one fold, as on a fold whose
+    ## measured values are all the same (SST is 0); every other value is there
+    by_rsq   <- tune::show_best(tr, metric = "rsq_trad", n = Inf)$.config
+    per_fold <- tune::collect_metrics(tr, summarize = FALSE)
+    per_fold$.estimate[per_fold$.config == by_rsq[1] & per_fold$.metric == "rsq_trad" &
+                         per_fold$id == "Fold2"] <- -Inf
+
+    real_metrics <- tune::collect_metrics
+    local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune")
+
+    expect_false(by_rsq[1] %in% complete_configs(tr, "rsq_trad", 3L))
+    expect_true(by_rsq[1] %in% complete_configs(tr, "rmse", 3L))
+    expect_identical(select_complete(tr, "rsq_trad", 3L)$.config, by_rsq[2])
+    expect_identical(
+      incomplete_note(tr, "rsq_trad", 3L, n_grid = 2L),
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rsq_trad (rsq_trad is undefined on a fold whose measured values are all the same)."
+    )
 
   })
 
@@ -814,6 +838,25 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
                  "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions are constant",
                  fixed = TRUE)
     expect_identical(row$class, "horizons_error_run")
+
+  })
+
+  it("fails a configuration whose every candidate has an rsq_trad of -Inf on a fold, naming the metric and why", {
+
+    ## One fold's measured values all the same: SST is 0 there, so every
+    ## candidate's rsq_trad is -Inf on it, which is no value to compare on
+    flat_fold <- function(m, f) {
+      if (f == 1) m$.estimate[m$.metric == "rsq_trad"] <- -Inf
+      m
+    }
+
+    row <- run_scored("rsq_trad", flat_fold)
+
+    expect_identical(row$status, "failed")
+    expect_match(row$error_message,
+                 "no grid candidate was scored on every fold by rsq_trad: rsq_trad is undefined on a fold whose measured values are all the same",
+                 fixed = TRUE)
+    expect_identical(row$cv_rsq_trad, NA_real_)
 
   })
 
