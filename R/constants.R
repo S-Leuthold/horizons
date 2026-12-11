@@ -303,11 +303,12 @@ FOLD_PREP_COST_SECONDS <- c(
 
 # The metrics every configuration and member is scored on, each with the
 # direction it is optimized in, in the order of the results tables' columns.
-# The one list of them: the two metric sets (tuning_metric_set(),
-# compute_original_scale_metrics()), the results tables' test and cv_
-# columns, the validators and the verbs' `metric` argument all read it, so a
-# metric is added here and in the two metric sets. Every metric can rank, by
-# its cv_<metric> column.
+# The one list of them: the metric set (tuning_metric_set(), which
+# compute_original_scale_metrics() scores test sets with too), the results
+# tables' test and cv_ columns, the validators and the verbs' `metric`
+# argument all read it, so a metric is added here and in
+# tuning_metric_set()'s registry of functions. Every metric can rank, by its
+# cv_<metric> column.
 METRICS <- c(
   rmse     = "minimize",
   rrmse    = "minimize",
