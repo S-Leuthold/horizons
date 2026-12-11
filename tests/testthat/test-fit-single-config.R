@@ -721,14 +721,21 @@ describe("fit_single_config() - failure paths", {
 
   it("names the test back-transformation when it errors", {
 
-    setup <- fsc()$setup
-    ## The next back-transformation after the OOF one is the test rows'
-    n_train  <- nrow(fsc()$setup$train_F)
-    oof_done <- FALSE
-    real_bt  <- back_transform_predictions
+    ## The folds are back-transformed as they are scored, and a fold can
+    ## hold as many rows as the test set, so the test rows' call is known by
+    ## its predictions: those of the runner's one prediction from a whole
+    ## workflow, which is of the test rows
+    setup        <- fsc()$setup
+    test_preds   <- NULL
+    real_predict <- stats::predict
+    local_mocked_bindings(predict = function(object, ...) {
+      predicted <- real_predict(object, ...)
+      if (inherits(object, "workflow")) test_preds <<- predicted$.pred
+      predicted
+    }, .package = "stats")
+    real_bt <- back_transform_predictions
     local_mocked_bindings(back_transform_predictions = function(predictions, ...) {
-      if (oof_done) stop("the test inverse broke")
-      if (length(predictions) == n_train) oof_done <<- TRUE
+      if (identical(predictions, test_preds)) stop("the test inverse broke")
       real_bt(predictions, ...)
     })
 
