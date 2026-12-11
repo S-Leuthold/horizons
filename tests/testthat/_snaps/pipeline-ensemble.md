@@ -27,7 +27,7 @@
       │  └─ plsr_sqrt: 0.2
       │
       │  Summary
-      │  ├─ Ensemble rpd: 1.87
+      │  ├─ Ensemble RPD: 1.87
       │  ├─ Improvement over best member: +0.0412
       │  ├─ UQ: CV+ conformal (n_calib = 24)
       │  │  └─ UQ coverage: 83.3% on 12 held-out test rows (nominal 90%, mean width 3.04)
@@ -48,7 +48,7 @@
       │  Stratified meta-learner CV on fewer strata: too little data for 4
       │
       │  Summary
-      │  ├─ Ensemble rpd: 1.87
+      │  ├─ Ensemble RPD: 1.87
       │  ├─ Improvement over best member: +0.0412
       │  ├─ UQ: CV+ conformal (n_calib = 24)
       │  │  ├─ Stratified CV+ folds failed, retrying without strata
@@ -68,7 +68,7 @@
       │  └─ cubist_log: 0.2
       │
       │  Summary
-      │  ├─ Ensemble rpd: 1.87
+      │  ├─ Ensemble RPD: 1.87
       │  ├─ Improvement over best member: -0.0123
       │  ├─ UQ: not computed
       │  └─ Runtime: 2.1 min

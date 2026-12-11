@@ -521,14 +521,14 @@ render_ensemble_summary <- function(contract, rank_metric, strata_lines = list()
 
   cat(paste0("\u2502  Summary\n"))
   cat(paste0(
-    "\u2502  \u251c\u2500 Ensemble ", rank_metric, ": ", round(ens_val, 3), "\n"
+    "\u2502  \u251c\u2500 Ensemble ", metric_label(rank_metric), ": ", round(ens_val, 3), "\n"
   ))
 
   imp <- contract$improvement
 
   ## NA when the ensemble or every member has no value of the rank metric
   imp_line <- if (is.na(imp)) {
-    paste0("Improvement over best member: none to measure, without a ", rank_metric, " to compare")
+    paste0("Improvement over best member: none to measure, with no ", metric_label(rank_metric), " to compare")
   } else {
     paste0("Improvement over best member: ", ifelse(imp >= 0, "+", ""), round(imp, 4))
   }

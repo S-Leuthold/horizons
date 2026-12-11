@@ -2349,7 +2349,7 @@ describe("ensemble() - the summary it prints", {
     unmeasured <- summary_contract(improvement = NA_real_, coef = c(0.5, 0.3, 0.2))
 
     expect_match(improvement_line(unmeasured),
-                 "\033[33mImprovement over best member: none to measure, without a rpd to compare",
+                 "\033[33mImprovement over best member: none to measure, with no RPD to compare",
                  fixed = TRUE)
 
   })
