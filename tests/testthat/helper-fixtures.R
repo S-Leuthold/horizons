@@ -437,7 +437,7 @@ rank_configs_as <- function(obj, ids) {
   ## of best_config
   stopifnot(setequal(ids, res$config_id), !anyDuplicated(ids))
 
-  if (metric %in% HIGHER_BETTER_METRICS) score <- rev(score)
+  if (METRICS[[metric]] == "maximize") score <- rev(score)
 
   res[[paste0("cv_", metric)]][match(ids, res$config_id)] <- score
 

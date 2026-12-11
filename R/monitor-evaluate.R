@@ -229,7 +229,7 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
 
     ## The cross-validated value evaluate() ranks on (#50)
     metric_val <- if (!is.na(row[[cv_col]])) {
-      paste0(toupper(metric_name), " = ", round(row[[cv_col]], 3))
+      paste0(metric_label(metric_name), " = ", round(row[[cv_col]], 3))
     } else {
       row$status
     }
@@ -334,7 +334,7 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   if (!is.na(stats$best_config)) {
 
     cat(paste0("  Best:      ", stats$best_config, " \u2014 ",
-               toupper(manifest$metric), " = ",
+               metric_label(manifest$metric), " = ",
                round(stats$best_metric, 3), "\n"))
 
   }

@@ -11,7 +11,7 @@ rank_configs_by_cv(results, metric)
 shape).}
 
 \item{metric}{Bare metric name, e.g. \code{"rpd"}. Direction comes from
-\code{HIGHER_BETTER_METRICS}.}
+\code{METRICS}.}
 }
 \value{
 \code{results} with unrankable rows removed, ordered best-first.

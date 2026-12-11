@@ -55,7 +55,11 @@ describe("fit() - cold start from one configuration (#45)", {
 
     expect_false(rec$screened)
     expect_identical(rec$best_config, "cfg_001")
-    expect_identical(rec$rank_metric, "rpd")
+
+    ## The metric the configuration was tuned by: the default, or the one
+    ## fit() is given
+    expect_identical(rec$rank_metric, "rmse")
+    expect_identical(cold_start_evaluation(obj, "mae", 42L, log_open("fit"))$evaluation$rank_metric, "mae")
     ## The row of a config that failed in evaluate(), less the scoring schema
     ## (nothing was scored): every metric, CV value and runtime a typed NA,
     ## no parameters and no error
@@ -183,11 +187,11 @@ describe("fit() - cold start from one configuration (#45)", {
   ## final_bayesian_iter, the re-tune's budget, is not read
   cold_member <- function(config_row, ...) {
     list(
-      config_id = config_row$config_id, status = "success", degraded = FALSE,
-      degraded_reason = NA_character_, fitted_workflow = "fitted workflow",
+      config_id = config_row$config_id, status = "success", cv_above_test = FALSE,
+      cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
       best_params = tibble::tibble(mtry = 2L, min_n = 5L), warm_start = FALSE, start_grid_size = 2L,
       cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_,
       class = NA_character_, trace = NULL, runtime_secs = 1
@@ -296,16 +300,17 @@ describe("fit() - cold start from one configuration (#45)", {
 
   })
 
-  ## Degradation compares the test RPD with fit()'s own out-of-fold CV on the
-  ## fit rows, not with evaluate()'s, so a cold start has what the check needs.
-  it("checks degradation against its own cross-validation, which a cold start has", {
+  ## The CV-above-test check compares the test RPD with fit()'s own
+  ## out-of-fold CV on the fit rows, not with evaluate()'s, so a cold start
+  ## has what the check needs.
+  it("checks CV above test against its own cross-validation, which a cold start has", {
 
     res <- cold$models$results
 
     expect_true(is.finite(res$cv_rpd_mean))
     expect_true(is.finite(res$cv_rpd_se))
-    expect_type(res$degraded, "logical")
-    expect_false(is.na(res$degraded))
+    expect_type(res$cv_above_test, "logical")
+    expect_false(is.na(res$cv_above_test))
 
   })
 

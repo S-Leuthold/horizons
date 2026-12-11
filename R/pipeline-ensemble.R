@@ -27,11 +27,11 @@
 #' All three train on the members' out-of-fold predictions and are evaluated on
 #' the held-out Split-F test set, so the reported ensemble metrics are directly
 #' comparable to its members' test metrics (`member_metrics`), which are scored
-#' on the same rows. A test row a member could not use (not finite after its
-#' recipe) is left out of the ensemble's test predictions and of its and its
-#' members' test metrics, as `predict()` leaves such a row out of what it
-#' combines, while `fit()`'s test metrics for the members that could use it
-#' still count it.
+#' on the same rows (the metrics are those of "Metrics" in [evaluate()]). A
+#' test row a member could not use (not finite after its recipe) is left out
+#' of the ensemble's test predictions and of its and its members' test
+#' metrics, as `predict()` leaves such a row out of what it combines, while
+#' `fit()`'s test metrics for the members that could use it still count it.
 #'
 #' Combined predictions are clamped to `configure()`'s `outcome_range`, as
 #' every scored and served prediction is, and `ensemble()` aborts with class
@@ -521,14 +521,14 @@ render_ensemble_summary <- function(contract, rank_metric, strata_lines = list()
 
   cat(paste0("\u2502  Summary\n"))
   cat(paste0(
-    "\u2502  \u251c\u2500 Ensemble ", rank_metric, ": ", round(ens_val, 3), "\n"
+    "\u2502  \u251c\u2500 Ensemble ", metric_label(rank_metric), ": ", round(ens_val, 3), "\n"
   ))
 
   imp <- contract$improvement
 
   ## NA when the ensemble or every member has no value of the rank metric
   imp_line <- if (is.na(imp)) {
-    paste0("Improvement over best member: none to measure, without a ", rank_metric, " to compare")
+    paste0("Improvement over best member: none to measure, with no ", metric_label(rank_metric), " to compare")
   } else {
     paste0("Improvement over best member: ", ifelse(imp >= 0, "+", ""), round(imp, 4))
   }

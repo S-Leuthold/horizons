@@ -255,24 +255,30 @@ ccc <- yardstick::new_numeric_metric(
 #'
 #' Metric names and directions are preserved exactly (`.metric == "rmse"`
 #' stays `"rmse"`, `rpd` stays `"maximize"`), so callers that select or rank
-#' by name need no change. The first metric in `metrics` is the one
-#' `tune_bayes()` optimizes; keep `"rmse"` first where that matters.
+#' by name need no change. The first metric of the set is the one
+#' `tune_bayes()` optimizes, in its own direction, and the one its
+#' `no_improve` rule reads; `first` puts the metric that chooses the
+#' hyperparameters there.
 #'
 #' @param transformation Character scalar: `"none"`, `"log"`, `"log10"` or
 #'   `"sqrt"`. The same vocabulary as [back_transform_predictions()]; the door
 #'   validators refuse any other.
-#' @param metrics Character vector naming the metrics to include, in order.
-#'   Any of `"rmse"`, `"rrmse"`, `"rsq"`, `"mae"`, `"rpd"`, `"ccc"`.
+#' @param metrics Character vector naming the metrics to include, in order:
+#'   any of `names(METRICS)`. Default every one, in `METRICS`' order.
 #' @param outcome_range Numeric length-2 vector. The outcome's physical range,
 #'   which the estimate is clamped to, as [back_transform_predictions()] clamps
 #'   every scored prediction, whatever the transformation. Default `c(0, Inf)`.
+#' @param first Character(1) or `NULL`. A metric to put at the head of the
+#'   set, the others following in `metrics`' order: the one the search
+#'   optimizes. `NULL` (default) keeps `metrics`' order.
 #'
 #' @return A `yardstick` metric set.
 #' @seealso [back_transform_predictions()], [compute_original_scale_metrics()]
 #' @keywords internal
 tuning_metric_set <- function(transformation,
-                              metrics       = c("rmse", "rrmse", "rsq", "mae", "rpd", "ccc"),
-                              outcome_range = DEFAULT_OUTCOME_RANGE) {
+                              metrics       = names(METRICS),
+                              outcome_range = DEFAULT_OUTCOME_RANGE,
+                              first         = NULL) {
 
   ### The transformation comes from the configuration grid, which the door
   ### validators check against VALID_TRANSFORMATIONS (#234). The rebinding
@@ -282,13 +288,17 @@ tuning_metric_set <- function(transformation,
   ### every copy tune serializes to a worker.
   transformation <- tolower(as.character(transformation))
 
+  ### The metric that chooses leads, since tune's search optimizes the first
+  if (!is.null(first)) metrics <- c(first, setdiff(metrics, first))
+
+  ### Each metric's function; its direction is METRICS'
   registry <- list(
-    rmse  = list(vec = yardstick::rmse_vec, direction = "minimize"),
-    rrmse = list(vec = rrmse_vec,           direction = "minimize"),
-    rsq   = list(vec = yardstick::rsq_vec,  direction = "maximize"),
-    mae   = list(vec = yardstick::mae_vec,  direction = "minimize"),
-    rpd   = list(vec = rpd_vec,             direction = "maximize"),
-    ccc   = list(vec = ccc_vec,             direction = "maximize")
+    rmse     = yardstick::rmse_vec,
+    rrmse    = rrmse_vec,
+    rsq_trad = yardstick::rsq_trad_vec,
+    ccc      = ccc_vec,
+    rpd      = rpd_vec,
+    mae      = yardstick::mae_vec
   )
 
   ### Both callers pass constant metric names, and every caller reads the range
@@ -308,8 +318,8 @@ tuning_metric_set <- function(transformation,
 
     make_original_scale_metric(
       name           = name,
-      vec_fn         = registry[[name]]$vec,
-      direction      = registry[[name]]$direction,
+      vec_fn         = registry[[name]],
+      direction      = METRICS[[name]],
       transformation = transformation,
       outcome_range  = outcome_range
     )
@@ -373,5 +383,28 @@ make_original_scale_metric <- function(name, vec_fn, direction, transformation,
   }
 
   yardstick::new_numeric_metric(fn = impl, direction = direction)
+
+}
+
+## ===========================================================================
+## The name a metric is printed under
+## ===========================================================================
+
+#' The name a metric is printed under
+#'
+#' @description
+#' Upper case, as RMSE and RPD are written, except `rsq_trad`, which is
+#' printed as R squared. The one place a printed metric's name comes from.
+#'
+#' @param metric Character. Names from `names(METRICS)`.
+#' @return Character, as long as `metric`.
+#' @keywords internal
+#' @noRd
+metric_label <- function(metric) {
+
+  labels <- toupper(metric)
+  labels[metric == "rsq_trad"] <- "R\u00B2"
+
+  labels
 
 }

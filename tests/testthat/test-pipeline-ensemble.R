@@ -723,7 +723,10 @@ describe("ensemble() - the meta-learner as one unit", {
 
   it("counts a meta-learner grid candidate that failed on every fold among those left out (#249)", {
 
+    ## Ranked by RPD rather than the fixture's RMSE, so the count is shown
+    ## to be on the fit's metric: RPD is missing only where RMSE is
     fitted <- ens_fitted()
+    fitted$models$rank_metric <- "rpd"
 
     ## glmnet fits one path per mixture, so failing mixture 0 fails its
     ## twenty penalties on every fold; tune keeps no metrics for them
@@ -736,8 +739,11 @@ describe("ensemble() - the meta-learner as one unit", {
     ens <- suppressWarnings(ensemble(fitted, method = "penalized", optimize = TRUE,
                                      compute_uq = FALSE))
 
+    ## Counted on the metric the meta-learner chooses by, the fit's, which
+    ## the note names
     expect_true(any(grepl(
-      "20 of 200 candidates were left out of the choice of hyperparameters, not being scored on every fold: the engine broke on every fold",
+      paste0("20 of 200 candidates were left out of the choice of hyperparameters, not being ",
+             "scored on every fold by rpd: the engine broke on every fold"),
       ens$ensemble$warnings, fixed = TRUE
     )))
 
@@ -746,6 +752,7 @@ describe("ensemble() - the meta-learner as one unit", {
   it("fails when no meta-learner candidate was scored on every fold", {
 
     fitted <- ens_fitted()
+    fitted$models$rank_metric <- "rpd"
 
     local_mocked_bindings(select_complete = function(results, metric, n_folds, debug = FALSE) {
       tibble::tibble(penalty = numeric(0), mixture = numeric(0), .config = character(0))
@@ -757,7 +764,7 @@ describe("ensemble() - the meta-learner as one unit", {
     )
 
     expect_identical(err$results$step, "select_best")
-    expect_match(err$results$error_message, "no meta-learner candidate was scored on every fold",
+    expect_match(err$results$error_message, "no meta-learner candidate was scored on every fold by rpd",
                  fixed = TRUE)
 
     ## Shaped as predict()'s failures are: the unit, and no configuration
@@ -2346,7 +2353,7 @@ describe("ensemble() - the summary it prints", {
     unmeasured <- summary_contract(improvement = NA_real_, coef = c(0.5, 0.3, 0.2))
 
     expect_match(improvement_line(unmeasured),
-                 "\033[33mImprovement over best member: none to measure, without a rpd to compare",
+                 "\033[33mImprovement over best member: none to measure, with no RPD to compare",
                  fixed = TRUE)
 
   })

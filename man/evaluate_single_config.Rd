@@ -14,6 +14,7 @@ evaluate_single_config(
   tune_ranges = TUNE_RANGES,
   max_weights = DEFAULT_MAX_WEIGHTS,
   no_improve = BAYES_NO_IMPROVE_DEFAULT,
+  metric = DEFAULT_METRIC,
   prune = FALSE,
   prune_threshold = 1,
   allow_par = FALSE,
@@ -69,6 +70,14 @@ keeps, and nnet's \code{MaxNWts} is set to it. \code{evaluate()} reads it from
 iterations without improvement after which the search stops
 (\code{control_horizons(no_improve = )}, which \code{evaluate()} reads). Default
 \code{BAYES_NO_IMPROVE_DEFAULT}.}
+
+\item{metric}{Character(1). The metric that chooses the hyperparameters,
+one of \code{names(METRICS)}: it leads the metric set, so the Bayesian search
+optimizes it and its \code{no_improve} rule reads it, the candidate best on it
+among those with it on every fold is chosen, and a configuration with no
+such candidate fails. \code{evaluate()} passes its \code{metric}, which also ranks
+the configurations. The prune gate reads RPD whatever it is. Default
+\code{DEFAULT_METRIC}.}
 
 \item{prune}{Logical. If TRUE, record whether the best grid-search RPD
 falls below \code{prune_threshold} (\code{below_prune_threshold}), and when it
@@ -149,11 +158,12 @@ was taken against; \code{NA} when \code{prune = FALSE}), \code{bayes_iter} and
 \code{bayes_stop} (the iterations the Bayesian search began, and why it
 ended: \code{"no_improve"}, \code{"budget"} or \code{"failed"}; kept on a
 configuration that failed after its search, and both \code{NA} when no
-search ran), the six
-test-set metrics \code{rmse}, \code{rrmse}, \code{rsq}, \code{ccc}, \code{rpd}, \code{mae}, the six
-cross-validated means at the selected hyperparameters \code{cv_rmse},
-\code{cv_rrmse}, \code{cv_rsq}, \code{cv_ccc}, \code{cv_rpd}, \code{cv_mae} (what \code{evaluate()} and
-\code{fit()} rank on), \code{best_params} (list-column), \code{error_message} (the
+search ran), the test-set value of each metric of \code{METRICS} (\code{rmse},
+\code{rrmse}, \code{rsq_trad}, \code{ccc}, \code{rpd}, \code{mae}), the cross-validated mean of
+each at the selected hyperparameters (\code{cv_rmse}, \code{cv_rrmse},
+\code{cv_rsq_trad}, \code{cv_ccc}, \code{cv_rpd}, \code{cv_mae}: what \code{evaluate()} and
+\code{fit()} rank on),
+\code{scoring_schema}, \code{best_params} (list-column), \code{error_message} (the
 failed step and the cause), \code{class} (the failure's root class), \code{trace}
 (list-column: the backtrace as text under \code{keep_traces}, else \code{NULL}),
 \code{warnings}, \code{runtime_secs}. The unit's records ride on the row as the

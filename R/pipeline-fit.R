@@ -44,7 +44,7 @@
 #' The coverage is marginal: a sample whose outcome lies far outside the
 #' fences is rarely inside its interval. AD shares that calibration set (D7).
 #' Calibration rows
-#' never train, and test rows never calibrate. The degradation check then
+#' never train, and test rows never calibrate. The CV-above-test check then
 #' compares the CV RPD with the test RPD over the test rows inside the
 #' trim's fences, since the CV ran inside them; the reported test metrics
 #' stay untrimmed.
@@ -91,16 +91,17 @@
 #' `control_horizons(no_improve = )` iterations in a row have not improved on
 #' its best. A space small enough is gridded whole instead (see "Cold start
 #' from one configuration"). The member then keeps `evaluate()`'s
-#' hyperparameters unless the best candidate scored on every fold has a CV
-#' RMSE lower than theirs by more than that candidate's standard error:
+#' hyperparameters unless the best candidate with the ranking metric on every
+#' fold leads them on it (its CV mean lower for a metric to minimize, higher
+#' for one to maximize) by more than that candidate's standard error:
 #' `tune::select_by_one_std_err()`'s bound, with `evaluate()`'s choice in the
 #' place of the simplest model. That choice was made on `evaluate()`'s folds
 #' and is scored once on `fit()`'s, a fresh draw, while the best candidate is
 #' the best of many tried on `fit()`'s folds, so it beats the choice by the
 #' selection alone even where nothing is better.
-#' Hyperparameters of `evaluate()`'s that were not scored on every fold take
-#' no part, and the best candidate is taken, which the member's `warnings`
-#' say. The member's out-of-fold predictions are made at the hyperparameters
+#' Hyperparameters of `evaluate()`'s without the metric on every fold of
+#' `fit()`'s take no part, and the best candidate is taken, which the
+#' member's `warnings` say. The member's out-of-fold predictions are made at the hyperparameters
 #' it keeps, and `models$results$retune_moved` records which it kept:
 #' `FALSE` for `evaluate()`'s (with the re-tune off, every member whose
 #' parameters were usable), `TRUE` for another candidate, `NA` with none to
@@ -119,8 +120,8 @@
 #' calibration set is under `min_calib_rows` (`horizons_warning_skipped`);
 #' members whose prediction intervals, measured coverage or applicability
 #' domain could not be computed, with why (`horizons_warning_skipped`, #145);
-#' members whose degradation check could not run, whose `degraded` is then
-#' `NA` with the cause in their warnings (`horizons_warning_skipped`);
+#' members whose CV-above-test check could not run, whose `cv_above_test`
+#' is then `NA` with the cause in their warnings (`horizons_warning_skipped`);
 #' configurations without a value of the ranking metric left out of the
 #' choice of members (`horizons_warning_skipped`);
 #' a member whose warm-start Bayesian search failed and kept what it finished
@@ -139,7 +140,8 @@
 #' iteration), each member recording the iterations its search began
 #' (`bayes_iter`) and why it ended (`bayes_stop`); how many members kept
 #' `evaluate()`'s hyperparameters, or that the re-tune was off, as it is by
-#' default (see "The re-tune"); and, on a cold start, what its Bayesian
+#' default (see "The re-tune"); that it ranks by another metric than
+#' `evaluate()` tuned by (see `metric`); and, on a cold start, what its Bayesian
 #' search ran (see "Cold start from one configuration"), warning with class
 #' `horizons_warning_input` when a `final_bayesian_iter` above 0, which a
 #' cold start does not read, was set. The folds are
@@ -196,7 +198,7 @@
 #' tuning: a space-filling grid of `grid_size` points, then a Bayesian search
 #' of `bayesian_iter` iterations ([configure()]), raised to ten points a
 #' tuned parameter and stopped by `control_horizons(no_improve = )` as in
-#' `evaluate()`, keeping the candidate with the lowest CV RMSE. At
+#' `evaluate()`, keeping the candidate best by `metric`. At
 #' `bayesian_iter = 0` it grids only, as `evaluate()` does. A cold start does
 #' not read `final_bayesian_iter`, the budget of the re-tune of `evaluate()`'s
 #' members: one above 0 is ignored, with a warning of class
@@ -209,7 +211,7 @@
 #' fit, so that is every plsr member, each `num_comp` up to its cap tried
 #' from one fit a fold. On the `evaluate()` path that holds only with the
 #' re-tune on; off, as it is by default, each member keeps `evaluate()`'s
-#' hyperparameters (see "The re-tune"). The degradation
+#' hyperparameters (see "The re-tune"). The CV-above-test
 #' check needs
 #' nothing from `evaluate()`, since it compares the test RPD with `fit()`'s
 #' own cross-validation.
@@ -232,15 +234,19 @@
 #'   starts cold (see "Cold start from one configuration").
 #' @param n_best Integer. Number of top configurations to fit. Default 5.
 #'   A cold start has one.
-#' @param metric Character or NULL. Metric for ranking the candidate
-#'   configs, by bare name: one of `"rpd"`, `"rsq"`, `"rmse"`, `"rrmse"`,
-#'   `"ccc"`, `"mae"`, or `fit()` aborts with class `horizons_error_input`.
-#'   If NULL, uses the rank_metric from `evaluate()`; on a cold start, where
-#'   there is nothing to rank and the metric is only recorded, the one a
-#'   cold-started fit recorded, else `"rpd"`. Ranking reads the
-#'   cross-validated value at each config's selected hyperparameters
-#'   (`evaluation$results$cv_<metric>`), never the test-set column, so the
-#'   test set stays held out from selection. Default NULL.
+#' @param metric Character or NULL. The metric `fit()` ranks the
+#'   configurations by, and its re-tune chooses hyperparameters by, by bare
+#'   name: one of `"rmse"`, `"rrmse"`, `"rsq_trad"`, `"ccc"`, `"rpd"`, `"mae"`
+#'   (see "Metrics" in [evaluate()]), or
+#'   `fit()` aborts with class `horizons_error_input`. If NULL, the metric
+#'   `evaluate()` tuned and ranked by (`evaluation$rank_metric`); on a cold
+#'   start, which tunes its one configuration by it, the one a cold-started
+#'   fit recorded, else `"rmse"`. Another metric than `evaluate()`'s ranks
+#'   the members by it at hyperparameters `evaluate()` chose by its own, and
+#'   `fit()` says so once, in the tree and as a note on the object's `log`.
+#'   Ranking reads the cross-validated value at each config's selected
+#'   hyperparameters (`evaluation$results$cv_<metric>`), never the test-set
+#'   column, so the test set stays held out from selection. Default NULL.
 #' @param compute_uq Logical. Train UQ components (quantile model +
 #'   conformal calibration). Default TRUE.
 #' @param compute_ad Logical. Compute applicability-domain metadata (centroid +
@@ -264,7 +270,7 @@
 #'   [control_horizons()]). `fit()` reads `allow_par`, `workers_per_config`,
 #'   `optimize_order`, `verbose`, `debug`, `breaker`, `keep_traces`,
 #'   `isolate`, `threads`, `no_improve`, `min_calib_rows`,
-#'   `min_ad_rows` and `min_degradation_rows`, and refuses any other field
+#'   `min_ad_rows` and `min_cv_above_test_rows`, and refuses any other field
 #'   that is set. The control it ran with, defaults filled in, is recorded
 #'   as `models$control`.
 #'
@@ -400,7 +406,21 @@
 #'   so the re-tune starts from them and the points drawn around them or
 #'   from the whole space, `FALSE` for a space-filling grid), `start_grid_size`, the points
 #'   it started from (`NA` with the re-tune off), and `retune_moved` (see
-#'   "The re-tune").
+#'   "The re-tune"). It records each member's CV-above-test check in
+#'   `cv_above_test`, which compares the member's CV mean RPD with a 95%
+#'   bootstrap interval of its test RPD (after a response trim, over the
+#'   test rows inside its fences):
+#'   * `TRUE`: the CV mean RPD lies above the whole interval.
+#'     `cv_above_test_reason` gives the test RPD, its interval and the
+#'     number of test rows, then the CV mean RPD.
+#'   * `FALSE`: the interval reaches the CV mean RPD.
+#'   * `NA`: the check could not run, because the test set has fewer usable
+#'     rows than `control_horizons(min_cv_above_test_rows = )`, there is no
+#'     finite CV RPD, the test outcomes are constant, or the test RPD is not
+#'     finite; a `horizons_warning_skipped` warning names which. A failed
+#'     member's is `NA` too.
+#'
+#'   The check reads RPD whatever `metric` ranks by.
 #'
 #' @export
 fit <- function(x,
@@ -565,11 +585,12 @@ fit <- function(x,
 
   }
 
-  ## Determine ranking metric. The name stays bare ("rpd"); ranking reads the
-  ## cross-validated column cv_rpd, so members are chosen without touching
-  ## the test set (#50). The test-set metrics on the leaderboard remain
-  ## reported, and are honest precisely because they are not used here.
-  rank_metric <- metric %||% x$evaluation$rank_metric %||% "rpd"
+  ## Determine ranking metric, which the re-tune also chooses by. The name
+  ## stays bare ("rmse"); ranking reads the cross-validated column cv_rmse,
+  ## so members are chosen without touching the test set (#50). The test-set
+  ## metrics on the leaderboard remain reported, and are honest precisely
+  ## because they are not used here.
+  rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
 
   ## The candidates are evaluate()'s best_config candidates: the successes
   ## or, when none succeeded, the pruned configs, and one without a
@@ -594,7 +615,7 @@ fit <- function(x,
     ## evaluate() returns such an evaluation, so re-running it would not help;
     ## a metric the same candidates hold would. The lines are rendered
     ## already, so each is substituted as text.
-    reason <- unranked_reason(eval_results, rank_metric, "`fit(x, metric = )`")
+    reason <- unranked_reason(eval_results, rank_metric, "`fit(x, metric = )`", outcome_range)
 
     abort_horizons(c(
       "No configuration in {.field evaluation$results} can be fitted.",
@@ -698,6 +719,16 @@ fit <- function(x,
     )
 
   }
+
+  ## A metric other than the one evaluate() tuned by is the user's choice,
+  ## and has a consequence: the members are ranked by it at hyperparameters
+  ## chosen by the other. Said once, in the tree's header and as a note. A
+  ## cold start tunes by its own metric, so there is nothing to say.
+  metric_line <- if (!cold_start) {
+    metric_change_line(x$evaluation$rank_metric, rank_metric, retune = final_bayesian_iter > 0)
+  }
+
+  if (!is.null(metric_line)) log_note(collector, "{metric_line}")
 
   ## What a cold start's Bayesian search runs, for the log's note and the
   ## tree's header
@@ -921,6 +952,8 @@ fit <- function(x,
         nrow(eval_results), " configurations\n"
       ))
 
+      if (!is.null(metric_line)) cat(paste0("\u2502  ", cli::col_yellow(metric_line), "\n"))
+
       if (n_requested > n_available) {
 
         cat(paste0(
@@ -1093,6 +1126,7 @@ fit <- function(x,
     tune_ranges          = tuning$ranges,
     max_weights          = tuning$max_weights,
     no_improve           = control$no_improve,
+    metric               = rank_metric,
     compute_uq           = compute_uq,
     compute_ad           = compute_ad,
     seed                 = seed,
@@ -1102,7 +1136,7 @@ fit <- function(x,
     response_fences      = response_fences,
     min_calib_rows       = control$min_calib_rows,
     min_ad_rows          = control$min_ad_rows,
-    min_degradation_rows = control$min_degradation_rows,
+    min_cv_above_test_rows = control$min_cv_above_test_rows,
     keep_traces          = control$keep_traces,
     isolate              = control$isolate
   )
@@ -1472,7 +1506,7 @@ fit <- function(x,
   ## How many members kept evaluate()'s parameters: a note, and a line below.
   ## With the re-tune off every member with them keeps them, which one note
   ## says, as the header does.
-  kept_line <- if (final_bayesian_iter > 0) retune_kept_line(results_tibble$retune_moved)
+  kept_line <- if (final_bayesian_iter > 0) retune_kept_line(results_tibble$retune_moved, rank_metric)
 
   if (!is.null(kept_line)) log_note(collector, "{kept_line}")
 
@@ -1500,7 +1534,7 @@ fit <- function(x,
 
     n_success  <- sum(results_tibble$status == "success")
     n_failed   <- sum(results_tibble$status == "failed")
-    n_degraded <- sum(results_tibble$degraded == TRUE, na.rm = TRUE)
+    n_above    <- sum(results_tibble$cv_above_test == TRUE, na.rm = TRUE)
 
     cat("\u2502\n")
     cat(paste0("\u2502  Summary\n"))
@@ -1512,14 +1546,14 @@ fit <- function(x,
     if (!is.null(kept_line)) cat(paste0("\u2502  \u251C\u2500 ", kept_line, "\n"))
     if (!is.null(retry_line)) cat(paste0("\u2502  \u251C\u2500 ", retry_line, "\n"))
 
-    if (n_degraded > 0) {
+    if (n_above > 0) {
 
-      degraded_ids <- results_tibble$config_id[results_tibble$degraded == TRUE &
-                                                  !is.na(results_tibble$degraded)]
+      above_ids <- results_tibble$config_id[results_tibble$cv_above_test == TRUE &
+                                               !is.na(results_tibble$cv_above_test)]
       cat(paste0(
         "\u2502  \u251C\u2500 ",
-        cli::col_yellow("Degraded: ", n_degraded, " / ", n_best,
-                         " (", paste(degraded_ids, collapse = ", "), ")"),
+        cli::col_yellow("CV above test: ", n_above, " / ", n_best,
+                         " (", paste(above_ids, collapse = ", "), ")"),
         "\n"
       ))
 
@@ -1620,17 +1654,16 @@ member_row <- function(res) {
   cv_rmse <- if (!is.null(cv)) cv[cv$.metric == "rmse", ] else NULL
   cv_rpd  <- if (!is.null(cv)) cv[cv$.metric == "rpd", ]  else NULL
 
+  ## A test column per metric, in METRICS' order
+  test_cols <- lapply(names(METRICS), function(m) if (!is.null(tm)) tm[[m]] else NA_real_)
+  names(test_cols) <- names(METRICS)
+
   tibble::tibble(
     config_id       = res$config_id,
     status          = res$status,
-    degraded        = res$degraded %||% NA,
-    degraded_reason = res$degraded_reason %||% NA_character_,
-    rmse            = if (!is.null(tm)) tm$rmse  else NA_real_,
-    rrmse           = if (!is.null(tm)) tm$rrmse else NA_real_,
-    rsq             = if (!is.null(tm)) tm$rsq   else NA_real_,
-    ccc             = if (!is.null(tm)) tm$ccc   else NA_real_,
-    rpd             = if (!is.null(tm)) tm$rpd   else NA_real_,
-    mae             = if (!is.null(tm)) tm$mae   else NA_real_,
+    cv_above_test   = res$cv_above_test %||% NA,
+    cv_above_test_reason = res$cv_above_test_reason %||% NA_character_,
+    !!!test_cols,
     cv_rmse_mean    = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$mean    else NA_real_,
     cv_rmse_se      = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$std_err else NA_real_,
     cv_rpd_mean     = if (!is.null(cv_rpd)  && nrow(cv_rpd)  == 1) cv_rpd$mean     else NA_real_,
@@ -1930,7 +1963,7 @@ render_member_start <- function(i, n_best, config_row, last = i == n_best) {
 #'
 #' @description
 #' The member's block: how its re-tune started and what it kept, its test
-#' and cross-validated metrics, the degradation flag and the measured
+#' and cross-validated metrics, the CV-above-test flag and the measured
 #' coverage, or its failure; its warnings; and its run time. The one
 #' printer of a member, so a member prints alike as it returns in this
 #' session and, on the members axis, in rank order once the window has
@@ -1981,7 +2014,7 @@ render_member_block <- function(config_result, last, cold_start, final_bayesian_
     cat(paste0(
       "\u2502  ", cont, "\u251C\u2500 Test: ",
       "RPD = ", round(tm$rpd, 2),
-      ", R\u00B2 = ", round(tm$rsq, 2),
+      ", R\u00B2 = ", round(tm$rsq_trad, 2),
       ", RMSE = ", round(tm$rmse, 3), "\n"
     ))
 
@@ -2002,13 +2035,13 @@ render_member_block <- function(config_result, last, cold_start, final_bayesian_
 
     }
 
-    ## Degradation flag
-    if (isTRUE(config_result$degraded)) {
+    ## The CV-above-test flag
+    if (isTRUE(config_result$cv_above_test)) {
 
       cat(paste0(
         "\u2502  ", cont, "\u251C\u2500 ",
-        cli::col_yellow("\u26A0 DEGRADED: ",
-                        config_result$degraded_reason), "\n"
+        cli::col_yellow("CV above test: ",
+                        config_result$cv_above_test_reason), "\n"
       ))
 
     }
@@ -2222,22 +2255,66 @@ retune_member_line <- function(moved, gain) {
 #'
 #' @param moved Logical: each member's `retune_moved`, `NA` where its
 #'   re-tune had no parameters of `evaluate()`'s to keep.
+#' @param metric Character(1). The metric the members were ranked and
+#'   re-tuned by, whose label, direction and fold rule the line words.
 #' @return Character(1), or `NULL` when no member kept them.
 #' @keywords internal
 #' @noRd
-retune_kept_line <- function(moved) {
+retune_kept_line <- function(moved, metric) {
 
   n_ran  <- sum(!is.na(moved))
   n_kept <- sum(moved %in% FALSE)
 
   if (n_kept == 0) return(NULL)
 
+  label  <- metric_label(metric)
+  better <- if (METRICS[[metric]] == "maximize") "higher" else "lower"
+  words  <- fold_rule_words(metric)
+  why    <- if (!is.null(words$why)) paste0(" (", words$why, ")") else ""
+
   cli::format_inline(
-    "The re-tune kept evaluate()'s hyperparameters for {n_kept} of {n_ran} member{?s}: the best candidate replaces them only when its CV RMSE is lower by more than its standard error, or when they were not scored on every fold."
+    "The re-tune kept evaluate()'s hyperparameters for {n_kept} of {n_ran} member{?s}: the best candidate replaces them only when its CV {label} is {better} by more than its standard error, or when they were not {words$scored}{why}."
   )
 
 }
 
+
+## ---------------------------------------------------------------------------
+## metric_change_line \u2014 fit() ranking by another metric than evaluate()'s
+## ---------------------------------------------------------------------------
+
+#' fit()'s line when it ranks by another metric than evaluate() tuned by
+#'
+#' @description
+#' `evaluate()` chose each configuration's hyperparameters by its metric,
+#' and `fit()` may rank, and re-tune, by another (`fit(metric = )`). That is
+#' the user's choice, so it is said in the tree and as a note rather than
+#' warned, with what it means for the members.
+#'
+#' @param tuned_by Character(1). The metric `evaluate()` tuned and ranked
+#'   by, `evaluation$rank_metric`.
+#' @param ranked_by Character(1). The metric `fit()` ranks by.
+#' @param retune Logical(1). Whether the members are re-tuned
+#'   (`final_bayesian_iter` above 0).
+#' @return Character(1), or `NULL` when the two are the same.
+#' @keywords internal
+#' @noRd
+metric_change_line <- function(tuned_by, ranked_by, retune) {
+
+  if (identical(tuned_by, ranked_by)) return(NULL)
+
+  tuned  <- metric_label(tuned_by)
+  ranked <- metric_label(ranked_by)
+
+  paste0("Ranking by ", ranked, ", where evaluate() tuned by ", tuned, ": ",
+         if (retune) {
+           paste0("each member's re-tune starts from the hyperparameters ", tuned,
+                  " chose and leaves them only for a lead in ", ranked, ".")
+         } else {
+           paste0("each member keeps the hyperparameters ", tuned, " chose.")
+         })
+
+}
 
 ## ---------------------------------------------------------------------------
 ## cold_start_evaluation \u2014 the evaluation record fit() writes without evaluate()
@@ -2263,8 +2340,9 @@ retune_kept_line <- function(moved) {
 #'
 #' @param x A configured `horizons_data`, or a fit that started cold.
 #' @param metric The `metric` passed to `fit()`, already checked. `NULL`
-#'   keeps the `rank_metric` a cold-started fit recorded, or `"rpd"`.
-#'   Recorded as `rank_metric`; with one configuration it ranks nothing.
+#'   keeps the `rank_metric` a cold-started fit recorded, or
+#'   `DEFAULT_METRIC`. Recorded as `rank_metric`: the configuration is tuned
+#'   by it, and with one configuration it ranks nothing.
 #' @param seed The run's root, which `fit()` resolved.
 #' @param collector `fit()`'s collector, from `log_open()`, which records a
 #'   response trim that could not run.
@@ -2310,7 +2388,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
 
   ## fit() has checked `metric`. A cold re-fit keeps the metric its record
   ## carries, as a fit of an evaluated object keeps evaluate()'s.
-  rank_metric <- metric %||% x$evaluation$rank_metric %||% "rpd"
+  rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
 
   ## The rows evaluate() would model
   role_map    <- x$data$role_map
@@ -2342,26 +2420,11 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
   ## One modeled row, which leaves the split no training row, the draw
   ## above refuses by the same rule.
 
-  ## The shape of an evaluate() results row (create_failed_result()'s
-  ## columns less scoring_schema, since nothing was scored), all unmeasured
-  results <- tibble::tibble(
-    config_id             = configs$config_id,
-    status                = "not_evaluated",
-    below_prune_threshold = NA,
-    prune_threshold       = NA_real_,
-    bayes_iter            = NA_integer_,
-    bayes_stop            = NA_character_,
-    rmse    = NA_real_, rrmse    = NA_real_, rsq    = NA_real_,
-    ccc     = NA_real_, rpd      = NA_real_, mae    = NA_real_,
-    cv_rmse = NA_real_, cv_rrmse = NA_real_, cv_rsq = NA_real_,
-    cv_ccc  = NA_real_, cv_rpd   = NA_real_, cv_mae = NA_real_,
-    best_params           = list(NULL),
-    error_message         = NA_character_,
-    class                 = NA_character_,
-    trace                 = list(NULL),
-    warnings              = list(NULL),
-    runtime_secs          = NA_real_
-  )
+  ## The shape of an evaluate() results row: create_failed_result()'s
+  ## columns less scoring_schema, since nothing was scored, all unmeasured
+  results <- create_failed_result(configs$config_id)
+  results$status         <- "not_evaluated"
+  results$scoring_schema <- NULL
 
   list(
     evaluation = list(

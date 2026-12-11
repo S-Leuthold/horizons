@@ -2,7 +2,7 @@
 % Please edit documentation in R/utils-backtransform.R
 \name{compute_original_scale_metrics}
 \alias{compute_original_scale_metrics}
-\title{Compute All Six Metrics on the Original Response Scale}
+\title{Compute Every Metric on the Original Response Scale}
 \usage{
 compute_original_scale_metrics(truth, estimate)
 }
@@ -12,10 +12,10 @@ compute_original_scale_metrics(truth, estimate)
 \item{estimate}{Numeric vector of predicted values (back-transformed).}
 }
 \value{
-Tibble with one row per metric (\code{rmse}, \code{rrmse}, \code{rsq}, \code{ccc},
-\code{rpd}, \code{mae}) and the columns \code{.metric}, \code{.estimator}, \code{.estimate} and
-\code{n}, the complete pairs the metrics were scored on. Every \code{.estimate} is
-\code{NA} when \code{n} is below 2.
+Tibble with one row per metric of \code{METRICS}, in its order (\code{rmse},
+\code{rrmse}, \code{rsq_trad}, \code{ccc}, \code{rpd}, \code{mae}), and the columns \code{.metric},
+\code{.estimator}, \code{.estimate} and \code{n}, the complete pairs the metrics were
+scored on. Every \code{.estimate} is \code{NA} when \code{n} is below 2.
 }
 \description{
 After back-transforming predictions, compute the full metric set used in
@@ -23,7 +23,7 @@ After back-transforming predictions, compute the full metric set used in
 called once per config after last_fit + back-transform.
 
 A metric undefined on the rows it is given is \code{NA}, and the run goes on:
-with fewer than two complete pairs every metric is, so all six come back
-\code{NA} rather than as an empty table, and the caller records why.
+with fewer than two complete pairs every metric is, so all of them come
+back \code{NA} rather than as an empty table, and the caller records why.
 }
 \keyword{internal}

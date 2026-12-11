@@ -7,8 +7,8 @@
 
 ## Expected columns in models$results
 EXPECTED_FIT_RESULT_COLS <- c(
-  "config_id", "status", "degraded", "degraded_reason",
-  "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+  "config_id", "status", "cv_above_test", "cv_above_test_reason",
+  "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
   "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se",
   "best_params", "error_message", "runtime_secs"
 )
@@ -306,15 +306,15 @@ describe("fit() - its control", {
   it("passes its row minimums to every member's fit", {
 
     seen <- NULL
-    local_mocked_bindings(fit_single_config = function(..., min_calib_rows, min_ad_rows, min_degradation_rows) {
-      seen <<- c(min_calib_rows, min_ad_rows, min_degradation_rows)
+    local_mocked_bindings(fit_single_config = function(..., min_calib_rows, min_ad_rows, min_cv_above_test_rows) {
+      seen <<- c(min_calib_rows, min_ad_rows, min_cv_above_test_rows)
       rlang::abort("stop", class = "member_reached")
     })
 
     expect_error(
       suppressWarnings(fit(mfo(), n_best = 1L, compute_uq = FALSE, compute_ad = FALSE,
                            control = control_horizons(min_calib_rows = 12L, min_ad_rows = 5L,
-                                                      min_degradation_rows = 6L))),
+                                                      min_cv_above_test_rows = 6L))),
       class = "member_reached"
     )
     expect_identical(seen, c(12L, 5L, 6L))
@@ -428,10 +428,10 @@ describe("fit() - models$results", {
 
     expect_gt(nrow(successes), 0)
 
-    ## Test metrics, the CV estimates and the degradation flag
+    ## Test metrics, the CV estimates and the CV-above-test flag
     expect_true(all(is.finite(successes$rmse)))
     expect_true(all(is.finite(successes$rpd)))
-    expect_true(all(!is.na(successes$degraded)))
+    expect_true(all(!is.na(successes$cv_above_test)))
     expect_true(all(is.finite(successes$cv_rmse_mean)))
     expect_true(all(is.finite(successes$cv_rpd_mean)))
 
@@ -653,7 +653,7 @@ describe("fit() - final_bayesian_iter", {
       fit_single_config = function(...) {
         captured <<- list(...)$final_bayesian_iter
         list(config_id = list(...)$config_row$config_id, status = "failed",
-             degraded = NA, degraded_reason = NA_character_,
+             cv_above_test = NA, cv_above_test_reason = NA_character_,
              fitted_workflow = NULL, best_params = NULL,
              cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL,
              uq = NULL, ad = NULL, warnings = NULL,
@@ -698,7 +698,7 @@ describe("fit() - recipe settings", {
       fit_single_config = function(...) {
         seen <<- list(...)[c("sg_window", "pca_threshold")]
         list(config_id = list(...)$config_row$config_id, status = "failed",
-             degraded = NA, degraded_reason = NA_character_,
+             cv_above_test = NA, cv_above_test_reason = NA_character_,
              fitted_workflow = NULL, best_params = NULL,
              cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL,
              uq = NULL, ad = NULL, warnings = NULL,
@@ -825,7 +825,7 @@ describe("evaluate(), fit() and predict() - masked columns are never read", {
     clean <- run(base)
     wild  <- run(poison(base))
 
-    scores <- c("config_id", "rmse", "rsq", "rpd", "cv_rmse", "cv_rpd")
+    scores <- c("config_id", "rmse", "rsq_trad", "rpd", "cv_rmse", "cv_rpd")
     expect_identical(wild$ev$evaluation$results[, scores], clean$ev$evaluation$results[, scores])
     expect_identical(wild$ft$models$cv_predictions, clean$ft$models$cv_predictions)
     expect_identical(wild$ft$models$results[, c("config_id", "rmse", "rpd", "cv_rmse_mean")],
@@ -1048,18 +1048,18 @@ describe("fit() - member ranking (#50)", {
 
   ## The shared fit's two configurations rank the same on either metric, so
   ## it cannot tell the two rules apart. Here the evaluation's CV and test
-  ## RPDs disagree, and mocked members record the order fit() re-tunes them in.
+  ## RMSEs disagree, and mocked members record the order fit() re-tunes them in.
   it("re-tunes members in cv_<rank_metric> order when the test-set metric disagrees", {
 
     obj <- mfo()
     res <- obj$evaluation$results
 
-    expect_identical(obj$evaluation$rank_metric, "rpd")
+    expect_identical(obj$evaluation$rank_metric, "rmse")
     expect_identical(res$status, c("success", "success"))
 
     ## Best first by CV, worst first by the test set
-    res$cv_rpd <- c(2.0, 1.5)
-    res$rpd    <- c(1.0, 3.0)
+    res$cv_rmse <- c(1.0, 1.5)
+    res$rmse    <- c(3.0, 1.0)
     obj$evaluation$results <- res
 
     seen <- character(0)
@@ -1129,7 +1129,7 @@ describe("fit() - a PCA member stores only the components it uses", {
     cut <- fit_pca_cut()
 
     expect_identical(cut$models$results$best_params[[1]]$num_comp, 1L)
-    expect_false(cut$models$results$degraded)
+    expect_false(cut$models$results$cv_above_test)
     expect_identical(workflows::extract_fit_engine(cut$models$workflows[[1]])$horizons_ncomp, 1L)
 
     test_rows <- rsample::testing(rebuild_split(cut)$split)
@@ -1163,7 +1163,7 @@ describe("fit() - a PCA member stores only the components it uses", {
     expect_identical(predict(cut, new_rows, interval = TRUE),
                      predict(full, new_rows, interval = TRUE))
 
-    metrics <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae", "cv_rmse_mean", "cv_rpd_mean")
+    metrics <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae", "cv_rmse_mean", "cv_rpd_mean")
     expect_identical(cut$models$results[metrics], full$models$results[metrics])
     expect_identical(cut$models$cv_predictions, full$models$cv_predictions)
     expect_identical(cut$models$ad, full$models$ad)
@@ -1294,7 +1294,7 @@ describe("fit() - on two daemons", {
     ## daemons than the one each that the check at the door spends
     expect_gt(mirai::info()[["completed"]], 2L)
 
-    cols <- c("config_id", "status", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+    cols <- c("config_id", "status", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
               "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")
 
     expect_equal(par_fit$models$results[cols], seq_fit$models$results[cols])
@@ -1421,11 +1421,11 @@ fit_header <- function(obj, ...) {
 fake_member <- function(config_row, ...) {
 
   list(
-    config_id = config_row$config_id, status = "success", degraded = FALSE,
-    degraded_reason = NA_character_, fitted_workflow = "fitted workflow",
+    config_id = config_row$config_id, status = "success", cv_above_test = FALSE,
+    cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
     best_params = tibble::tibble(mtry = 2L), warm_start = TRUE, start_grid_size = 2L,
     cv_predictions = NULL,
-    test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+    test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
     cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
     uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_, runtime_secs = 1
   )
@@ -1545,30 +1545,30 @@ describe("fit() - what it reports at its end", {
 
   })
 
-  it("leaves degraded NA when the degradation check could not run, and warns skipped once, naming the members", {
+  it("leaves cv_above_test NA when the CV-above-test check could not run, and warns skipped once, naming the members", {
 
     ## Real fits of the members, several seconds even without the search
     skip_unless_slow_tier()
 
     ## No Bayesian iterations: the search is not what is tested. Verbose, so
-    ## the tree reads a degraded that is NA too
+    ## the tree reads a cv_above_test that is NA too
     obj <- mfo()
     obj$config$tuning$final_bayesian_iter <- 0L
 
     tree <- utils::capture.output(got <- collect_warnings(
       fit(obj, n_best = 2L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
-          control = control_horizons(min_degradation_rows = 50L, verbose = TRUE)),
+          control = control_horizons(min_cv_above_test_rows = 50L, verbose = TRUE)),
       "."
     ))
     res <- got$value$models$results
 
-    expect_false(any(grepl("DEGRADED", tree, fixed = TRUE)))
+    expect_false(any(grepl("CV above test", tree, fixed = TRUE)))
     expect_true(any(grepl("Successful: 2 / 2", tree, fixed = TRUE)))
     w   <- got$warnings[vapply(got$warnings, inherits, logical(1), "horizons_warning_skipped")]
-    why <- "The degradation check did not run: the test set has"
+    why <- "The CV-above-test check did not run: the test set has"
 
-    expect_identical(res$degraded, c(NA, NA))
-    expect_identical(res$degraded_reason, c(NA_character_, NA_character_))
+    expect_identical(res$cv_above_test, c(NA, NA))
+    expect_identical(res$cv_above_test_reason, c(NA_character_, NA_character_))
     expect_true(all(vapply(res$warnings, function(x) any(startsWith(x, why)), logical(1))))
 
     expect_length(w, 1L)
@@ -1801,16 +1801,16 @@ describe("fit() - the progress tree", {
     ## so the members run and print in the order below
     obj <- rank_configs_as(mfo(), c("cfg_001", "cfg_002"))
 
-    ## The runner's results for the two members: one that succeeded, degraded
+    ## The runner's results for the two members: one that succeeded, flagged CV above test
     ## and warned, and one that failed. The fitted workflow is a stand-in;
     ## nothing past the validator, which does not check its class, reads it.
     members <- list(
       cfg_001 = list(
-        config_id = "cfg_001", status = "success", degraded = TRUE,
-        degraded_reason = "test RPD 1.100 (95% bootstrap interval [0.900, 1.300], 12 test rows) is below the CV mean RPD 2.000",
+        config_id = "cfg_001", status = "success", cv_above_test = TRUE,
+        cv_above_test_reason = "test RPD 1.100 (95% bootstrap interval [0.900, 1.300], 12 test rows) is below the CV mean RPD 2.000",
         fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
         warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq = 0.61,
+        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61,
                                       ccc = 0.72, rpd = 1.1, mae = 0.41),
         cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.4567, 2.0),
                                     std_err = c(0.0321, 0.1234)),
@@ -1818,7 +1818,7 @@ describe("fit() - the progress tree", {
         error_message = NA_character_, runtime_secs = 12.34
       ),
       cfg_002 = list(
-        config_id = "cfg_002", status = "failed", degraded = NA, degraded_reason = NA_character_,
+        config_id = "cfg_002", status = "failed", cv_above_test = NA, cv_above_test_reason = NA_character_,
         fitted_workflow = NULL, best_params = NULL, warm_start = TRUE, start_grid_size = 2L,
         cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL, uq = NULL, ad = NULL,
         warnings = NULL, error_message = "Warm-start tuning failed: mocked", runtime_secs = 3.4
@@ -1857,15 +1857,15 @@ describe("fit() - the progress tree", {
 
     members <- list(
       cfg_001 = list(
-        config_id = "cfg_001", status = "success", degraded = FALSE, degraded_reason = NA_character_,
+        config_id = "cfg_001", status = "success", cv_above_test = FALSE, cv_above_test_reason = NA_character_,
         fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
         warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
+        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
         cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.4567, 2.0), std_err = c(0.0321, 0.1234)),
         uq = NULL, ad = NULL, warnings = "The final fit warned", error_message = NA_character_, runtime_secs = 12.34
       ),
       cfg_002 = list(
-        config_id = "cfg_002", status = "failed", degraded = NA, degraded_reason = NA_character_,
+        config_id = "cfg_002", status = "failed", cv_above_test = NA, cv_above_test_reason = NA_character_,
         fitted_workflow = NULL, best_params = NULL, warm_start = TRUE, start_grid_size = 2L,
         cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL, uq = NULL, ad = NULL,
         warnings = NULL, error_message = "Warm-start tuning failed: mocked", runtime_secs = 3.4
@@ -1921,10 +1921,10 @@ describe("fit() - its door on daemons", {
     obj <- mfo()
 
     member <- function(id) list(
-      config_id = id, status = "success", degraded = FALSE, degraded_reason = NA_character_,
+      config_id = id, status = "success", cv_above_test = FALSE, cv_above_test_reason = NA_character_,
       fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
       warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 2.0), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_, runtime_secs = 1
     )
@@ -1970,10 +1970,10 @@ describe("fit() - its door on daemons", {
 
 
 ## =========================================================================
-## check_degradation(): a bootstrap interval for the test RPD (#119, #77)
+## check_cv_above_test(): a bootstrap interval for the test RPD (#119, #77)
 ## =========================================================================
 
-describe("check_degradation()", {
+describe("check_cv_above_test()", {
 
   ## 48 test rows from a healthy fit: the point RPD (2.93) sits below the old
   ## cv_mean - 2 * cv_se band (3.389), but its bootstrap interval reaches the
@@ -1991,37 +1991,41 @@ describe("check_degradation()", {
   it("does not flag a healthy fit whose point estimate falls below the old band", {
 
     expect_lt(rpd_vec(truth, healthy), 3.627 - 2 * 0.119)
-    expect_false(check_degradation(cv_119, truth, healthy)$degraded)
+    expect_false(check_cv_above_test(cv_119, truth, healthy)$cv_above_test)
 
   })
 
   it("flags a fit whose whole bootstrap interval lies below the CV mean", {
 
-    out <- check_degradation(cv_4, truth, poor)
+    out <- check_cv_above_test(cv_4, truth, poor)
 
-    expect_true(out$degraded)
+    expect_true(out$cv_above_test)
     expect_match(out$reason, "95% bootstrap interval", fixed = TRUE)
     expect_match(out$reason, "48 test rows", fixed = TRUE)
     expect_match(out$reason, "below the CV mean RPD 4.000", fixed = TRUE)
+
+    ## The test RPD leads, then its interval and its rows; the CV mean ends it
+    expect_match(out$reason, paste0("^test RPD [0-9.]+ \\(95% bootstrap interval \\[[0-9.]+, [0-9.]+\\], ",
+                                    "48 test rows\\) is below the CV mean RPD 4\\.000$"))
 
   })
 
   it("takes its minimum number of test rows from min_n", {
 
     ## Twelve of the poor fit's test rows: flagged at a minimum of 10, not at 20
-    expect_true(check_degradation(cv_4, truth[1:12], poor[1:12])$degraded)
-    expect_identical(check_degradation(cv_4, truth[1:12], poor[1:12], min_n = 20L)$degraded, NA)
+    expect_true(check_cv_above_test(cv_4, truth[1:12], poor[1:12])$cv_above_test)
+    expect_identical(check_cv_above_test(cv_4, truth[1:12], poor[1:12], min_n = 20L)$cv_above_test, NA)
 
   })
 
-  it("draws its bootstrap from the stream it is given, which the member's degradation stage seeds", {
+  it("draws its bootstrap from the stream it is given, which the member's cv_above_test stage seeds", {
 
     ## The stage's stream gives one interval whatever the caller's, the
     ## L'Ecuyer-CMRG kind a parallel worker runs included; another root gives
     ## another. fit_single_config() runs the check in this stage
     ## (test-fit-single-config.R).
     in_stage <- function(root) {
-      with_unit_seed(root, c("fit", "cfg", "degradation"), check_degradation(cv_4, truth, poor))
+      with_unit_seed(root, c("fit", "cfg", "cv_above_test"), check_cv_above_test(cv_4, truth, poor))
     }
 
     first  <- withr::with_seed(1, in_stage(7L))
@@ -2029,16 +2033,16 @@ describe("check_degradation()", {
     worker <- withr::with_seed(3, .rng_kind = "L'Ecuyer-CMRG", in_stage(7L))
     other  <- withr::with_seed(1, in_stage(8L))
 
-    expect_true(first$degraded)
+    expect_true(first$cv_above_test)
     expect_identical(second, first)
     expect_identical(worker, first)
     expect_false(identical(other$reason, first$reason))
 
     ## Outside a stage, the stream decides
-    expect_identical(withr::with_seed(9, check_degradation(cv_4, truth, poor)),
-                     withr::with_seed(9, check_degradation(cv_4, truth, poor)))
-    expect_false(identical(withr::with_seed(9, check_degradation(cv_4, truth, poor))$reason,
-                           withr::with_seed(10, check_degradation(cv_4, truth, poor))$reason))
+    expect_identical(withr::with_seed(9, check_cv_above_test(cv_4, truth, poor)),
+                     withr::with_seed(9, check_cv_above_test(cv_4, truth, poor)))
+    expect_false(identical(withr::with_seed(9, check_cv_above_test(cv_4, truth, poor))$reason,
+                           withr::with_seed(10, check_cv_above_test(cv_4, truth, poor))$reason))
 
   })
 
@@ -2051,9 +2055,9 @@ describe("check_degradation()", {
     ## the draws.
     tied <- c(rep(5, 8), 6, 9)
 
-    out <- check_degradation(cv_4, tied, tied + c(1, -1, 1, -1, 1, -1, 1, -1, 1, -1))
+    out <- check_cv_above_test(cv_4, tied, tied + c(1, -1, 1, -1, 1, -1, 1, -1, 1, -1))
 
-    expect_true(out$degraded)
+    expect_true(out$cv_above_test)
     expect_match(out$reason, "95% bootstrap interval [0.000, ", fixed = TRUE)
 
   })
@@ -2070,8 +2074,8 @@ describe("check_degradation()", {
     p10 <- t10 + c(rep(0, 9), 30)
     out <- NULL
 
-    expect_no_error(out <- withr::with_seed(1, check_degradation(cv_4, t10, p10)))
-    expect_false(out$degraded)
+    expect_no_error(out <- withr::with_seed(1, check_cv_above_test(cv_4, t10, p10)))
+    expect_false(out$cv_above_test)
 
   })
 
@@ -2084,48 +2088,48 @@ describe("check_degradation()", {
 
   it("compares within the fences when the rows were trimmed", {
 
-    out <- check_degradation(cv_4, t_fenced, p_fenced, response_fences = fences)
+    out <- check_cv_above_test(cv_4, t_fenced, p_fenced, response_fences = fences)
 
-    expect_false(out$degraded)
+    expect_false(out$cv_above_test)
     expect_true(is.na(out$reason))
 
   })
 
   it("says the comparison was within the fences when it flags", {
 
-    out <- check_degradation(cv_4, t_fenced, rep(15, 32), response_fences = fences)
+    out <- check_cv_above_test(cv_4, t_fenced, rep(15, 32), response_fences = fences)
 
-    expect_true(out$degraded)
+    expect_true(out$cv_above_test)
     expect_match(out$reason, "30 test rows of 32 within the training fences [0, 30]",
                  fixed = TRUE)
 
   })
 
-  ## A check that cannot run leaves degraded NA, not FALSE, with why; the
+  ## A check that cannot run leaves cv_above_test NA, not FALSE, with why; the
   ## reason stays the record of a TRUE flag
   cannot_run <- function(out, cause) {
-    expect_identical(out$degraded, NA)
+    expect_identical(out$cv_above_test, NA)
     expect_identical(out$reason, NA_character_)
     expect_identical(out$cause, cause)
   }
 
   it("does not run with too few test rows to bootstrap, and says so", {
 
-    cannot_run(check_degradation(cv_4, truth[1:5], poor[1:5]),
-               "the test set has 5 usable rows, fewer than the 10 it bootstraps from (`min_degradation_rows`)")
+    cannot_run(check_cv_above_test(cv_4, truth[1:5], poor[1:5]),
+               "the test set has 5 usable rows, fewer than the 10 it bootstraps from (`min_cv_above_test_rows`)")
 
-    cannot_run(check_degradation(cv_4, truth[1], poor[1]),
-               "the test set has 1 usable row, fewer than the 10 it bootstraps from (`min_degradation_rows`)")
+    cannot_run(check_cv_above_test(cv_4, truth[1], poor[1]),
+               "the test set has 1 usable row, fewer than the 10 it bootstraps from (`min_cv_above_test_rows`)")
 
-    cannot_run(check_degradation(cv_4, t_fenced, rep(15, 32), response_fences = c(lower = 100, upper = 200)),
+    cannot_run(check_cv_above_test(cv_4, t_fenced, rep(15, 32), response_fences = c(lower = 100, upper = 200)),
                paste0("the test set has 0 usable rows of 32 within the training fences [100, 200], ",
-                      "fewer than the 10 it bootstraps from (`min_degradation_rows`)"))
+                      "fewer than the 10 it bootstraps from (`min_cv_above_test_rows`)"))
 
   })
 
   it("does not run when the test outcomes are constant, and says so", {
 
-    cannot_run(check_degradation(cv_4, rep(5, 20), stats::rnorm(20, 5)),
+    cannot_run(check_cv_above_test(cv_4, rep(5, 20), stats::rnorm(20, 5)),
                "the test outcomes are constant, so their RPD says nothing about the fit")
 
   })
@@ -2136,7 +2140,7 @@ describe("check_degradation()", {
     na_rpd <- tibble::tibble(.metric = "rpd", mean = NA_real_, std_err = NA_real_)
 
     for (cv in list(no_rpd, na_rpd)) {
-      cannot_run(check_degradation(cv, truth, poor),
+      cannot_run(check_cv_above_test(cv, truth, poor),
                  "there is no finite cross-validated RPD to compare the test RPD with")
     }
 
@@ -2146,7 +2150,7 @@ describe("check_degradation()", {
 
     local_mocked_bindings(rpd_vec = function(...) NaN)
 
-    cannot_run(check_degradation(cv_4, truth, poor), "the test RPD is not finite")
+    cannot_run(check_cv_above_test(cv_4, truth, poor), "the test RPD is not finite")
 
   })
 

@@ -49,7 +49,7 @@ make_eval_config <- function(model             = "rf",
 
 ## Expected columns in the result tibble
 EXPECTED_RESULT_COLS <- c(
-  "config_id", "status", "rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+  "config_id", "status", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
   "best_params", "error_message", "warnings", "runtime_secs"
 )
 
@@ -115,7 +115,7 @@ describe("evaluate_single_config() - success path", {
     result <- esc()
     expect_false(is.na(result$rmse))
     expect_false(is.na(result$rrmse))
-    expect_false(is.na(result$rsq))
+    expect_false(is.na(result$rsq_trad))
     expect_false(is.na(result$ccc))
     expect_false(is.na(result$rpd))
     expect_false(is.na(result$mae))
@@ -125,11 +125,11 @@ describe("evaluate_single_config() - success path", {
   it("records the six cross-validated means at the selected hyperparameters (#50)", {
 
     result  <- esc()
-    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
+    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
 
     expect_true(all(cv_cols %in% names(result)))
 
-    ## rmse / rpd are always defined; rsq / ccc may be NA on a degenerate fold
+    ## rmse / rpd are always defined; ccc may be NA on a degenerate fold
     expect_true(is.finite(result$cv_rmse))
     expect_true(is.finite(result$cv_rpd))
 
@@ -213,7 +213,7 @@ describe("cv_panel_at()", {
     cm    <- tune::collect_metrics(tr)
     cm    <- cm[cm$.config == best$.config, ]
 
-    for (m in c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")) {
+    for (m in names(METRICS)) {
       expect_equal(panel[[paste0("cv_", m)]], cm$mean[cm$.metric == m],
                    info = m)
     }
@@ -222,11 +222,11 @@ describe("cv_panel_at()", {
 
   it("keeps a mean only when it covers every fold, given the folds drawn", {
 
-    ## rsq undefined on one fold (constant predictions there): the mean over
+    ## ccc undefined on one fold (constant predictions there): the mean over
     ## the other two is left out rather than ranked on
     per_fold <- tune::collect_metrics(tr, summarize = FALSE)
     mine     <- per_fold$.config == best$.config
-    per_fold$.estimate[mine & per_fold$.metric == "rsq" & per_fold$id == "Fold1"] <- NA_real_
+    per_fold$.estimate[mine & per_fold$.metric == "ccc" & per_fold$id == "Fold1"] <- NA_real_
 
     real_metrics <- tune::collect_metrics
     local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
@@ -235,12 +235,139 @@ describe("cv_panel_at()", {
 
     panel <- cv_panel_at(tr, best, n_folds = 3L)
 
-    expect_true(is.na(panel$cv_rsq))
+    expect_true(is.na(panel$cv_ccc))
     expect_equal(panel$cv_rmse, mean(per_fold$.estimate[mine & per_fold$.metric == "rmse"]))
 
     ## Without the folds drawn, the mean over the folds with a value is kept
-    expect_equal(cv_panel_at(tr, best)$cv_rsq,
-                 mean(per_fold$.estimate[mine & per_fold$.metric == "rsq"], na.rm = TRUE))
+    expect_equal(cv_panel_at(tr, best)$cv_ccc,
+                 mean(per_fold$.estimate[mine & per_fold$.metric == "ccc"], na.rm = TRUE))
+
+  })
+
+  it("keeps rsq_trad over every fold where ccc is undefined, and records a mean that is not finite as NA", {
+
+    ## A fold whose predictions are constant leaves ccc undefined and
+    ## rsq_trad defined: 0 when they sit at the measured values' mean
+    per_fold <- tune::collect_metrics(tr, summarize = FALSE)
+    mine     <- per_fold$.config == best$.config
+    flat     <- mine & per_fold$id == "Fold1"
+    per_fold$.estimate[flat & per_fold$.metric == "ccc"]      <- NA_real_
+    per_fold$.estimate[flat & per_fold$.metric == "rsq_trad"] <- 0
+
+    real_metrics <- tune::collect_metrics
+    local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune")
+
+    panel <- cv_panel_at(tr, best, n_folds = 3L)
+
+    expect_true(is.na(panel$cv_ccc))
+    expect_equal(panel$cv_rsq_trad, mean(per_fold$.estimate[mine & per_fold$.metric == "rsq_trad"]))
+    expect_identical(
+      cv_na_line(sub("^cv_", "", names(panel)[is.na(unlist(panel))]), length(panel)),
+      "Cross-validated ccc is NA: it could not be computed on every fold, and a cross-validated mean is kept only over every fold."
+    )
+
+    ## A fold whose measured values are constant gives an rsq_trad of -Inf
+    ## (SST is 0), which is no value, so there is no mean over every fold
+    per_fold$.estimate[mine & per_fold$id == "Fold2" & per_fold$.metric == "rsq_trad"] <- -Inf
+
+    expect_true(is.na(cv_panel_at(tr, best, n_folds = 3L)$cv_rsq_trad))
+
+  })
+
+  it("leaves out of the choice a candidate without the choosing metric on every fold, and only under that metric", {
+
+    ## The candidate best by ccc is undefined on one fold, as ccc is on a fold
+    ## whose predictions are constant; its RMSE is there on every fold
+    by_ccc   <- tune::show_best(tr, metric = "ccc", n = Inf)$.config
+    per_fold <- tune::collect_metrics(tr, summarize = FALSE)
+    per_fold$.estimate[per_fold$.config == by_ccc[1] & per_fold$.metric == "ccc" & per_fold$id == "Fold1"] <- NA_real_
+
+    real_metrics <- tune::collect_metrics
+    local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune")
+
+    expect_false(by_ccc[1] %in% complete_configs(tr, "ccc", 3L))
+    expect_true(by_ccc[1] %in% complete_configs(tr, "rmse", 3L))
+    expect_identical(select_complete(tr, "ccc", 3L)$.config, by_ccc[2])
+
+    ## The row's note names the metric, and why it can be missing
+    expect_identical(
+      incomplete_note(tr, "ccc", 3L, n_grid = 2L),
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by ccc (ccc is undefined on a fold whose predictions or measured values are all the same)."
+    )
+    expect_null(incomplete_note(tr, "rmse", 3L, n_grid = 2L))
+
+  })
+
+  it("words the fold rule naming the metric, whichever it is, and saying why for the three that can be undefined on a fold the fit predicted", {
+
+    words <- lapply(names(METRICS), fold_rule_words)
+
+    expect_identical(vapply(words, `[[`, character(1), "scored"),
+                     paste0("scored on every fold by ", names(METRICS)))
+    expect_identical(
+      stats::setNames(lapply(words, `[[`, "why"), names(METRICS)),
+      list(rmse     = NULL,
+           rrmse    = "rrmse is undefined on a fold whose measured values average 0",
+           rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same",
+           ccc      = "ccc is undefined on a fold whose predictions or measured values are all the same",
+           rpd      = NULL,
+           mae      = NULL)
+    )
+
+  })
+
+  it("counts a fold whose value is not finite as a fold without it, and names why rsq_trad can be missing", {
+
+    ## The candidate best by rsq_trad has -Inf on one fold, as on a fold whose
+    ## measured values are all the same (SST is 0); every other value is there
+    by_rsq   <- tune::show_best(tr, metric = "rsq_trad", n = Inf)$.config
+    per_fold <- tune::collect_metrics(tr, summarize = FALSE)
+    per_fold$.estimate[per_fold$.config == by_rsq[1] & per_fold$.metric == "rsq_trad" &
+                         per_fold$id == "Fold2"] <- -Inf
+
+    real_metrics <- tune::collect_metrics
+    local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune")
+
+    expect_false(by_rsq[1] %in% complete_configs(tr, "rsq_trad", 3L))
+    expect_true(by_rsq[1] %in% complete_configs(tr, "rmse", 3L))
+    expect_identical(select_complete(tr, "rsq_trad", 3L)$.config, by_rsq[2])
+    expect_identical(
+      incomplete_note(tr, "rsq_trad", 3L, n_grid = 2L),
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rsq_trad (rsq_trad is undefined on a fold whose measured values are all the same)."
+    )
+
+  })
+
+  it("under debug, leaves out a candidate without the choosing metric on a fold it was scored on, and stops for one with no predictions on a fold", {
+
+    by_ccc   <- tune::show_best(tr, metric = "ccc", n = Inf)$.config
+    per_fold <- tune::collect_metrics(tr, summarize = FALSE)
+    fold_1   <- per_fold$.config == by_ccc[1] & per_fold$id == "Fold1"
+    per_fold$.estimate[fold_1 & per_fold$.metric == "ccc"] <- NA_real_
+
+    real_metrics <- tune::collect_metrics
+    local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune")
+
+    ## ccc undefined on a fold the fit predicted is the fold rule's to leave
+    ## out, not a failure for debug to stop on
+    kept <- tryCatch(rank_complete(tr, "ccc", 3L, debug = TRUE),
+                     horizons_error_run = function(e) conditionMessage(e))
+    expect_identical(if (is.data.frame(kept)) kept$.config else kept, by_ccc[2])
+
+    ## A fold with no predictions leaves every metric missing, rmse included:
+    ## a fit that failed there, which debug stops on
+    per_fold$.estimate[fold_1] <- NA_real_
+
+    err <- expect_error(rank_complete(tr, "ccc", 3L, debug = TRUE), class = "horizons_error_run")
+    expect_match(conditionMessage(err), "a candidate was not scored on every fold", fixed = TRUE)
 
   })
 
@@ -256,8 +383,8 @@ describe("cv_panel_at()", {
       out
     }, .package = "tune")
 
-    expect_setequal(complete_configs(tr, 3L), unique(tune::collect_metrics(tr)$.config))
-    expect_null(incomplete_note(tr, 3L, n_grid = 2L))
+    expect_setequal(complete_configs(tr, "rmse", 3L), unique(tune::collect_metrics(tr)$.config))
+    expect_null(incomplete_note(tr, "rmse", 3L, n_grid = 2L))
     expect_true(is.finite(cv_panel_at(tr, best, n_folds = 3L)$cv_rmse))
 
   })
@@ -285,12 +412,12 @@ describe("cv_panel_at()", {
 
     expect_null(cv_na_line(character(0), 6L))
     expect_identical(
-      cv_na_line("rsq", 6L),
-      "Cross-validated rsq is NA: it could not be computed on every fold, and a cross-validated mean is kept only over every fold."
+      cv_na_line("ccc", 6L),
+      "Cross-validated ccc is NA: it could not be computed on every fold, and a cross-validated mean is kept only over every fold."
     )
-    expect_match(cv_na_line(c("rsq", "ccc"), 6L), "^Cross-validated rsq and ccc are NA: they could not")
+    expect_match(cv_na_line(c("rsq_trad", "ccc"), 6L), "^Cross-validated rsq_trad and ccc are NA: they could not")
     expect_identical(
-      cv_na_line(c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"), 6L),
+      cv_na_line(c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"), 6L),
       "CV metrics at the selected hyperparameters could not be recovered; cv_* columns are NA."
     )
 
@@ -305,19 +432,53 @@ describe("cv_panel_at()", {
 
   })
 
-  it("returns the six columns, all NA, rather than erroring when the lookup is impossible", {
+  it("returns a column per metric, all NA, rather than erroring when the lookup is impossible", {
 
     ## The same one-row shape as a panel that was looked up, so the row is
     ## built the same way either way
     all_na <- tibble::as_tibble(stats::setNames(
-      as.list(rep(NA_real_, 6)),
-      paste0("cv_", c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
+      as.list(rep(NA_real_, length(METRICS))),
+      paste0("cv_", names(METRICS))
     ))
 
     expect_identical(cv_panel_at(NULL, best), all_na)
     expect_identical(cv_panel_at(tr, best[, setdiff(names(best), ".config")]), all_na)
     expect_identical(cv_panel_at(tr, best[0, ]), all_na)
     expect_identical(cv_panel_at(tr, NULL), all_na)
+
+  })
+
+})
+
+## =========================================================================
+## The rows that are not scored carry the columns of the rows that are
+## =========================================================================
+## A configuration's row has a test column and a cv_ column per metric of
+## METRICS, in its order, whether it was scored, failed, or is a cold start's
+## unmeasured row, so the rows bind into one table and a metric added to the
+## constant reaches every one of them.
+
+describe("the metric columns of every kind of results row", {
+
+  test_cols <- names(METRICS)
+  cv_cols   <- paste0("cv_", names(METRICS))
+
+  metric_cols_of <- function(row) names(row)[names(row) %in% c(test_cols, cv_cols)]
+
+  it("gives a failed row, a cold start's row and the CV panel one test column and one cv_ column per metric", {
+
+    failed <- create_failed_result("cfg_001", "The engine failed.")
+    expect_identical(metric_cols_of(failed), c(test_cols, cv_cols))
+    expect_true(all(vapply(failed[c(test_cols, cv_cols)], identical, logical(1), NA_real_)))
+
+    ## fit()'s cold start writes the row evaluate() would have, unmeasured
+    obj  <- make_eval_object(n = 40, n_configs = 1)
+    cold <- cold_start_evaluation(obj, NULL, 42L, log_open("fit"))$evaluation$results
+    expect_identical(metric_cols_of(cold), c(test_cols, cv_cols))
+    expect_identical(names(cold), setdiff(names(failed), "scoring_schema"))
+
+    ## The panel a scored row's cv_ columns are read from, looked up or not
+    expect_identical(names(cv_panel_at(NULL, NULL)), cv_cols)
 
   })
 
@@ -435,11 +596,11 @@ describe("evaluate_single_config() - failure paths", {
 
     expect_true(is.na(result$rmse))
     expect_true(is.na(result$rpd))
-    expect_true(is.na(result$rsq))
+    expect_true(is.na(result$rsq_trad))
     expect_true(all(EXPECTED_RESULT_COLS %in% names(result)))
 
     ## cv_* columns exist on failure too, as NA, so bind_rows() is clean
-    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
+    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
     expect_true(all(cv_cols %in% names(result)))
     expect_true(all(is.na(unlist(result[cv_cols]))))
 
@@ -491,7 +652,7 @@ describe("evaluate_single_config() - pruning", {
 
     ## Pruned configs still get last_fit metrics — they just skip Bayesian
     expect_false(is.na(result$rmse))
-    expect_false(is.na(result$rsq))
+    expect_false(is.na(result$rsq_trad))
 
   })
 
@@ -574,6 +735,152 @@ describe("evaluate_single_config() - the prune gate under the fold rule (#101)",
 
 
 ## =========================================================================
+## The metric it is given chooses the hyperparameters
+## =========================================================================
+## One metric tunes and ranks: it leads the metric set the search optimizes,
+## it chooses among the candidates with it on every fold, and with none the
+## configuration fails, naming it. The grid's folds are scored by hand here,
+## so the metrics can disagree on purpose.
+
+describe("evaluate_single_config() - the metric it is given chooses the hyperparameters", {
+
+  setup <- make_eval_setup()
+
+  ## A grid of two candidates, its per-fold metrics rewritten by `score`
+  ## (one fold's metrics and the fold's position) before anything reads them
+  run_scored <- function(metric, score, ...) {
+
+    real_grid <- tune::tune_grid
+    local_mocked_bindings(tune_grid = function(...) {
+      res <- real_grid(...)
+      for (f in seq_len(nrow(res))) res$.metrics[[f]] <- score(res$.metrics[[f]], f)
+      res
+    }, .package = "tune")
+
+    suppressWarnings(evaluate_single_config(
+      config_row    = make_eval_config(),
+      split         = setup$split,
+      cv_folds      = setup$folds,
+      role_map      = setup$role_map,
+      grid_size     = 2,
+      bayesian_iter = 0,
+      prune         = FALSE,
+      seed          = 42L,
+      metric        = metric,
+      ...
+    ))
+
+  }
+
+  it("takes the candidate best on the metric it is given, where RMSE and RPD disagree", {
+
+    ## On every fold the first candidate has the lower RMSE and the second
+    ## the higher RPD
+    disagree <- function(m, f) {
+      cand <- match(m$.config, sort(unique(m$.config)))
+      m$.estimate[m$.metric == "rmse"] <- c(1, 2)[cand[m$.metric == "rmse"]]
+      m$.estimate[m$.metric == "rpd"]  <- c(1, 3)[cand[m$.metric == "rpd"]]
+      m
+    }
+
+    by_rmse <- run_scored("rmse", disagree)
+    by_rpd  <- run_scored("rpd", disagree)
+
+    expect_identical(c(by_rmse$status, by_rpd$status), c("success", "success"))
+    expect_equal(c(by_rmse$cv_rmse, by_rmse$cv_rpd), c(1, 1))
+    expect_equal(c(by_rpd$cv_rmse, by_rpd$cv_rpd), c(2, 3))
+    expect_false(identical(by_rmse$best_params[[1]]$.config, by_rpd$best_params[[1]]$.config))
+
+  })
+
+  it("hands the Bayesian search the whole metric set, led by the metric it is given", {
+
+    seen <- list()
+    local_mocked_bindings(bayes_search = function(..., initial, metrics) {
+      seen[[length(seen) + 1L]] <<- names(attributes(metrics)$metrics)
+      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+    })
+
+    for (m in c("ccc", DEFAULT_METRIC)) {
+      suppressWarnings(evaluate_single_config(
+        config_row = make_eval_config(), split = setup$split, cv_folds = setup$folds,
+        role_map = setup$role_map, grid_size = 2, bayesian_iter = 5, seed = 42L, metric = m
+      ))
+    }
+
+    expect_identical(seen, list(c("ccc", setdiff(names(METRICS), "ccc")),
+                                c(DEFAULT_METRIC, setdiff(names(METRICS), DEFAULT_METRIC))))
+
+  })
+
+  it("fails a configuration with no grid candidate that has the metric on every fold, naming the metric and why", {
+
+    ## ccc undefined on the first fold for every candidate, as on a fold whose
+    ## predictions are constant
+    no_ccc <- function(m, f) {
+      if (f == 1) m$.estimate[m$.metric == "ccc"] <- NA_real_
+      m
+    }
+
+    row <- run_scored("ccc", no_ccc)
+
+    expect_identical(row$status, "failed")
+    expect_match(row$error_message,
+                 "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions or measured values are all the same",
+                 fixed = TRUE)
+    expect_identical(row$cv_ccc, NA_real_)
+
+    ## The same grid under RMSE chooses: the fold rule reads the metric that
+    ## chooses, and the row's ccc is NA, which its line says
+    ok <- run_scored("rmse", no_ccc)
+
+    expect_identical(ok$status, "success")
+    expect_identical(ok$cv_ccc, NA_real_)
+    expect_match(ok$warnings[[1]], "Cross-validated ccc is NA", fixed = TRUE, all = FALSE)
+
+  })
+
+  it("fails a configuration whose grid candidates have the metric on no fold at all, naming the metric and why", {
+
+    ## ccc undefined on every fold for every candidate, as for a model that
+    ## predicts a constant: tune's own ranking has no candidate left to read
+    never_ccc <- function(m, f) {
+      m$.estimate[m$.metric == "ccc"] <- NA_real_
+      m
+    }
+
+    row <- run_scored("ccc", never_ccc)
+
+    expect_identical(row$status, "failed")
+    expect_match(row$error_message,
+                 "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions or measured values are all the same",
+                 fixed = TRUE)
+    expect_identical(row$class, "horizons_error_run")
+
+  })
+
+  it("fails a configuration whose every candidate has an rsq_trad of -Inf on a fold, naming the metric and why", {
+
+    ## One fold's measured values all the same: SST is 0 there, so every
+    ## candidate's rsq_trad is -Inf on it, which is no value to compare on
+    flat_fold <- function(m, f) {
+      if (f == 1) m$.estimate[m$.metric == "rsq_trad"] <- -Inf
+      m
+    }
+
+    row <- run_scored("rsq_trad", flat_fold)
+
+    expect_identical(row$status, "failed")
+    expect_match(row$error_message,
+                 "no grid candidate was scored on every fold by rsq_trad: rsq_trad is undefined on a fold whose measured values are all the same",
+                 fixed = TRUE)
+    expect_identical(row$cv_rsq_trad, NA_real_)
+
+  })
+
+})
+
+## =========================================================================
 ## A Bayesian search that proposes a grid point again
 ## =========================================================================
 ## tune pools the folds of candidates with equal hyperparameters, so both the
@@ -627,7 +934,7 @@ describe("evaluate_single_config() - a Bayesian search that repeats a grid point
 
     chosen <- select_complete(bayes, "rmse", 5L)
     expect_identical(chosen$.config, tune::select_best(bayes, metric = "rmse")$.config)
-    expect_null(incomplete_note(bayes, 5L, n_grid = nrow(grid)))
+    expect_null(incomplete_note(bayes, "rmse", 5L, n_grid = nrow(grid)))
     expect_false(anyNA(unlist(cv_panel_at(bayes, chosen, 5L)[c("cv_rmse", "cv_rpd")])))
 
   })
@@ -1062,7 +1369,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     ## Both iterations' candidates, beside the grid's three
     expect_equal(result$status, "success")
     expect_true(any(grepl(
-      "2 of 5 candidates were left out of the choice of hyperparameters, not being scored on every fold.",
+      "2 of 5 candidates were left out of the choice of hyperparameters, not being scored on every fold by rmse.",
       result$warnings[[1]], fixed = TRUE
     )))
 
@@ -1093,7 +1400,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     expect_equal(result$status, "success")
     expect_true(any(grepl("The Bayesian search failed", result$warnings[[1]], fixed = TRUE)))
     expect_true(any(grepl(
-      "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold.",
+      "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse.",
       result$warnings[[1]], fixed = TRUE
     )))
 
@@ -1526,13 +1833,13 @@ build_esc_mocked <- function() {
     ## rows have both a truth and a prediction; the runner calls it for the
     ## test rows only
     compute_original_scale_metrics = function(...) {
-      tibble::tibble(.metric    = c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"),
+      tibble::tibble(.metric    = c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"),
                      .estimator = "standard", .estimate = NA_real_, n = 1L)
     },
-    ## Two correlations undefined on a fold, as with constant predictions
-    ## there; the other four covered every fold
+    ## ccc undefined on a fold, as with constant predictions there; the
+    ## other five covered every fold
     cv_panel_at = function(...) {
-      tibble::tibble(cv_rmse = 0.7, cv_rrmse = 35, cv_rsq = NA_real_,
+      tibble::tibble(cv_rmse = 0.7, cv_rrmse = 35, cv_rsq_trad = 0.4,
                      cv_ccc = NA_real_, cv_rpd = 1.1, cv_mae = 0.6)
     }
   )
@@ -1561,8 +1868,8 @@ describe("evaluate_single_config() - a run on parallel_over = 'everything' whose
   it("reports all six test metrics as NA when they cannot be computed, and says why on the row", {
 
     result <- esc_mocked()$result
-    expect_true(all(is.na(unlist(result[c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")]))))
-    expect_true(all(vapply(result[c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")],
+    expect_true(all(is.na(unlist(result[c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae")]))))
+    expect_true(all(vapply(result[c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae")],
                            is.double, logical(1))))
     expect_true(
       "The test-set metrics are NA: 1 test row has both an observed value and a prediction, and they need two." %in%
@@ -1575,8 +1882,8 @@ describe("evaluate_single_config() - a run on parallel_over = 'everything' whose
 
     result <- esc_mocked()$result
 
-    expect_identical(c(result$cv_rsq, result$cv_ccc), c(NA_real_, NA_real_))
-    expect_true(paste0("Cross-validated rsq and ccc are NA: they could not be computed on every fold, ",
+    expect_identical(result$cv_ccc, NA_real_)
+    expect_true(paste0("Cross-validated ccc is NA: it could not be computed on every fold, ",
                        "and a cross-validated mean is kept only over every fold.") %in%
                   result$warnings[[1]])
 

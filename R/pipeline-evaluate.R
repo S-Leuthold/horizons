@@ -3,9 +3,9 @@
 #' @description
 #' Evaluates all model configurations from `configure()` against held-out test
 #' data. Each configuration is tuned via grid search (optionally followed by
-#' Bayesian optimization), evaluated on the test set, and ranked by the
-#' specified metric. The best configuration is stored for downstream use by
-#' `fit()`.
+#' Bayesian optimization), evaluated on the test set, and ranked; one metric
+#' does both the tuning and the ranking. The best configuration is stored for
+#' downstream use by `fit()`.
 #'
 #' @details
 #' The train/test split and the folds are drawn at random over rows,
@@ -15,12 +15,17 @@
 #'
 #' @param x A `horizons_data` object with `config$configs` populated by
 #'   `configure()`.
-#' @param metric Character. Metric for ranking configurations. One of
-#'   `"rpd"`, `"rsq"`, `"rmse"`, `"rrmse"`, `"ccc"`, `"mae"`. Ranking uses
-#'   the cross-validated value of that metric at each config's selected
-#'   hyperparameters (`evaluation$results$cv_<metric>`); the test-set columns
-#'   are reported but never used for selection, so they remain honest
-#'   held-out estimates. Default `"rpd"`.
+#' @param metric Character. The metric that chooses each configuration's
+#'   hyperparameters and ranks the configurations. One of `"rmse"`,
+#'   `"rrmse"`, `"rsq_trad"`, `"ccc"`, `"rpd"`, `"mae"` (see "Metrics").
+#'   The Bayesian search optimizes it, the candidate best on it is kept, and
+#'   the configurations are ranked by its cross-validated value at those
+#'   hyperparameters (`evaluation$results$cv_<metric>`); the test-set
+#'   columns are reported but never used for selection, so they remain
+#'   honest held-out estimates.
+#'   It is recorded as `evaluation$rank_metric`, and [fit()] ranks by it
+#'   unless given another. The prune gate reads RPD whatever it is. Default
+#'   `"rmse"`.
 #' @param prune Logical. If TRUE, skip Bayesian optimization for configs
 #'   whose grid-search RPD falls below `prune_threshold`. When there is no
 #'   Bayesian stage there is nothing to skip, so the config is not pruned:
@@ -57,6 +62,44 @@
 #'   `no_improve`, and refuses any other field that is set. The control it ran with,
 #'   defaults filled in, is recorded as `evaluation$control`.
 #'
+#' @section Metrics:
+#' Each configuration is scored on six metrics, on the outcome's original
+#' scale: on the test set (`evaluation$results$<metric>`) and as the mean
+#' over the cross-validation folds at its chosen hyperparameters
+#' (`cv_<metric>`). [fit()]'s members and [ensemble()] are scored on the
+#' same six.
+#'
+#' * `rmse`: the root mean squared error. Lower is better.
+#' * `rrmse`: the RMSE as a percentage of the mean measured value. Lower is
+#'   better.
+#' * `rsq_trad`: R², 1 - SSE/SST, the sum of squared errors over the sum of
+#'   squares of the measured values about their mean, subtracted from 1
+#'   (yardstick's `rsq_trad()`). Higher is better, and a perfect fit is 1.
+#'   It counts every difference between the predicted and measured values,
+#'   so predictions that are biased (too high or too low by the same amount)
+#'   or compressed (pulled toward the mean) score below 1 even when they are
+#'   perfectly correlated with the measured values, where the squared
+#'   correlation would be 1. It is 0 for predictions no closer than the
+#'   measured values' mean, negative for predictions further off, and `-Inf`
+#'   on a set whose measured values are all the same, since SST is then 0.
+#'   A fold where it is `-Inf` counts as a fold without it, as for any
+#'   metric whose value on a fold is not finite: its cross-validated mean is
+#'   `NA`, and under `metric = "rsq_trad"` a hyperparameter candidate with
+#'   such a fold takes no part in the choice.
+#' * `ccc`: Lin's concordance correlation coefficient, the agreement between
+#'   measured and predicted values. Higher is better. It is undefined (`NA`)
+#'   on a fold whose predictions or measured values are all the same, so
+#'   under `metric = "ccc"` a hyperparameter candidate with such a fold takes
+#'   no part in the choice, and a configuration with no grid candidate that
+#'   has it on every fold fails (see "Failed configurations").
+#' * `rpd`: the standard deviation of the measured values over the RMSE.
+#'   Higher is better; about 1 is no better than predicting the mean.
+#' * `mae`: the mean absolute error. Lower is better.
+#'
+#' `metric` chooses each configuration's hyperparameters and ranks the
+#' configurations. The prune gate (`prune_threshold`) and [fit()]'s
+#' CV-above-test check read RPD whatever `metric` is.
+#'
 #' @section The Bayesian search's stopping rule:
 #' Each configuration's Bayesian search stops once `no_improve` iterations in
 #' a row have not improved on its best (`control_horizons(no_improve = )`,
@@ -81,7 +124,7 @@
 #'   the `id`, `outcome` and `predictor` roles, and the outcome and predictor
 #'   values) and tuned with this run's settings
 #'   (`cv_folds`, `grid_size`, `bayesian_iter`, the tuning ranges and the
-#'   weight budget `max_weights` `configure()` recorded, `prune`,
+#'   weight budget `max_weights` `configure()` recorded, `metric`, `prune`,
 #'   `prune_threshold` when pruning, `seed`,
 #'   `control_horizons(no_improve = )`, and `configure()`'s `sg_window`,
 #'   `pca_threshold` and `outcome_range`), this run's response trim
@@ -432,11 +475,16 @@
 #' words; one that fails only inside the final fit is
 #' reproduced by prepping the recipe once on the training part. A failure
 #' tune keeps only as text (a model's fit failing inside tuning) is
-#' `horizons_error_run`. A hyperparameter candidate scored on fewer
-#' cross-validation folds than were drawn takes no part in the prune gate or
-#' the choice of hyperparameters, and a configuration with no grid candidate
-#' scored on every fold fails; a `cv_*` mean is kept only when it covers
-#' every fold, so every ranked value is on the same folds (#101). A
+#' `horizons_error_run`. A hyperparameter candidate without a value of
+#' `metric` on every cross-validation fold drawn (a fold its model failed
+#' on, or one where the metric is undefined: for `"ccc"` one whose
+#' predictions or measured values are all the same, for `"rsq_trad"` one
+#' whose measured values are all the same, for `"rrmse"` one whose measured
+#' values average 0) takes no part in the choice of hyperparameters, nor one without RPD on
+#' every fold in the prune gate, and a configuration with no grid candidate
+#' that has `metric` on every fold fails, its message naming the metric; a
+#' `cv_*` mean is kept only when it covers every fold, so every ranked value
+#' is on the same folds (#101). A
 #' configuration whose final fit on the training part fails is failed too
 #' (#102). An error that is not the
 #' configuration's own (an input or dependency error, or a bug in horizons)
@@ -552,7 +600,7 @@
 #'
 #' @export
 evaluate <- function(x,
-                     metric          = "rpd",
+                     metric          = "rmse",
                      prune           = TRUE,
                      prune_threshold = 1.0,
                      seed            = NULL,
@@ -859,12 +907,10 @@ evaluate <- function(x,
   ## The data fingerprint says which rows a checkpoint was scored on, not how
   ## it was tuned: the same rows re-run with another grid_size into the same
   ## output_dir resumed the old results silently (#42). This list is the one
-  ## place a setting is added. The metric is absent on purpose: every row
-  ## carries all six cv_ columns and the ranking is recomputed on each run, so
-  ## changing it cannot make a row stale. So is the layout
-  ## (control_horizons(workers_per_config = , optimize_order = )), which the
-  ## results do not depend on. Isolation is recorded below it, for the grids
-  ## it changes.
+  ## place a setting is added. The layout is absent on purpose
+  ## (control_horizons(workers_per_config = , optimize_order = )), since the
+  ## results do not depend on it. Isolation is recorded below it, for the
+  ## grids it changes.
 
   settings <- eval_settings(
     cv_folds        = cv_folds,
@@ -882,6 +928,10 @@ evaluate <- function(x,
     ## (search_budget()) is the package's, not a setting: a change to it
     ## bumps SCORING_SCHEMA, so older rows are re-evaluated
     no_improve      = control$no_improve,
+    ## The metric that chose each row's hyperparameters: a row tuned by
+    ## another holds hyperparameters chosen by it, so a resume under one
+    ## refuses, as under every setting here
+    metric          = metric,
     prune           = prune,
     ## Read only when pruning, so it cannot have changed a row otherwise.
     prune_threshold = if (isTRUE(prune)) prune_threshold else NA_real_,
@@ -1207,6 +1257,7 @@ evaluate <- function(x,
       sg_window       = recipe_cfg$sg_window,
       pca_threshold   = recipe_cfg$pca_threshold,
       outcome_range   = outcome_range,
+      metric          = metric,
       data_fp         = data_fp,
       settings        = settings,
       fold_cache_dir  = abs_run_dir,
@@ -1398,6 +1449,7 @@ evaluate <- function(x,
         tune_ranges     = tune_ranges,
         max_weights     = max_weights,
         no_improve      = control$no_improve,
+        metric          = metric,
         prune           = prune,
         prune_threshold = prune_threshold,
         allow_par       = axis$tune_allow_par,
@@ -1426,7 +1478,7 @@ evaluate <- function(x,
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 Test metrics: ",
             "RPD = ", round(result_row$rpd, 2),
-            ", R\u00B2 = ", round(result_row$rsq, 2),
+            ", R\u00B2 = ", round(result_row$rsq_trad, 2),
             ", RMSE = ", round(result_row$rmse, 3), "\n"
           ))
 
@@ -1439,7 +1491,7 @@ evaluate <- function(x,
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 Test metrics: ",
             "RPD = ", round(result_row$rpd, 2),
-            ", R\u00B2 = ", round(result_row$rsq, 2),
+            ", R\u00B2 = ", round(result_row$rsq_trad, 2),
             ", RMSE = ", round(result_row$rmse, 3), "\n"
           ))
 
@@ -1627,7 +1679,8 @@ evaluate <- function(x,
   if (is.na(best_config_id)) {
 
     ## The lines are rendered already, so each is substituted as text
-    reason <- unranked_reason(all_results, metric, "`evaluate(metric = )` or `fit(metric = )`")
+    reason <- unranked_reason(all_results, metric, "`fit(metric = )`, or `evaluate(metric = )` to tune by it too,",
+                              outcome_range)
 
     log_warning(collector, "skipped", c(
       "No configuration could be ranked, so the evaluation has no {.field best_config}: {reason[1]}",
@@ -1736,7 +1789,7 @@ evaluate <- function(x,
       }
 
       cat(paste0("\u2514\u2500 Best: none, since no ", candidates_were, " has a CV ",
-                 toupper(metric), "\n"))
+                 metric_label(metric), "\n"))
 
     } else {
 
@@ -1747,9 +1800,9 @@ evaluate <- function(x,
 
       cat(paste0(
         "\u2514\u2500 Best: ", best_config_id, " (", best_model, ")",
-        " \u2014 CV ", toupper(metric), " = ",
+        " \u2014 CV ", metric_label(metric), " = ",
         round(best_row[[rank_column]], 3),
-        " (test ", toupper(metric), " = ", round(best_row[[metric]], 3), ")\n"
+        " (test ", metric_label(metric), " = ", round(best_row[[metric]], 3), ")\n"
       ))
 
     }
@@ -3292,15 +3345,20 @@ ranking_candidates <- function(results, metric) {
 #' The ranking metrics for which [ranking_candidates()] holds a row with a
 #' cross-validated value: what `evaluate()` and `fit()` suggest when the one
 #' asked for ranks nothing, so neither suggests a metric that would be
-#' refused the same way.
+#' refused the same way, nor one the outcome range refuses
+#' ([rank_metrics_under()]).
 #'
 #' @param results Tibble of evaluation result rows.
-#' @return Character, a subset of `VALID_RANK_METRICS`.
+#' @param outcome_range `numeric(2)`. The outcome's range, from
+#'   [outcome_range_setting()].
+#' @return Character, a subset of `names(METRICS)`.
 #' @keywords internal
 #' @noRd
-rankable_metrics <- function(results) {
+rankable_metrics <- function(results, outcome_range) {
 
-  VALID_RANK_METRICS[vapply(VALID_RANK_METRICS, function(m) {
+  metrics <- rank_metrics_under(outcome_range)
+
+  metrics[vapply(metrics, function(m) {
     rows <- ranking_candidates(results, m)$rows
     any(!is.na(rows[[paste0("cv_", m)]]))
   }, logical(1))]
@@ -3313,16 +3371,18 @@ rankable_metrics <- function(results) {
 #' @param metric Bare metric name, which ranks nothing.
 #' @param how Character(1). How to rank by another metric, as rendered text,
 #'   e.g. ``"`fit(x, metric = )`"``.
+#' @param outcome_range `numeric(2)`. The outcome's range, which can refuse
+#'   a metric ([rankable_metrics()]).
 #' @return Character, rendered: the reason, then, as `"i"` bullets, where
 #'   pruned rows hold the metric and what to rank by instead.
 #' @keywords internal
 #' @noRd
-unranked_reason <- function(results, metric, how) {
+unranked_reason <- function(results, metric, how, outcome_range) {
 
   candidates  <- ranking_candidates(results, metric)
   rank_column <- paste0("cv_", metric)
   n           <- nrow(candidates$rows)
-  held        <- rankable_metrics(results)
+  held        <- rankable_metrics(results, outcome_range)
 
   ## Pruned rows are ranked only when nothing succeeded, so a value they
   ## hold is not one this ranking could use
@@ -3370,7 +3430,7 @@ unranked_reason <- function(results, metric, how) {
 #' @param results Tibble of evaluation result rows (`evaluation$results`
 #'   shape).
 #' @param metric Bare metric name, e.g. `"rpd"`. Direction comes from
-#'   `HIGHER_BETTER_METRICS`.
+#'   `METRICS`.
 #' @return `results` with unrankable rows removed, ordered best-first.
 #' @keywords internal
 rank_configs_by_cv <- function(results, metric) {
@@ -3386,7 +3446,7 @@ rank_configs_by_cv <- function(results, metric) {
   ## the same winner when two configs tie. In radix order, as the package
   ## sorts ids everywhere, since the default is the locale's collation and a
   ## monitor may run in another locale.
-  key <- if (metric %in% HIGHER_BETTER_METRICS) -vals else vals
+  key <- if (METRICS[[metric]] == "maximize") -vals else vals
 
   results[order(key, results$config_id, method = "radix"), , drop = FALSE]
 
@@ -3730,14 +3790,14 @@ report_small_folds_in_unit <- function(folds, what, consequence) {
 #' @noRd
 check_rank_metric_arg <- function(metric, call = rlang::caller_env()) {
 
-  if (rlang::is_string(metric) && metric %in% VALID_RANK_METRICS) {
+  if (rlang::is_string(metric) && metric %in% names(METRICS)) {
 
     return(invisible(NULL))
 
   }
 
   abort_horizons(c(
-    "{.arg metric} must be one of {.val {VALID_RANK_METRICS}}.",
+    "{.arg metric} must be one of {.val {names(METRICS)}}.",
     "x" = "Got {.val {metric}}."
   ), kind = "input", call = call)
 
@@ -4634,6 +4694,7 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
       tune_ranges      = shared$tune_ranges,
       max_weights      = shared$max_weights,
       no_improve       = shared$no_improve,
+      metric           = shared$metric,
       prune            = shared$prune,
       prune_threshold  = shared$prune_threshold,
       allow_par        = on_inner,

@@ -1440,7 +1440,7 @@ check_outcome_range <- function(x, verb, call = rlang::caller_env()) {
 check_rank_metric_range <- function(metric, outcome_range, verb,
                                     call = rlang::caller_env()) {
 
-  if (!identical(metric, "rrmse") || outcome_range[1] >= 0) {
+  if (!identical(metric, "rrmse") || metric %in% rank_metrics_under(outcome_range)) {
 
     return(invisible(NULL))
 
@@ -1451,8 +1451,26 @@ check_rank_metric_range <- function(metric, outcome_range, verb,
   abort_horizons(c(
     "{.fn {verb}} cannot rank by {.val rrmse} under {.arg outcome_range} {range_text}.",
     "x" = "{.val rrmse} divides the RMSE by the mean outcome, which can be zero or negative when the outcome can be, so a smaller value is not a better model.",
-    "i" = "Rank by {.val rmse}, {.val mae}, {.val rpd}, {.val rsq} or {.val ccc}."
+    "i" = "Rank by {.or {.val {rank_metrics_under(outcome_range)}}}."
   ), kind = "input", call = call)
+
+}
+
+#' The metrics a verb can rank by under an outcome range
+#'
+#' @description
+#' Every metric of `METRICS`, but `rrmse` under a range with a negative
+#' lower bound, which [check_rank_metric_range()] refuses: the one place
+#' that rule is read, so a suggestion of what to rank by never names a
+#' metric the range would refuse.
+#'
+#' @param outcome_range `numeric(2)`.
+#' @return Character, a subset of `names(METRICS)`, in its order.
+#' @keywords internal
+#' @noRd
+rank_metrics_under <- function(outcome_range) {
+
+  if (outcome_range[1] < 0) setdiff(names(METRICS), "rrmse") else names(METRICS)
 
 }
 

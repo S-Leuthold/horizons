@@ -409,7 +409,7 @@ rebuild_split <- function(x, call = rlang::caller_env()) {
     NULL
   }
 
-  ## The fences the rows were trimmed by, for fit()'s degradation check: the
+  ## The fences the rows were trimmed by, for fit()'s CV-above-test check: the
   ## CV runs inside them and the test rows are untrimmed, so the check
   ## compares like with like only within them (see fit_single_config()).
   response_fences <- if (length(trimmed_ids) > 0) {

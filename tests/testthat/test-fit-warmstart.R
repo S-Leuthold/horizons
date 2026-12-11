@@ -561,7 +561,7 @@ make_tune_setup <- function(n = 40, n_wn = 10, seed = 42) {
     folds      = folds,
     wf         = wf,
     param_set  = param_set,
-    metric_set = yardstick::metric_set(yardstick::rmse, yardstick::rsq)
+    metric_set = yardstick::metric_set(yardstick::rmse, yardstick::rsq_trad)
   )
 
 }
@@ -907,7 +907,7 @@ describe("tune_warmstart_bayes() - Bayesian stage", {
     )
     ps   <- workflows::extract_parameter_set_dials(wf)
     grid <- build_warmstart_grid(NULL, ps, max_points = 3L)
-    ms   <- tuning_metric_set("none", metrics = c("rmse", "rsq"))
+    ms   <- tuning_metric_set("none", metrics = c("rmse", "rsq_trad"))
 
     run <- function(caller_seed) {
 
@@ -947,7 +947,7 @@ describe("choose_member_params()", {
   }
 
   incumbent <- tibble::tibble(penalty = 0.1)
-  choose    <- function(incumbent_rmse, ...) choose_member_params(scored(incumbent_rmse), incumbent, 3L, ...)
+  choose    <- function(incumbent_rmse, ...) choose_member_params(scored(incumbent_rmse), incumbent, "rmse", 3L, ...)
 
   it("keeps evaluate()'s point unless the best candidate leads it by more than one of the best's standard errors", {
 
@@ -996,14 +996,103 @@ describe("choose_member_params()", {
 
   })
 
+  it("keeps evaluate()'s point, with no gain, when the best candidate's standard error is not finite", {
+
+    ## No lead can be shown past a margin with no size, so the point stays
+    res <- scored(LEAD_BASE)
+    local_mocked_bindings(rank_complete = function(...) {
+      tibble::tibble(penalty = c(0.2, 0.1), .metric = "rmse", .estimator = "standard",
+                     mean = c(1, 2), n = 3L, std_err = c(NA_real_, 0.1), .config = c("best", "point"))
+    })
+
+    got <- tryCatch(choose_member_params(res, incumbent, "rmse", 3L),
+                    error = function(e) list(error = conditionMessage(e)))
+
+    expect_null(got$error)
+    expect_identical(got$moved, FALSE)
+    expect_identical(got$best_params$.config, "point")
+    expect_identical(got$gain, NA_real_)
+
+  })
+
   it("chooses as select_complete() does, recording no move, with no incumbent", {
 
     res <- scored(LEAD_BASE + 0.5 * LEAD_SE)
-    got <- choose_member_params(res, NULL, 3L)
+    got <- choose_member_params(res, NULL, "rmse", 3L)
 
     expect_identical(got$best_params, select_complete(res, "rmse", 3L))
     expect_identical(got$moved, NA)
     expect_identical(got$gain, NA_real_)
+
+  })
+
+  it("takes the lead in the metric's own direction, so on a metric to maximize it moves past the margin and stays inside it", {
+
+    ## The same grid scored by a metric to maximize: the fold values are the
+    ## RMSE scorer's turned over (10 minus them), so the best candidate is
+    ## penalty 0.2 with the same standard error, and the incumbent trails it
+    ## by the same lead. Read as written for a metric to minimize, the lead
+    ## would be negative and the incumbent would never move.
+    on_rpd <- function(incumbent_rmse) {
+      res <- scored(incumbent_rmse)
+      for (f in seq_len(nrow(res))) {
+        m       <- res$.metrics[[f]]
+        flipped <- m[m$.metric == "rmse", , drop = FALSE]
+        flipped$.metric   <- "rpd"
+        flipped$.estimate <- 10 - flipped$.estimate
+        res$.metrics[[f]] <- dplyr::bind_rows(m, flipped)
+      }
+      attr(res, "metrics") <- yardstick::metric_set(yardstick::rmse, rpd)
+      res
+    }
+
+    moves <- choose_member_params(on_rpd(LEAD_BASE + 1.1 * LEAD_SE), incumbent, "rpd", 3L)
+    expect_true(moves$moved)
+    expect_identical(moves$best_params$penalty, 0.2)
+    expect_equal(moves$gain, 1.1)
+
+    stays <- choose_member_params(on_rpd(LEAD_BASE + 0.9 * LEAD_SE), incumbent, "rpd", 3L)
+    expect_false(stays$moved)
+    expect_identical(stays$best_params$penalty, 0.1)
+    expect_equal(stays$gain, 0.9)
+
+  })
+
+  it("chooses in tune_warmstart_bayes() by the metric it is given, where RPD and RMSE disagree", {
+
+    ## The grid above, scored as before, with each candidate's fold RPDs set
+    ## equal to its fold RMSEs rather than turned over: RPD is maximized, so
+    ## its best candidate is penalty 0.4, RMSE's worst, and evaluate()'s
+    ## point (penalty 0.1) trails it far past the margin
+    grid   <- tibble::tibble(penalty = (1:4) / 10)
+    scores <- list(LEAD_BASE + 1.1 * LEAD_SE, LEAD_BASE, LEAD_BASE + 10, LEAD_BASE + 20)
+    real_grid <- tune::tune_grid
+    local_mocked_bindings(tune_grid = function(...) {
+      res <- set_fold_rmse(real_grid(...), function(row) scores[[match(row$penalty, grid$penalty)]])
+      for (f in seq_len(nrow(res))) {
+        m   <- res$.metrics[[f]]
+        at  <- which(m$.metric == "rpd")
+        by  <- m[m$.metric == "rmse", , drop = FALSE]
+        m$.estimate[at] <- by$.estimate[match(m$.config[at], by$.config)]
+        res$.metrics[[f]] <- m
+      }
+      res
+    }, .package = "tune")
+
+    wf    <- workflows::workflow(mpg ~ ., parsnip::linear_reg(penalty = tune::tune()) |>
+                                   parsnip::set_engine("glmnet"))
+    folds <- withr::with_seed(1, rsample::vfold_cv(mtcars, v = 3))
+
+    got <- tune_warmstart_bayes(wf, folds, grid, workflows::extract_parameter_set_dials(wf),
+                                incumbent     = incumbent,
+                                bayesian_iter = 0L,
+                                metric_set    = yardstick::metric_set(yardstick::rmse, rpd),
+                                metric        = "rpd",
+                                seed          = 42L,
+                                config_id     = "glmnet_rpd")
+
+    expect_identical(got$best_params$penalty, 0.4)
+    expect_true(got$moved)
 
   })
 
@@ -1196,7 +1285,7 @@ describe("bayes_search()", {
                                 parsnip::set_engine("glmnet"))
     ps      <- dials::parameters(list(dials::penalty(c(-3, 0)), dials::mixture(c(0, 1))))
     folds   <- withr::with_seed(3, rsample::vfold_cv(mtcars, v = 3))
-    ms      <- tuning_metric_set("none", metrics = c("rmse", "rsq"))
+    ms      <- tuning_metric_set("none", metrics = c("rmse", "rsq_trad"))
     initial <- withr::with_seed(4, tune::tune_grid(wf, folds, grid = 4, param_info = ps, metrics = ms))
 
     stopped <- bayes_search(workflow = wf, resamples = folds, initial = initial, iter = 20L,

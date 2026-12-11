@@ -23,9 +23,7 @@ describe("create_failed_result()", {
     expect_equal(result$status, "failed")
     expect_equal(result$error_message, "model diverged")
 
-    for (col in c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
-                  "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae",
-                  "runtime_secs")) {
+    for (col in c(names(METRICS), paste0("cv_", names(METRICS)), "runtime_secs")) {
       expect_identical(result[[col]], NA_real_, info = col)
     }
 

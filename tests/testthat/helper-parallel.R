@@ -227,6 +227,7 @@ worker_payload <- function() {
     sg_window       = 13L,
     pca_threshold   = 0.9,
     outcome_range   = c(-Inf, Inf),
+    metric          = DEFAULT_METRIC,
     data_fp         = horizons:::eval_data_fingerprint(rsample::training(split),
                                                        obj$data$role_map),
     settings        = horizons:::eval_settings(sg_window = 13L, pca_threshold = 0.9,

@@ -1617,11 +1617,11 @@ make_valid_eval <- function() {
     config_id = c("cfg_a", "cfg_b"),
     status    = c("success", "success"),
     rmse      = c(1.0, 2.0),  rrmse = c(0.1, 0.2),
-    rsq       = c(0.9, 0.8),  ccc   = c(0.9, 0.8),
+    rsq_trad  = c(0.9, 0.8),  ccc   = c(0.9, 0.8),
     rpd       = c(2.0, 1.5),  mae   = c(0.8, 1.1),
     ## cross-validated means at the selected hyperparameters (#50)
     cv_rmse   = c(1.1, 2.1),  cv_rrmse = c(0.11, 0.21),
-    cv_rsq    = c(0.88, 0.78), cv_ccc  = c(0.88, 0.78),
+    cv_rsq_trad = c(0.88, 0.78), cv_ccc = c(0.88, 0.78),
     cv_rpd    = c(1.9, 1.4),  cv_mae   = c(0.9, 1.2),
     class     = NA_character_,
     ## the prune gate's reading, as prune = FALSE writes it
@@ -2399,7 +2399,7 @@ test_that("validate_horizons_eval rejects a malformed results table", {
   no_rpd <- make_valid_eval()
   no_rpd$evaluation$results$rpd <- NULL
   expect_error(suppressMessages(validate_horizons_eval(no_rpd)),
-               "results must be a data frame with config_id, status, and the six metric columns",
+               "results must be a data frame with config_id, status, and a column per metric",
                fixed = TRUE, class = "horizons_error_validation")
 
   ## Zero rows. An empty table also leaves the configs and best_config
@@ -2422,13 +2422,56 @@ test_that("validate_horizons_eval rejects a malformed results table", {
 
 })
 
-test_that("validate_horizons_eval rejects an unknown rank_metric", {
+test_that("both validators reject an unknown rank_metric in the same words", {
 
-  obj <- make_valid_eval()
-  obj$evaluation$rank_metric <- "banana"
-  expect_error(suppressMessages(validate_horizons_eval(obj)),
-               "rank_metric must be one of: rmse, rrmse, rsq, ccc, rpd, mae",
+  ## The message of the validation error each raises, or what it did instead
+  refusal <- function(validate, obj) {
+    tryCatch({ suppressMessages(validate(obj)); "no error" },
+             horizons_error_validation = function(e) conditionMessage(e))
+  }
+
+  ev  <- make_valid_eval()
+  fit <- make_valid_fit()
+  ev$evaluation$rank_metric <- "banana"
+  fit$models$rank_metric    <- "banana"
+
+  expect_match(refusal(validate_horizons_eval, ev),
+               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+  expect_match(refusal(validate_horizons_fit, fit),
+               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+
+})
+
+test_that("both validators refuse results holding rsq in place of rsq_trad, and a rank_metric of rsq, and take rsq_trad", {
+
+  ## Results with the squared correlation where R² as 1 - SSE/SST now is
+  old_eval <- make_valid_eval()
+  names(old_eval$evaluation$results) <- sub("^(cv_)?rsq_trad$", "\\1rsq", names(old_eval$evaluation$results))
+  expect_error(suppressMessages(validate_horizons_eval(old_eval)),
+               "and a column per metric (rmse, rrmse, rsq_trad, ccc, rpd, mae)",
                fixed = TRUE, class = "horizons_error_validation")
+
+  old_fit <- make_valid_fit()
+  names(old_fit$models$results) <- sub("^rsq_trad$", "rsq", names(old_fit$models$results))
+  expect_error(suppressMessages(validate_horizons_fit(old_fit)),
+               "and a column per metric (rmse, rrmse, rsq_trad, ccc, rpd, mae)",
+               fixed = TRUE, class = "horizons_error_validation")
+
+  ## rsq is no metric of the set; rsq_trad ranks like any other
+  ev  <- make_valid_eval()
+  fit <- make_valid_fit()
+
+  ev$evaluation$rank_metric <- "rsq"
+  fit$models$rank_metric    <- "rsq"
+  expect_error(suppressMessages(validate_horizons_eval(ev)), "rank_metric must be one of",
+               fixed = TRUE, class = "horizons_error_validation")
+  expect_error(suppressMessages(validate_horizons_fit(fit)), "rank_metric must be one of",
+               fixed = TRUE, class = "horizons_error_validation")
+
+  ev$evaluation$rank_metric <- "rsq_trad"
+  fit$models$rank_metric    <- "rsq_trad"
+  expect_no_error(validate_horizons_eval(ev))
+  expect_no_error(validate_horizons_fit(fit))
 
 })
 
@@ -2475,7 +2518,7 @@ test_that("validate_horizons_fit refuses a results column of the wrong type, nam
   ## A member that lacks a field records a typed NA, so a wrong default
   ## shows only on fits where a member failed
   obj <- make_valid_fit()
-  obj$models$results$degraded        <- c(FALSE, NA_integer_)
+  obj$models$results$cv_above_test   <- c(FALSE, NA_integer_)
   obj$models$results$start_grid_size <- c(9, NA_real_)
   obj$models$results$config_id       <- c(1, 2)
   obj$models$results$retune_moved    <- c("FALSE", NA)
@@ -2488,7 +2531,7 @@ test_that("validate_horizons_fit refuses a results column of the wrong type, nam
                       class = "horizons_error_validation")
 
   msg <- conditionMessage(err)
-  expect_match(msg, "degraded is integer, not logical", fixed = TRUE)
+  expect_match(msg, "cv_above_test is integer, not logical", fixed = TRUE)
   expect_match(msg, "start_grid_size is double, not integer", fixed = TRUE)
   expect_match(msg, "config_id is double, not character", fixed = TRUE)
   expect_match(msg, "retune_moved is character, not logical", fixed = TRUE)
@@ -2498,7 +2541,7 @@ test_that("validate_horizons_fit refuses a results column of the wrong type, nam
   }
 
   ## The same columns with the types fit() writes pass
-  obj$models$results$degraded        <- c(FALSE, NA)
+  obj$models$results$cv_above_test   <- c(FALSE, NA)
   obj$models$results$start_grid_size <- c(9L, NA_integer_)
   obj$models$results$config_id       <- c("cfg_a", "cfg_b")
   obj$models$results$retune_moved    <- c(FALSE, NA)
@@ -2757,16 +2800,17 @@ test_that("validate_horizons_fit rejects a uq or ad slot that is not a named lis
 
 })
 
-test_that("validate_horizons_fit requires the six metrics in results and an rsplit split", {
+test_that("validate_horizons_fit requires every metric in results and an rsplit split", {
 
   ## The fit slot's own copies, not the evaluation's: a broken models slot
   ## must not pass while evaluation stays clean
-  for (metric in c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae")) {
+  for (metric in names(METRICS)) {
 
     obj <- make_valid_fit()
     obj$models$results[[metric]] <- NULL
     expect_error(suppressMessages(validate_horizons_fit(obj)),
-                 "results must be a data frame with config_id, status, and the six metric columns (rmse, rrmse, rsq, ccc, rpd, mae)",
+                 paste0("results must be a data frame with config_id, status, and a column per metric (",
+                        paste(names(METRICS), collapse = ", "), ")"),
                  fixed = TRUE, class = "horizons_error_validation", info = metric)
 
   }
@@ -3146,7 +3190,7 @@ test_that("validate_horizons_eval requires response_trim, allows NULL, and check
   obj$evaluation$response_trim <- skipped
   expect_identical(validate_horizons_eval(obj), obj)
 
-  ## fit() drops the recorded rows, reads the fences for its degradation
+  ## fit() drops the recorded rows, reads the fences for its CV-above-test
   ## check and the rest for its tree, so a record missing any is refused
   ## rather than read as "nothing trimmed" or crashing the tree
   broken <- list(
@@ -3363,7 +3407,7 @@ test_that("summary() reports models$best_config, its test and CV metrics, and it
     section[at + 1:2],
     c(paste0("   │     ├─ Test RMSE = ", round(best_row$rmse, 3),
              ", RPD = ", round(best_row$rpd, 2),
-             ", R² = ", round(best_row$rsq, 3)),
+             ", R² = ", round(best_row$rsq_trad, 3)),
       paste0("   │     └─ CV RMSE = ", round(best_row$cv_rmse_mean, 3),
              " ± ", round(best_row$cv_rmse_se, 3)))
   )
@@ -3489,34 +3533,34 @@ test_that("print() heads a fitted object with its class, and gives the best conf
     models_section(out, "Evaluation"),
     c(paste0("   ├─ Configs evaluated: ", nrow(ev$results)),
       paste0("   ├─ Successful: ", nrow(ev$results)),
-      paste0("   └─ Best: ", ev$best_config, " — CV ", toupper(metric), " = ",
+      paste0("   └─ Best: ", ev$best_config, " — CV ", metric_label(metric), " = ",
              round(best_row[[paste0("cv_", metric)]], 3),
-             " (test ", toupper(metric), " = ", round(best_row[[metric]], 3), ")"))
+             " (test ", metric_label(metric), " = ", round(best_row[[metric]], 3), ")"))
   )
 
 })
 
-test_that("summary() gives the best configuration with its model, its CV and test values of the rank metric as print() labels them, and its other test metrics, and counts failed members only when there are some", {
+test_that("summary() gives the best configuration with its model, its CV and test values of the rank metric as print() labels them, and its other test metrics, and counts failed members and members flagged CV above test only when there are some", {
 
   fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
   ev       <- fx$evaluation
   best_row <- ev$results[ev$results$config_id == ev$best_config, ]
-  expect_identical(fx$config$configs$model[fx$config$configs$config_id == ev$best_config], "rf")
+  expect_identical(fx$config$configs$model[fx$config$configs$config_id == ev$best_config], "plsr")
   expect_identical(fx$models$results$status, rep("success", 3))
-  expect_identical(ev$rank_metric, "rpd")
+  expect_identical(ev$rank_metric, "rmse")
 
   ## The best configuration: the CV value of the rank metric, which ranked
   ## it, beside its held-out test value, each labeled, then its other test
   ## metrics, labeled as test metrics
   section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
-  at      <- which(section == paste0("   ├─ Best: ", ev$best_config, " (Random Forest)"))
+  at      <- which(section == paste0("   ├─ Best: ", ev$best_config, " (PLS)"))
 
   expect_length(at, 1)
   expect_identical(section[at + 1:2],
-                   c(paste0("   │     ├─ CV RPD = ", round(best_row$cv_rpd, 3),
-                            " (test RPD = ", round(best_row$rpd, 3), ")"),
-                     paste0("   │     └─ Test RMSE = ", round(best_row$rmse, 3),
-                            ", RSQ = ", round(best_row$rsq, 3),
+                   c(paste0("   │     ├─ CV RMSE = ", round(best_row$cv_rmse, 3),
+                            " (test RMSE = ", round(best_row$rmse, 3), ")"),
+                     paste0("   │     └─ Test RPD = ", round(best_row$rpd, 3),
+                            ", R² = ", round(best_row$rsq_trad, 3),
                             ", CCC = ", round(best_row$ccc, 3))))
 
   ## Ranked on a metric outside those four, the rank metric is still the one
@@ -3530,21 +3574,27 @@ test_that("summary() gives the best configuration with its model, its CV and tes
                             " (test MAE = ", round(best_row$mae, 3), ")"),
                      paste0("   │     └─ Test RMSE = ", round(best_row$rmse, 3),
                             ", RPD = ", round(best_row$rpd, 3),
-                            ", RSQ = ", round(best_row$rsq, 3),
+                            ", R² = ", round(best_row$rsq_trad, 3),
                             ", CCC = ", round(best_row$ccc, 3))))
   expect_identical(printed[length(printed)],
                    paste0("   └─ Best: ", ev$best_config, " — ", sub("^.*├─ ", "", section[at + 1])))
 
   ## Every member succeeded: no failed count; one failed: counted. None is
-  ## marked degraded here, so the line counts successes and failures alone.
+  ## flagged CV above test here, so the line counts successes and failures alone.
   results_line <- function(obj) {
     grep("Results:", models_section(utils::capture.output(summary(obj)), "Models (fit)"),
          value = TRUE, fixed = TRUE)
   }
 
-  fx$models$results$degraded <- FALSE
+  fx$models$results$cv_above_test <- FALSE
 
   expect_identical(results_line(fx), "   ├─ Results: 3 success")
+
+  ## A member flagged CV above test is counted beside the successes; one
+  ## whose check could not run (NA) is not
+  fx$models$results$cv_above_test <- c(TRUE, NA, FALSE)
+  expect_identical(cli::ansi_strip(results_line(fx)), "   ├─ Results: 3 success (1 CV above test)")
+  fx$models$results$cv_above_test <- FALSE
 
   fx$models$results$status[3] <- "failed"
   expect_identical(results_line(fx), "   ├─ Results: 2 success, 1 failed")

@@ -35,22 +35,22 @@ describe("control_horizons()", {
   it("refuses a value outside each field's domain, naming the field", {
 
     bad <- list(
-      allow_par            = "yes",
-      workers_per_config   = 0,
-      optimize_order       = "yes",
-      verbose              = NA,
-      output_dir           = "",
-      debug                = 1,
-      breaker              = 1,
-      keep_traces          = c(TRUE, FALSE),
-      chunk_size           = 0.5,
-      min_calib_rows       = 1,
-      min_ad_rows          = "10",
-      min_degradation_rows = -5,
-      isolate              = "no",
-      threads              = 0,
-      no_improve           = 0,
-      min_resemblance_rows = NA_real_
+      allow_par              = "yes",
+      workers_per_config     = 0,
+      optimize_order         = "yes",
+      verbose                = NA,
+      output_dir             = "",
+      debug                  = 1,
+      breaker                = 1,
+      keep_traces            = c(TRUE, FALSE),
+      chunk_size             = 0.5,
+      min_calib_rows         = 1,
+      min_ad_rows            = "10",
+      min_cv_above_test_rows = -5,
+      isolate                = "no",
+      threads                = 0,
+      no_improve             = 0,
+      min_resemblance_rows   = NA_real_
     )
 
     expect_setequal(names(bad), names(CONTROL_FIELDS))
@@ -178,10 +178,25 @@ describe("control_horizons()", {
                  class = "horizons_error_input")
     expect_identical(control_horizons(min_calib_rows = 9L)$min_calib_rows, 9L)
 
-    expect_error(control_horizons(min_degradation_rows = 4L), "larger than or equal to 5",
+    expect_error(control_horizons(min_cv_above_test_rows = 4L), "larger than or equal to 5",
                  class = "horizons_error_input")
     expect_error(control_horizons(min_ad_rows = 1L), "larger than or equal to 2",
                  class = "horizons_error_input")
+
+  })
+
+  it("names the CV-above-test check's minimum min_cv_above_test_rows: at least 5, 10 by default, and no other name", {
+
+    expect_true("min_cv_above_test_rows" %in% names(CONTROL_FIELDS))
+    expect_identical(resolve_control(NULL, "fit")$min_cv_above_test_rows, 10L)
+    expect_identical(control_horizons(min_cv_above_test_rows = 5L)$min_cv_above_test_rows, 5L)
+    expect_error(control_horizons(min_cv_above_test_rows = 4L), "larger than or equal to 5",
+                 class = "horizons_error_input")
+
+    ## The check's former name is not a field
+    expect_false("min_degradation_rows" %in% names(CONTROL_FIELDS))
+    expect_error(control_horizons(min_degradation_rows = 10L), "no field min_degradation_rows",
+                 fixed = TRUE, class = "horizons_error_input")
 
   })
 

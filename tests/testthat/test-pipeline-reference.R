@@ -144,12 +144,12 @@ back_of <- function(transformation, bound) {
 hand_metrics <- function(truth, estimate) {
   err  <- estimate - truth
   rmse <- sqrt(mean(err^2))
-  c(rmse  = rmse,
-    rrmse = 100 * rmse / mean(truth),
-    rsq   = stats::cor(truth, estimate)^2,
-    ccc   = yardstick::ccc_vec(truth, estimate),
-    rpd   = stats::sd(truth) / rmse,
-    mae   = mean(abs(err)))
+  c(rmse     = rmse,
+    rrmse    = 100 * rmse / mean(truth),
+    rsq_trad = 1 - sum(err^2) / sum((truth - mean(truth))^2),
+    ccc      = yardstick::ccc_vec(truth, estimate),
+    rpd      = stats::sd(truth) / rmse,
+    mae      = mean(abs(err)))
 }
 
 ## The split's two parts and evaluate()'s folds, redrawn as evaluate() draws
@@ -510,19 +510,20 @@ describe("evaluate() rebuilt by hand", {
 
 describe("fit() rebuilt by hand", {
 
-  it("takes as members the two best configurations by the CV RPD rebuilt by hand, best first", {
+  it("takes as members the two best configurations by the CV RMSE rebuilt by hand, lowest first", {
 
     skip_unless_slow_tier()
 
     hand   <- reference_hand()
     fitted <- reference_fit()$fitted
 
-    cv_rpd <- vapply(hand$cv, `[[`, numeric(1), "cv_rpd")
-    best   <- names(sort(cv_rpd, decreasing = TRUE))[1:2]
+    ## evaluate()'s default metric, which fit() ranks by when given none
+    cv_rmse <- vapply(hand$cv, `[[`, numeric(1), "cv_rmse")
+    best    <- names(sort(cv_rmse))[1:2]
 
     ## Distinct, so the order is the ranking's
-    expect_false(anyDuplicated(sort(cv_rpd, decreasing = TRUE)[1:3]) > 0)
-    expect_identical(fitted$models$rank_metric, "rpd")
+    expect_false(anyDuplicated(sort(cv_rmse)[1:3]) > 0)
+    expect_identical(fitted$models$rank_metric, "rmse")
     expect_identical(fitted$models$results$config_id, best)
     expect_identical(fitted$models$best_config, best[1])
 

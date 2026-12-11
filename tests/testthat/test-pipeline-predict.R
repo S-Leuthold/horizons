@@ -62,10 +62,10 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
                                  below_prune_threshold = NA, prune_threshold = NA_real_,
                                  ## no Bayesian search ran
                                  bayes_iter = NA_integer_, bayes_stop = NA_character_,
-                                 rmse = 0.4, rrmse = 0.1, rsq = 0.8,
+                                 rmse = 0.4, rrmse = 0.1, rsq_trad = 0.8,
                                  ccc = 0.85, rpd = 1.5, mae = 0.3,
                                  ## fit() ranks on the CV panel (#50)
-                                 cv_rmse = 0.45, cv_rrmse = 0.11, cv_rsq = 0.78,
+                                 cv_rmse = 0.45, cv_rrmse = 0.11, cv_rsq_trad = 0.78,
                                  cv_ccc = 0.83, cv_rpd = 1.4, cv_mae = 0.33,
                                  class = NA_character_,
                                  ## the settings evaluate() stamps on every row

@@ -13,6 +13,7 @@ tune_warmstart_bayes(
   bayesian_iter,
   no_improve = BAYES_NO_IMPROVE_DEFAULT,
   metric_set,
+  metric = DEFAULT_METRIC,
   allow_par = FALSE,
   debug = FALSE,
   seed,
@@ -39,7 +40,11 @@ clamped into \code{param_set}'s ranges and among \code{initial_grid}'s points, o
 \item{no_improve}{A whole number, or \code{FALSE}: the Bayesian search's
 stopping rule (\code{bayes_search()}).}
 
-\item{metric_set}{A \code{yardstick::metric_set}.}
+\item{metric_set}{A \code{yardstick::metric_set}, led by \code{metric}
+(\code{\link[=tuning_metric_set]{tuning_metric_set()}}'s \code{first}), which the Bayesian search optimizes.}
+
+\item{metric}{Character(1). The metric that chooses, one of
+\code{names(METRICS)}. Default \code{DEFAULT_METRIC}.}
 
 \item{allow_par}{Logical. Passed to tune control functions.}
 
@@ -66,7 +71,7 @@ The re-tuning sequence of a \code{fit()} member, run inside its unit:
 \item Evaluate the starting grid (\code{\link[=build_warmstart_grid]{build_warmstart_grid()}}) with
 \code{tune::tune_grid()}. A result in which every model failed fails the
 member, with tune's cause (\code{check_tune_result()}), and so does a grid
-with no candidate scored on every fold (#101).
+with no candidate that has \code{metric} on every fold (#101).
 \item If \code{bayesian_iter > 0}, refine with \code{bayes_search()}, which keeps what
 it finished when it fails, and says so (#209).
 }
@@ -76,9 +81,9 @@ Each phase is a stage of the member's own (\code{warmstart-tune}, \code{bayes};
 \code{with_unit_seed()}), with its seed given to the engine and to the search,
 so the search does not depend on what the grid stage drew, nor on the
 axis it ran on (#151).
-3. Choose the hyperparameters among the candidates scored on every fold:
-\code{incumbent}, \code{evaluate()}'s point, unless the best candidate's CV RMSE
-is lower than its by more than the best's standard error, and with no
-incumbent the best by RMSE (\code{choose_member_params()}).
+3. Choose the hyperparameters among the candidates with \code{metric} on every
+fold: \code{incumbent}, \code{evaluate()}'s point, unless the best candidate's CV
+value of \code{metric} leads its by more than the best's standard error, and
+with no incumbent the best by \code{metric} (\code{choose_member_params()}).
 }
 \keyword{internal}

@@ -203,7 +203,7 @@ compute_response_bound <- function(y, outcome_range = DEFAULT_OUTCOME_RANGE) {
 ## compute_original_scale_metrics
 ## ---------------------------------------------------------------------------
 
-#' Compute All Six Metrics on the Original Response Scale
+#' Compute Every Metric on the Original Response Scale
 #'
 #' @description
 #' After back-transforming predictions, compute the full metric set used in
@@ -211,16 +211,16 @@ compute_response_bound <- function(y, outcome_range = DEFAULT_OUTCOME_RANGE) {
 #' called once per config after last_fit + back-transform.
 #'
 #' A metric undefined on the rows it is given is `NA`, and the run goes on:
-#' with fewer than two complete pairs every metric is, so all six come back
-#' `NA` rather than as an empty table, and the caller records why.
+#' with fewer than two complete pairs every metric is, so all of them come
+#' back `NA` rather than as an empty table, and the caller records why.
 #'
 #' @param truth Numeric vector of observed values (original scale).
 #' @param estimate Numeric vector of predicted values (back-transformed).
 #'
-#' @return Tibble with one row per metric (`rmse`, `rrmse`, `rsq`, `ccc`,
-#'   `rpd`, `mae`) and the columns `.metric`, `.estimator`, `.estimate` and
-#'   `n`, the complete pairs the metrics were scored on. Every `.estimate` is
-#'   `NA` when `n` is below 2.
+#' @return Tibble with one row per metric of `METRICS`, in its order (`rmse`,
+#'   `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`), and the columns `.metric`,
+#'   `.estimator`, `.estimate` and `n`, the complete pairs the metrics were
+#'   scored on. Every `.estimate` is `NA` when `n` is below 2.
 #' @keywords internal
 compute_original_scale_metrics <- function(truth, estimate) {
 
@@ -237,7 +237,7 @@ compute_original_scale_metrics <- function(truth, estimate) {
   if (n_pairs < 2) {
 
     return(tibble::tibble(
-      .metric    = c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"),
+      .metric    = names(METRICS),
       .estimator = "standard",
       .estimate  = NA_real_,
       n          = n_pairs
@@ -245,16 +245,12 @@ compute_original_scale_metrics <- function(truth, estimate) {
 
   }
 
-  ## Compute all six metrics ----------------------------------------------
+  ## Compute every metric, in METRICS' order -------------------------------
 
-  metric_fn <- yardstick::metric_set(
-    yardstick::rmse,
-    rrmse,
-    yardstick::rsq,
-    ccc,
-    rpd,
-    yardstick::mae
-  )
+  ### The tuning metric set, with nothing to back-transform or clamp, since
+  ### the estimate already is on the original scale: one registry of the
+  ### metrics' functions, so tuning and the test set score alike
+  metric_fn <- tuning_metric_set("none", outcome_range = c(-Inf, Inf))
 
   scored   <- metric_fn(metric_data, truth = truth, estimate = estimate)
   scored$n <- n_pairs
@@ -263,7 +259,7 @@ compute_original_scale_metrics <- function(truth, estimate) {
 
 }
 
-#' The six metrics as one row, one column each
+#' The metrics as one row, one column each
 #'
 #' @param metrics A table from [compute_original_scale_metrics()].
 #' @return One-row tibble with a column per metric.

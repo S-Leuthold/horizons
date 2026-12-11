@@ -643,7 +643,7 @@ check_width <- function(a) {
 }
 
 ## One run's results against the sequential reference
-metrics <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae", "cv_rmse", "cv_rrmse", "cv_rsq", "cv_ccc", "cv_rpd", "cv_mae")
+metrics <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae", "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
   r  <- as.data.frame(a$eval$evaluation$results); rr <- as.data.frame(ref$eval$evaluation$results)
   check(sprintf("%s: it and the sequential run returned every configuration, in configuration order", A),

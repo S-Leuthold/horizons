@@ -166,8 +166,8 @@ CONTROL_FIELDS <- list(
 
   ### Below five rows a bootstrap of the test RPD mostly redraws the same
   ### rows, and the interval no longer says anything
-  min_degradation_rows = list(
-    default = function() DEGRADATION_MIN_N,
+  min_cv_above_test_rows = list(
+    default = function() CV_ABOVE_TEST_MIN_N,
     check   = control_check_rows(5),
     verbs   = "fit"
   ),
@@ -290,10 +290,17 @@ CONTROL_FIELDS <- list(
 #'   flagged out of domain: 3% at the default, 10% at 9.
 #' @param min_ad_rows A whole number of at least 2. The fewest training rows
 #'   [fit()] estimates the applicability domain's covariance from. Default 10.
-#' @param min_degradation_rows A whole number of at least 5. The fewest test
-#'   rows [fit()]'s degradation check bootstraps from. Default 10. Below the
-#'   default the bootstrap interval widens and a healthy fit is flagged more
-#'   often.
+#' @param min_cv_above_test_rows A whole number of at least 5. The fewest
+#'   test rows [fit()]'s CV-above-test check bootstraps from. Default 10. The
+#'   check compares a member's CV mean RPD with a 95% bootstrap interval of
+#'   its test RPD and records `models$results$cv_above_test`: `TRUE` when
+#'   the CV mean lies above the whole interval, `FALSE` when the interval
+#'   reaches it, and `NA` when the check could not run (fewer usable test
+#'   rows than this, no finite CV RPD, constant test outcomes, or a test RPD
+#'   that is not finite), with a `horizons_warning_skipped` warning naming
+#'   which. Below the default the bootstrap interval widens and a member is
+#'   flagged more often by chance. The check reads RPD whatever metric ranks
+#'   the members (see "Metrics" in [evaluate()]).
 #' @param isolate `logical(1)`. Run work that would otherwise depend on what
 #'   ran before it in the session in a process started for it alone, which
 #'   ends when the work returns: each fit of a model whose engine carries
@@ -332,22 +339,22 @@ CONTROL_FIELDS <- list(
 #'
 #' @export
 control_horizons <- function(...,
-                             allow_par            = NULL,
-                             workers_per_config   = NULL,
-                             optimize_order       = NULL,
-                             verbose              = NULL,
-                             output_dir           = NULL,
-                             debug                = NULL,
-                             breaker              = NULL,
-                             keep_traces          = NULL,
-                             chunk_size           = NULL,
-                             min_calib_rows       = NULL,
-                             min_ad_rows          = NULL,
-                             min_degradation_rows = NULL,
-                             isolate              = NULL,
-                             threads              = NULL,
-                             no_improve           = NULL,
-                             min_resemblance_rows = NULL) {
+                             allow_par              = NULL,
+                             workers_per_config     = NULL,
+                             optimize_order         = NULL,
+                             verbose                = NULL,
+                             output_dir             = NULL,
+                             debug                  = NULL,
+                             breaker                = NULL,
+                             keep_traces            = NULL,
+                             chunk_size             = NULL,
+                             min_calib_rows         = NULL,
+                             min_ad_rows            = NULL,
+                             min_cv_above_test_rows = NULL,
+                             isolate                = NULL,
+                             threads                = NULL,
+                             no_improve             = NULL,
+                             min_resemblance_rows   = NULL) {
 
   ### By name only, so a value never lands on a field by its position
   if (...length() > 0) {

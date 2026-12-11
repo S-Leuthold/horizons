@@ -105,12 +105,12 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
   it("refuses when no pruned config carries the ranking metric", {
 
     unranked <- pruned
-    unranked$evaluation$results$cv_rpd <- NA_real_
+    unranked$evaluation$results$cv_rmse <- NA_real_
 
     expect_error(
       fit(unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
       paste0("None succeeded, and none of the ", nrow(unranked$evaluation$results),
-             " pruned configurations has a cv_rpd value."), fixed = TRUE,
+             " pruned configurations has a cv_rmse value."), fixed = TRUE,
       class = "horizons_error_input"
     )
 
@@ -120,8 +120,8 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
   it("refuses, classed, when configs succeeded but none has the ranking metric", {
 
     unranked <- pruned
-    unranked$evaluation$results$status <- "success"
-    unranked$evaluation$results$cv_rpd <- NA_real_
+    unranked$evaluation$results$status  <- "success"
+    unranked$evaluation$results$cv_rmse <- NA_real_
 
     err <- expect_error(
       fit(unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
@@ -139,8 +139,8 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
   it("leaves a configuration without the ranking metric out, and says so once", {
 
     one_unranked <- pruned
-    one_unranked$evaluation$results$status    <- "success"
-    one_unranked$evaluation$results$cv_rpd[1] <- NA_real_
+    one_unranked$evaluation$results$status     <- "success"
+    one_unranked$evaluation$results$cv_rmse[1] <- NA_real_
     left_out <- one_unranked$evaluation$results$config_id[1]
 
     got <- collect_warnings(
@@ -321,7 +321,7 @@ describe("fit() - member failures", {
     cfg <- list(...)$config_row
 
     list(config_id = cfg$config_id, status = "failed",
-         degraded = NA, degraded_reason = NA_character_,
+         cv_above_test = NA, cv_above_test_reason = NA_character_,
          fitted_workflow = NULL, best_params = NULL,
          cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL,
          uq = NULL, ad = NULL, warnings = NULL,
@@ -357,7 +357,7 @@ describe("fit() - member failures", {
 
     ## The metric and CV columns are present and double, though no member
     ## filled them (the fit validator holds the full column table, #203)
-    metric_cols <- c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae",
+    metric_cols <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
                      "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")
     expect_true(all(metric_cols %in% names(err$results)))
     expect_true(all(vapply(err$results[metric_cols], is.double, logical(1))))
@@ -412,11 +412,11 @@ describe("fit() - each member is one unit", {
   fitted_member <- function(config_row, ...) {
 
     list(
-      config_id = config_row$config_id, status = "success", degraded = FALSE,
-      degraded_reason = NA_character_, fitted_workflow = "fitted workflow",
+      config_id = config_row$config_id, status = "success", cv_above_test = FALSE,
+      cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
       best_params = tibble::tibble(mtry = 2L), warm_start = TRUE, start_grid_size = 2L,
       cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = "The member's engine warned", error_message = NA_character_,
       class = NA_character_, trace = NULL, runtime_secs = 1
@@ -427,8 +427,8 @@ describe("fit() - each member is one unit", {
   failed_member <- function(config_row, ...) {
 
     list(
-      config_id = config_row$config_id, status = "failed", degraded = NA,
-      degraded_reason = NA_character_, fitted_workflow = NULL, best_params = NULL,
+      config_id = config_row$config_id, status = "failed", cv_above_test = NA,
+      cv_above_test_reason = NA_character_, fitted_workflow = NULL, best_params = NULL,
       warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL, test_metrics = NULL,
       cv_metrics = NULL, uq = NULL, ad = NULL, warnings = NULL,
       error_message = "Final model fit failed: the engine broke on 12 rows",
@@ -436,6 +436,56 @@ describe("fit() - each member is one unit", {
     )
 
   }
+
+  it("ranks and re-tunes by a metric other than evaluate()'s when given one, handing it to every member, and says so once", {
+
+    obj       <- fit_obj(2L)
+    evaluated <- obj$evaluation$rank_metric
+    expect_identical(evaluated, "rmse")
+
+    fit_with <- function(...) {
+      seen <- list()
+      out  <- utils::capture.output(
+        fitted <- testthat::with_mocked_bindings(
+          suppressWarnings(fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
+                               control = control_horizons(verbose = TRUE), ...)),
+          fit_single_config = function(config_row, ..., metric = NULL) {
+            seen[[config_row$config_id]] <<- metric
+            fitted_member(config_row)
+          },
+          .package = "horizons"
+        )
+      )
+      list(fitted = fitted, out = out, seen = seen)
+    }
+
+    by_ccc <- fit_with(metric = "ccc")
+
+    ## Ranked by CCC, and every member re-tunes by it
+    expect_identical(by_ccc$fitted$models$rank_metric, "ccc")
+    expect_identical(by_ccc$fitted$models$results$config_id,
+                     rank_configs_by_cv(obj$evaluation$results, "ccc")$config_id[1:2])
+    expect_identical(unname(unlist(by_ccc$seen)), c("ccc", "ccc"))
+
+    ## Said once, in the tree and as a note, with what it means for the
+    ## members; with the re-tune on it says what the re-tune does
+    line <- "Ranking by CCC, where evaluate() tuned by RMSE: each member keeps the hyperparameters RMSE chose."
+    expect_identical(metric_change_line("rmse", "ccc", retune = FALSE), line)
+    expect_identical(sum(by_ccc$out == paste0("\u2502  ", line)), 1L)
+    expect_identical(sum(by_ccc$fitted$log$message == line & by_ccc$fitted$log$type == "note"), 1L)
+    expect_identical(
+      metric_change_line("rmse", "ccc", retune = TRUE),
+      "Ranking by CCC, where evaluate() tuned by RMSE: each member's re-tune starts from the hyperparameters RMSE chose and leaves them only for a lead in CCC."
+    )
+
+    ## evaluate()'s own metric, given or not: nothing to say
+    for (same in list(fit_with(), fit_with(metric = "rmse"))) {
+      expect_identical(unname(unlist(same$seen)), c("rmse", "rmse"))
+      expect_false(any(grepl("Ranking by", c(same$out, same$fitted$log$message), fixed = TRUE)))
+    }
+    expect_null(metric_change_line("rmse", "rmse", retune = TRUE))
+
+  })
 
   it("passes no_improve to every member's re-tune, keeps each member's search record, and says how many stopped early", {
 
@@ -504,9 +554,28 @@ describe("fit() - each member is one unit", {
 
     line <- paste0("The re-tune kept evaluate()'s hyperparameters for 1 of 2 members: the best candidate replaces ",
                    "them only when its CV RMSE is lower by more than its standard error, or when they were not ",
-                   "scored on every fold.")
+                   "scored on every fold by rmse.")
     expect_true(paste0("\u2502  \u251C\u2500 ", line) %in% out)
     expect_true(line %in% fitted$log$message[fitted$log$verb == "fit" & fitted$log$type == "note"])
+
+  })
+
+  it("words the line on members that kept evaluate()'s hyperparameters in the ranking metric's name, direction and fold rule", {
+
+    expect_identical(
+      retune_kept_line(c(FALSE, TRUE, NA), "rpd"),
+      paste0("The re-tune kept evaluate()'s hyperparameters for 1 of 2 members: the best candidate replaces ",
+             "them only when its CV RPD is higher by more than its standard error, or when they were not ",
+             "scored on every fold by rpd.")
+    )
+    expect_identical(
+      retune_kept_line(c(FALSE, FALSE), "rsq_trad"),
+      paste0("The re-tune kept evaluate()'s hyperparameters for 2 of 2 members: the best candidate replaces ",
+             "them only when its CV R\u00B2 is higher by more than its standard error, or when they were not ",
+             "scored on every fold by rsq_trad (rsq_trad is undefined on a fold whose measured values are all ",
+             "the same).")
+    )
+    expect_null(retune_kept_line(c(TRUE, NA), "rpd"))
 
   })
 
@@ -1067,8 +1136,7 @@ describe("fit() - the members' packages", {
   it("refuses, before any member is fitted, a member whose engine is not installed, and checks only the members", {
 
     ## Read the fixture before anything is mocked (helper-memo.R)
-    x <- fit_obj(2)
-    x$evaluation$results$cv_rpd <- c(2, 1)   # cfg_001 (rf) ranks first
+    x <- rank_configs_as(fit_obj(2), c("cfg_001", "cfg_002"))   # cfg_001 (rf) ranks first
 
     local_mocked_bindings(
       fit_single_config = function(...) rlang::abort("reached", class = "member_reached")
@@ -1097,8 +1165,7 @@ describe("fit() - the members' packages", {
     skip_if_not_installed("Cubist")
 
     ## Read the fixture before anything is mocked (helper-memo.R)
-    x <- fit_obj(2)
-    x$evaluation$results$cv_rpd <- c(2, 1)   # cfg_001 (rf) ranks first
+    x <- rank_configs_as(fit_obj(2), c("cfg_001", "cfg_002"))   # cfg_001 (rf) ranks first
 
     ## A range configure() could not type had rules not been installed then
     x$config$tuning$ranges$committees <- c(1.5, 25)
@@ -1121,8 +1188,7 @@ describe("fit() - the members' packages", {
 
   it("stops as systemic, with the members so far, when a member's package is missing where it ran", {
 
-    x <- fit_obj(2)
-    x$evaluation$results$cv_rpd <- c(2, 1)   # cfg_001 (rf) is fitted first
+    x <- rank_configs_as(fit_obj(2), c("cfg_001", "cfg_002"))   # cfg_001 (rf) is fitted first
 
     ## cubist's engine cannot be loaded where its member is fitted, though
     ## the door found it in this session, and typed the ranges on its
@@ -1444,10 +1510,10 @@ describe("fit() - the members axis (#60)", {
   stand_in <- function(config_row, failed = FALSE) {
     list(
       config_id = config_row$config_id, status = if (failed) "failed" else "success",
-      degraded = if (failed) NA else FALSE, degraded_reason = NA_character_,
+      cv_above_test = if (failed) NA else FALSE, cv_above_test_reason = NA_character_,
       fitted_workflow = if (!failed) "fitted workflow", best_params = if (!failed) tibble::tibble(mtry = 2L),
       warm_start = TRUE, start_grid_size = NA_integer_, cv_predictions = NULL,
-      test_metrics = if (!failed) tibble::tibble(rmse = 0.5, rrmse = 20, rsq = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+      test_metrics = if (!failed) tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
       cv_metrics = if (!failed) tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
       uq = NULL, ad = NULL, warnings = NULL,
       error_message = if (failed) "Final model fit failed: the engine broke on 12 rows" else NA_character_,

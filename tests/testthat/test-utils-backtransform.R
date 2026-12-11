@@ -258,13 +258,13 @@ describe("compute_original_scale_metrics()", {
 
     ## The same metrics as the 3 complete pairs alone: (1,1.1), (4,4.1), (5,4.9)
     expect_s3_class(result, "tbl_df")
-    expect_setequal(result$.metric, c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
+    expect_identical(result$.metric, names(METRICS))
     expect_equal(result, compute_original_scale_metrics(c(1, 4, 5), c(1.1, 4.1, 4.9)))
     expect_identical(unique(result$n), 3L)
     expect_false(anyNA(result$.estimate))
 
     ## Pairs are dropped before the count, so one complete pair is too few:
-    ## six NA metrics, counted, and no warning
+    ## every metric NA, counted, and no warning
     expect_no_warning(short <- compute_original_scale_metrics(c(1, 2, NA), c(1.1, NA, 3)))
     expect_identical(names(short), names(result))
     expect_identical(short$.metric, result$.metric)
@@ -274,12 +274,14 @@ describe("compute_original_scale_metrics()", {
 
   })
 
-  it("returns the six metrics as NA, with no warning, when no pair is complete", {
+  it("returns a row per metric, each NA, with no warning, when no pair is complete", {
 
     expect_no_warning(result <- compute_original_scale_metrics(NA_real_, NA_real_))
 
-    expect_identical(result$.metric, c("rmse", "rrmse", "rsq", "ccc", "rpd", "mae"))
-    expect_identical(result$.estimate, rep(NA_real_, 6))
+    ## The same rows, in the same order, as a table that was scored
+    expect_identical(result$.metric, names(METRICS))
+    expect_identical(result$.metric, compute_original_scale_metrics(c(1, 4, 5), c(1.1, 4.1, 4.9))$.metric)
+    expect_identical(result$.estimate, rep(NA_real_, length(METRICS)))
     expect_identical(unique(result$n), 0L)
 
     ## The reason a configuration's row gives for them

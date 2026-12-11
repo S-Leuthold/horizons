@@ -301,13 +301,27 @@ FOLD_PREP_COST_SECONDS <- c(
 
 ## Metrics --------------------------------------------------------------------
 
-# Metrics evaluate() and fit() accept as `metric`, the ones configs are ranked
-# by (on their cv_<metric> column)
-VALID_RANK_METRICS <- c("rpd", "rsq", "rmse", "rrmse", "ccc", "mae")
+# The metrics every configuration and member is scored on, each with the
+# direction it is optimized in, in the order of the results tables' columns.
+# The one list of them: the metric set (tuning_metric_set(), which
+# compute_original_scale_metrics() scores test sets with too), the results
+# tables' test and cv_ columns, the validators and the verbs' `metric`
+# argument all read it, so a metric is added here and in
+# tuning_metric_set()'s registry of functions. Every metric can rank, by its
+# cv_<metric> column.
+METRICS <- c(
+  rmse     = "minimize",
+  rrmse    = "minimize",
+  rsq_trad = "maximize",
+  ccc      = "maximize",
+  rpd      = "maximize",
+  mae      = "minimize"
+)
 
-# Metrics where a higher value is better (used for ranking configs). All other
-# metrics (rmse, rrmse, mae, ...) are lower-is-better.
-HIGHER_BETTER_METRICS <- c("rpd", "rsq", "ccc")
+# The metric evaluate() chooses each configuration's hyperparameters and
+# ranks the configurations by, and fit() ranks and re-tunes its members by,
+# when none is given
+DEFAULT_METRIC <- "rmse"
 
 ## Default Parameters ---------------------------------------------------------
 
@@ -395,13 +409,13 @@ UQ_QUANTILE_NODE_DIVISOR <- 250L
 ### hold fit()'s and, with UQ or AD on, the calibration rows (#44).
 RETUNE_MARGIN_SE <- 1
 
-### The degradation check bootstraps the test RPD and flags a config only when
-### the whole DEGRADATION_LEVEL interval lies below the CV mean RPD. Below
-### DEGRADATION_MIN_N test rows a bootstrap interval means little, so nothing
-### is flagged.
-DEGRADATION_BOOT_N       <- 2000L
-DEGRADATION_LEVEL        <- 0.95
-DEGRADATION_MIN_N        <- 10L
+### The CV-above-test check bootstraps the test RPD and flags a config only
+### when the whole CV_ABOVE_TEST_LEVEL interval lies below the CV mean RPD.
+### Below CV_ABOVE_TEST_MIN_N test rows a bootstrap interval means little, so
+### nothing is flagged.
+CV_ABOVE_TEST_BOOT_N <- 2000L
+CV_ABOVE_TEST_LEVEL  <- 0.95
+CV_ABOVE_TEST_MIN_N  <- 10L
 
 ### Training share of the train/test split, for evaluate()'s split and fit()'s
 ### Split F alike.
@@ -487,6 +501,7 @@ SHARED_ARG_NAMES <- c(
   "sg_window",
   "pca_threshold",
   "outcome_range",
+  "metric",
   "data_fp",
   "settings",
   "fold_cache_dir",
@@ -665,7 +680,10 @@ CONFIG_ROW_EXPONENT <- c(
 #      the recipe is built, a fold's prep its own and the final fit the
 #      training part's, so the final fit selects what the bounds were read
 #      from rather than making a draw of its own.
-SCORING_SCHEMA <- 11L
+#  12  2026-12-10: R-squared is 1 - SSE/SST (rsq_trad) in place of the squared
+#      correlation (rsq), and the metric that chose the hyperparameters is
+#      a recorded setting, so rows scored before either are re-evaluated.
+SCORING_SCHEMA <- 12L
 
 # Schema of eval_manifest.rds, which evaluate() writes at the start of every
 # run with an output_dir and monitor_evaluate() reads. Schema 4 (#42) records

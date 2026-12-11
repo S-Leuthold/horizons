@@ -22,15 +22,19 @@ starts cold (see "Cold start from one configuration").}
 \item{n_best}{Integer. Number of top configurations to fit. Default 5.
 A cold start has one.}
 
-\item{metric}{Character or NULL. Metric for ranking the candidate
-configs, by bare name: one of \code{"rpd"}, \code{"rsq"}, \code{"rmse"}, \code{"rrmse"},
-\code{"ccc"}, \code{"mae"}, or \code{fit()} aborts with class \code{horizons_error_input}.
-If NULL, uses the rank_metric from \code{evaluate()}; on a cold start, where
-there is nothing to rank and the metric is only recorded, the one a
-cold-started fit recorded, else \code{"rpd"}. Ranking reads the
-cross-validated value at each config's selected hyperparameters
-(\verb{evaluation$results$cv_<metric>}), never the test-set column, so the
-test set stays held out from selection. Default NULL.}
+\item{metric}{Character or NULL. The metric \code{fit()} ranks the
+configurations by, and its re-tune chooses hyperparameters by, by bare
+name: one of \code{"rmse"}, \code{"rrmse"}, \code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"}
+(see "Metrics" in \code{\link[=evaluate]{evaluate()}}), or
+\code{fit()} aborts with class \code{horizons_error_input}. If NULL, the metric
+\code{evaluate()} tuned and ranked by (\code{evaluation$rank_metric}); on a cold
+start, which tunes its one configuration by it, the one a cold-started
+fit recorded, else \code{"rmse"}. Another metric than \code{evaluate()}'s ranks
+the members by it at hyperparameters \code{evaluate()} chose by its own, and
+\code{fit()} says so once, in the tree and as a note on the object's \code{log}.
+Ranking reads the cross-validated value at each config's selected
+hyperparameters (\verb{evaluation$results$cv_<metric>}), never the test-set
+column, so the test set stays held out from selection. Default NULL.}
 
 \item{compute_uq}{Logical. Train UQ components (quantile model +
 conformal calibration). Default TRUE.}
@@ -58,7 +62,7 @@ through \code{isolate} and \code{no_improve}, part of what it computes (see
 \code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par}, \code{workers_per_config},
 \code{optimize_order}, \code{verbose}, \code{debug}, \code{breaker}, \code{keep_traces},
 \code{isolate}, \code{threads}, \code{no_improve}, \code{min_calib_rows},
-\code{min_ad_rows} and \code{min_degradation_rows}, and refuses any other field
+\code{min_ad_rows} and \code{min_cv_above_test_rows}, and refuses any other field
 that is set. The control it ran with, defaults filled in, is recorded
 as \code{models$control}.}
 }
@@ -88,7 +92,23 @@ kept: \code{warm_start} (\code{TRUE} when \code{evaluate()}'s parameters were us
 so the re-tune starts from them and the points drawn around them or
 from the whole space, \code{FALSE} for a space-filling grid), \code{start_grid_size}, the points
 it started from (\code{NA} with the re-tune off), and \code{retune_moved} (see
-"The re-tune").
+"The re-tune"). It records each member's CV-above-test check in
+\code{cv_above_test}, which compares the member's CV mean RPD with a 95\%
+bootstrap interval of its test RPD (after a response trim, over the
+test rows inside its fences):
+\itemize{
+\item \code{TRUE}: the CV mean RPD lies above the whole interval.
+\code{cv_above_test_reason} gives the test RPD, its interval and the
+number of test rows, then the CV mean RPD.
+\item \code{FALSE}: the interval reaches the CV mean RPD.
+\item \code{NA}: the check could not run, because the test set has fewer usable
+rows than \code{control_horizons(min_cv_above_test_rows = )}, there is no
+finite CV RPD, the test outcomes are constant, or the test RPD is not
+finite; a \code{horizons_warning_skipped} warning names which. A failed
+member's is \code{NA} too.
+}
+
+The check reads RPD whatever \code{metric} ranks by.
 }
 \description{
 Takes the top N configurations from \code{evaluate()} at the hyperparameters
@@ -134,7 +154,7 @@ as a whole is at the level, where a pool of kept rows alone fell below it.
 The coverage is marginal: a sample whose outcome lies far outside the
 fences is rarely inside its interval. AD shares that calibration set (D7).
 Calibration rows
-never train, and test rows never calibrate. The degradation check then
+never train, and test rows never calibrate. The CV-above-test check then
 compares the CV RPD with the test RPD over the test rows inside the
 trim's fences, since the CV ran inside them; the reported test metrics
 stay untrimmed.
@@ -182,16 +202,17 @@ the search try ten points a tuned parameter, which stops once
 \code{control_horizons(no_improve = )} iterations in a row have not improved on
 its best. A space small enough is gridded whole instead (see "Cold start
 from one configuration"). The member then keeps \code{evaluate()}'s
-hyperparameters unless the best candidate scored on every fold has a CV
-RMSE lower than theirs by more than that candidate's standard error:
+hyperparameters unless the best candidate with the ranking metric on every
+fold leads them on it (its CV mean lower for a metric to minimize, higher
+for one to maximize) by more than that candidate's standard error:
 \code{tune::select_by_one_std_err()}'s bound, with \code{evaluate()}'s choice in the
 place of the simplest model. That choice was made on \code{evaluate()}'s folds
 and is scored once on \code{fit()}'s, a fresh draw, while the best candidate is
 the best of many tried on \code{fit()}'s folds, so it beats the choice by the
 selection alone even where nothing is better.
-Hyperparameters of \code{evaluate()}'s that were not scored on every fold take
-no part, and the best candidate is taken, which the member's \code{warnings}
-say. The member's out-of-fold predictions are made at the hyperparameters
+Hyperparameters of \code{evaluate()}'s without the metric on every fold of
+\code{fit()}'s take no part, and the best candidate is taken, which the
+member's \code{warnings} say. The member's out-of-fold predictions are made at the hyperparameters
 it keeps, and \code{models$results$retune_moved} records which it kept:
 \code{FALSE} for \code{evaluate()}'s (with the re-tune off, every member whose
 parameters were usable), \code{TRUE} for another candidate, \code{NA} with none to
@@ -212,8 +233,8 @@ threshold (\code{horizons_warning_quality}); UQ and AD switched off because the
 calibration set is under \code{min_calib_rows} (\code{horizons_warning_skipped});
 members whose prediction intervals, measured coverage or applicability
 domain could not be computed, with why (\code{horizons_warning_skipped}, #145);
-members whose degradation check could not run, whose \code{degraded} is then
-\code{NA} with the cause in their warnings (\code{horizons_warning_skipped});
+members whose CV-above-test check could not run, whose \code{cv_above_test}
+is then \code{NA} with the cause in their warnings (\code{horizons_warning_skipped});
 configurations without a value of the ranking metric left out of the
 choice of members (\code{horizons_warning_skipped});
 a member whose warm-start Bayesian search failed and kept what it finished
@@ -232,7 +253,8 @@ iterations in a row have not improved on its best, and \code{FALSE} runs every
 iteration), each member recording the iterations its search began
 (\code{bayes_iter}) and why it ended (\code{bayes_stop}); how many members kept
 \code{evaluate()}'s hyperparameters, or that the re-tune was off, as it is by
-default (see "The re-tune"); and, on a cold start, what its Bayesian
+default (see "The re-tune"); that it ranks by another metric than
+\code{evaluate()} tuned by (see \code{metric}); and, on a cold start, what its Bayesian
 search ran (see "Cold start from one configuration"), warning with class
 \code{horizons_warning_input} when a \code{final_bayesian_iter} above 0, which a
 cold start does not read, was set. The folds are
@@ -293,7 +315,7 @@ tunes the configuration as \code{evaluate()} would, since this is its only
 tuning: a space-filling grid of \code{grid_size} points, then a Bayesian search
 of \code{bayesian_iter} iterations (\code{\link[=configure]{configure()}}), raised to ten points a
 tuned parameter and stopped by \code{control_horizons(no_improve = )} as in
-\code{evaluate()}, keeping the candidate with the lowest CV RMSE. At
+\code{evaluate()}, keeping the candidate best by \code{metric}. At
 \code{bayesian_iter = 0} it grids only, as \code{evaluate()} does. A cold start does
 not read \code{final_bayesian_iter}, the budget of the re-tune of \code{evaluate()}'s
 members: one above 0 is ignored, with a warning of class
@@ -306,7 +328,7 @@ Bayesian search, as \code{evaluate()} grids it: a submodel's values share one
 fit, so that is every plsr member, each \code{num_comp} up to its cap tried
 from one fit a fold. On the \code{evaluate()} path that holds only with the
 re-tune on; off, as it is by default, each member keeps \code{evaluate()}'s
-hyperparameters (see "The re-tune"). The degradation
+hyperparameters (see "The re-tune"). The CV-above-test
 check needs
 nothing from \code{evaluate()}, since it compares the test RPD with \code{fit()}'s
 own cross-validation.
