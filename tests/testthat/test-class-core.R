@@ -3533,9 +3533,9 @@ test_that("print() heads a fitted object with its class, and gives the best conf
     models_section(out, "Evaluation"),
     c(paste0("   ├─ Configs evaluated: ", nrow(ev$results)),
       paste0("   ├─ Successful: ", nrow(ev$results)),
-      paste0("   └─ Best: ", ev$best_config, " — CV ", toupper(metric), " = ",
+      paste0("   └─ Best: ", ev$best_config, " — CV ", metric_label(metric), " = ",
              round(best_row[[paste0("cv_", metric)]], 3),
-             " (test ", toupper(metric), " = ", round(best_row[[metric]], 3), ")"))
+             " (test ", metric_label(metric), " = ", round(best_row[[metric]], 3), ")"))
   )
 
 })

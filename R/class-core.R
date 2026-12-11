@@ -4107,8 +4107,7 @@ summary.horizons_data <- function(object, ...) {
           lines <- best_config_score(best_row, metric)
         }
 
-        metric_cols <- intersect(setdiff(c("rmse", "rpd", "rsq_trad", "ccc"), metric),
-                                 intersect(names(METRICS), names(best_row)))
+        metric_cols <- intersect(setdiff(c("rmse", "rpd", "rsq_trad", "ccc"), metric), names(best_row))
 
         if (length(metric_cols) > 0) {
 

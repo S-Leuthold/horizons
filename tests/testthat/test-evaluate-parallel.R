@@ -3227,7 +3227,7 @@ describe("monitor_evaluate()", {
     ## The run's metric, by which the monitor ranks and reports
     metric  <- run$value$result$evaluation$rank_metric
     cv_col  <- paste0("cv_", metric)
-    cv_text <- function(id) paste0(id, " ", toupper(metric), " = ", round(res[[cv_col]][res$config_id == id], 3))
+    cv_text <- function(id) paste0(id, " ", metric_label(metric), " = ", round(res[[cv_col]][res$config_id == id], 3))
 
     ## A start in the future, as a monitor whose clock runs behind the
     ## machine running evaluate() reads it: no rate and no ETA
