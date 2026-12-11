@@ -99,9 +99,9 @@
 #' and is scored once on `fit()`'s, a fresh draw, while the best candidate is
 #' the best of many tried on `fit()`'s folds, so it beats the choice by the
 #' selection alone even where nothing is better.
-#' Hyperparameters of `evaluate()`'s that were not scored on every fold take
-#' no part, and the best candidate is taken, which the member's `warnings`
-#' say. The member's out-of-fold predictions are made at the hyperparameters
+#' Hyperparameters of `evaluate()`'s without the metric on every fold of
+#' `fit()`'s take no part, and the best candidate is taken, which the
+#' member's `warnings` say. The member's out-of-fold predictions are made at the hyperparameters
 #' it keeps, and `models$results$retune_moved` records which it kept:
 #' `FALSE` for `evaluate()`'s (with the re-tune off, every member whose
 #' parameters were usable), `TRUE` for another candidate, `NA` with none to
@@ -1506,7 +1506,7 @@ fit <- function(x,
   ## How many members kept evaluate()'s parameters: a note, and a line below.
   ## With the re-tune off every member with them keeps them, which one note
   ## says, as the header does.
-  kept_line <- if (final_bayesian_iter > 0) retune_kept_line(results_tibble$retune_moved)
+  kept_line <- if (final_bayesian_iter > 0) retune_kept_line(results_tibble$retune_moved, rank_metric)
 
   if (!is.null(kept_line)) log_note(collector, "{kept_line}")
 
@@ -2255,18 +2255,25 @@ retune_member_line <- function(moved, gain) {
 #'
 #' @param moved Logical: each member's `retune_moved`, `NA` where its
 #'   re-tune had no parameters of `evaluate()`'s to keep.
+#' @param metric Character(1). The metric the members were ranked and
+#'   re-tuned by, whose label, direction and fold rule the line words.
 #' @return Character(1), or `NULL` when no member kept them.
 #' @keywords internal
 #' @noRd
-retune_kept_line <- function(moved) {
+retune_kept_line <- function(moved, metric) {
 
   n_ran  <- sum(!is.na(moved))
   n_kept <- sum(moved %in% FALSE)
 
   if (n_kept == 0) return(NULL)
 
+  label  <- metric_label(metric)
+  better <- if (METRICS[[metric]] == "maximize") "higher" else "lower"
+  words  <- fold_rule_words(metric)
+  why    <- if (!is.null(words$why)) paste0(" (", words$why, ")") else ""
+
   cli::format_inline(
-    "The re-tune kept evaluate()'s hyperparameters for {n_kept} of {n_ran} member{?s}: the best candidate replaces them only when its CV RMSE is lower by more than its standard error, or when they were not scored on every fold."
+    "The re-tune kept evaluate()'s hyperparameters for {n_kept} of {n_ran} member{?s}: the best candidate replaces them only when its CV {label} is {better} by more than its standard error, or when they were not {words$scored}{why}."
   )
 
 }

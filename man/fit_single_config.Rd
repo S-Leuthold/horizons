@@ -188,7 +188,7 @@ and why it ended (\code{"no_improve"}, \code{"budget"} or \code{"failed"}), both
 when no search ran. \code{retune_moved} is \code{FALSE} when the member kept
 \code{evaluate()}'s parameters, clamped into its range, \code{TRUE} when the
 re-tune chose another candidate (one past the margin, or any when
-\code{evaluate()}'s were not scored on every fold), and \code{NA} with none to
+\code{evaluate()}'s lacked the metric on a fold), and \code{NA} with none to
 keep (a cold start, unusable parameters, or a member that failed before
 the choice); \code{retune_gain} is the best candidate's lead over them in its
 own standard errors (\code{choose_member_params()}), for the tree, kept as

@@ -156,7 +156,7 @@
 #'   when no search ran. `retune_moved` is `FALSE` when the member kept
 #'   `evaluate()`'s parameters, clamped into its range, `TRUE` when the
 #'   re-tune chose another candidate (one past the margin, or any when
-#'   `evaluate()`'s were not scored on every fold), and `NA` with none to
+#'   `evaluate()`'s lacked the metric on a fold), and `NA` with none to
 #'   keep (a cold start, unusable parameters, or a member that failed before
 #'   the choice); `retune_gain` is the best candidate's lead over them in its
 #'   own standard errors (`choose_member_params()`), for the tree, kept as
@@ -452,10 +452,15 @@ fit_single_config <- function(config_row,
 
       if (!is.null(left_out)) pin(left_out)
 
-      ## evaluate()'s point missed a fold of fit()'s, so it took no part (#101)
+      ## evaluate()'s point lacked the metric on a fold of fit()'s, so it
+      ## took no part (#101)
       if (isTRUE(retune_moved) && is.na(retune_gain)) {
 
-        pin("evaluate()'s hyperparameters were not scored on every fold of fit()'s, so the re-tune's best candidate was taken.")
+        words <- fold_rule_words(metric)
+
+        pin(paste0("evaluate()'s hyperparameters were not ", words$scored, " in fit()'s re-tune",
+                   if (!is.null(words$why)) paste0(" (", words$why, ")"),
+                   ", so the re-tune's best candidate was taken."))
 
       }
 

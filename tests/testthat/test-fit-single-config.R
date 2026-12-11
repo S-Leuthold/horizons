@@ -1848,8 +1848,8 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
     expect_identical(result$best_params$num_comp, 3L)
     expect_true(result$retune_moved)
     expect_identical(result$retune_gain, NA_real_)
-    expect_true(paste0("evaluate()'s hyperparameters were not scored on every fold of fit()'s, ",
-                       "so the re-tune's best candidate was taken.") %in% result$warnings)
+    expect_true(paste0("evaluate()'s hyperparameters were not scored on every fold by rmse in fit()'s ",
+                       "re-tune, so the re-tune's best candidate was taken.") %in% result$warnings)
 
   })
 

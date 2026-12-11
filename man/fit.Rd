@@ -210,9 +210,9 @@ place of the simplest model. That choice was made on \code{evaluate()}'s folds
 and is scored once on \code{fit()}'s, a fresh draw, while the best candidate is
 the best of many tried on \code{fit()}'s folds, so it beats the choice by the
 selection alone even where nothing is better.
-Hyperparameters of \code{evaluate()}'s that were not scored on every fold take
-no part, and the best candidate is taken, which the member's \code{warnings}
-say. The member's out-of-fold predictions are made at the hyperparameters
+Hyperparameters of \code{evaluate()}'s without the metric on every fold of
+\code{fit()}'s take no part, and the best candidate is taken, which the
+member's \code{warnings} say. The member's out-of-fold predictions are made at the hyperparameters
 it keeps, and \code{models$results$retune_moved} records which it kept:
 \code{FALSE} for \code{evaluate()}'s (with the re-tune off, every member whose
 parameters were usable), \code{TRUE} for another candidate, \code{NA} with none to

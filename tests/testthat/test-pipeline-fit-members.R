@@ -554,9 +554,28 @@ describe("fit() - each member is one unit", {
 
     line <- paste0("The re-tune kept evaluate()'s hyperparameters for 1 of 2 members: the best candidate replaces ",
                    "them only when its CV RMSE is lower by more than its standard error, or when they were not ",
-                   "scored on every fold.")
+                   "scored on every fold by rmse.")
     expect_true(paste0("\u2502  \u251C\u2500 ", line) %in% out)
     expect_true(line %in% fitted$log$message[fitted$log$verb == "fit" & fitted$log$type == "note"])
+
+  })
+
+  it("words the line on members that kept evaluate()'s hyperparameters in the ranking metric's name, direction and fold rule", {
+
+    expect_identical(
+      retune_kept_line(c(FALSE, TRUE, NA), "rpd"),
+      paste0("The re-tune kept evaluate()'s hyperparameters for 1 of 2 members: the best candidate replaces ",
+             "them only when its CV RPD is higher by more than its standard error, or when they were not ",
+             "scored on every fold by rpd.")
+    )
+    expect_identical(
+      retune_kept_line(c(FALSE, FALSE), "rsq_trad"),
+      paste0("The re-tune kept evaluate()'s hyperparameters for 2 of 2 members: the best candidate replaces ",
+             "them only when its CV R\u00B2 is higher by more than its standard error, or when they were not ",
+             "scored on every fold by rsq_trad (rsq_trad is undefined on a fold whose measured values are all ",
+             "the same).")
+    )
+    expect_null(retune_kept_line(c(TRUE, NA), "rpd"))
 
   })
 
