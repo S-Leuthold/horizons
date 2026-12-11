@@ -4748,6 +4748,23 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
 
   })
 
+  it("suggests no metric the outcome range refuses: rrmse under a range with a negative lower bound", {
+
+    template <- ev60()$evaluation$results[1, ]
+    results  <- dplyr::bind_rows(rows_with(template, c("success", "pruned"), c(NA_real_, 0.6)))
+    how      <- "`fit(x, metric = )`"
+
+    expect_identical(
+      utils::tail(unranked_reason(results, "ccc", how, outcome_range = c(-Inf, Inf)), 1),
+      c(i = "Rank by a metric the results hold: `fit(x, metric = )` with one of \"rmse\", \"rsq_trad\", \"rpd\", and \"mae\".")
+    )
+    expect_identical(
+      utils::tail(unranked_reason(results, "ccc", how, outcome_range = c(0, Inf)), 1),
+      c(i = "Rank by a metric the results hold: `fit(x, metric = )` with one of \"rmse\", \"rrmse\", \"rsq_trad\", \"rpd\", and \"mae\".")
+    )
+
+  })
+
   it("ranks the pruned configurations when none succeeded, and says which lack the metric", {
 
     template <- ev60()$evaluation$results[1, ]

@@ -615,7 +615,7 @@ fit <- function(x,
     ## evaluate() returns such an evaluation, so re-running it would not help;
     ## a metric the same candidates hold would. The lines are rendered
     ## already, so each is substituted as text.
-    reason <- unranked_reason(eval_results, rank_metric, "`fit(x, metric = )`")
+    reason <- unranked_reason(eval_results, rank_metric, "`fit(x, metric = )`", outcome_range)
 
     abort_horizons(c(
       "No configuration in {.field evaluation$results} can be fitted.",

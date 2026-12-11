@@ -1679,7 +1679,8 @@ evaluate <- function(x,
   if (is.na(best_config_id)) {
 
     ## The lines are rendered already, so each is substituted as text
-    reason <- unranked_reason(all_results, metric, "`fit(metric = )`, or `evaluate(metric = )` to tune by it too,")
+    reason <- unranked_reason(all_results, metric, "`fit(metric = )`, or `evaluate(metric = )` to tune by it too,",
+                              outcome_range)
 
     log_warning(collector, "skipped", c(
       "No configuration could be ranked, so the evaluation has no {.field best_config}: {reason[1]}",
@@ -3344,15 +3345,18 @@ ranking_candidates <- function(results, metric) {
 #' The ranking metrics for which [ranking_candidates()] holds a row with a
 #' cross-validated value: what `evaluate()` and `fit()` suggest when the one
 #' asked for ranks nothing, so neither suggests a metric that would be
-#' refused the same way.
+#' refused the same way, nor one the outcome range refuses
+#' ([rank_metrics_under()]).
 #'
 #' @param results Tibble of evaluation result rows.
+#' @param outcome_range `numeric(2)`. The outcome's range, from
+#'   [outcome_range_setting()].
 #' @return Character, a subset of `names(METRICS)`.
 #' @keywords internal
 #' @noRd
-rankable_metrics <- function(results) {
+rankable_metrics <- function(results, outcome_range) {
 
-  metrics <- names(METRICS)
+  metrics <- rank_metrics_under(outcome_range)
 
   metrics[vapply(metrics, function(m) {
     rows <- ranking_candidates(results, m)$rows
@@ -3367,16 +3371,18 @@ rankable_metrics <- function(results) {
 #' @param metric Bare metric name, which ranks nothing.
 #' @param how Character(1). How to rank by another metric, as rendered text,
 #'   e.g. ``"`fit(x, metric = )`"``.
+#' @param outcome_range `numeric(2)`. The outcome's range, which can refuse
+#'   a metric ([rankable_metrics()]).
 #' @return Character, rendered: the reason, then, as `"i"` bullets, where
 #'   pruned rows hold the metric and what to rank by instead.
 #' @keywords internal
 #' @noRd
-unranked_reason <- function(results, metric, how) {
+unranked_reason <- function(results, metric, how, outcome_range) {
 
   candidates  <- ranking_candidates(results, metric)
   rank_column <- paste0("cv_", metric)
   n           <- nrow(candidates$rows)
-  held        <- rankable_metrics(results)
+  held        <- rankable_metrics(results, outcome_range)
 
   ## Pruned rows are ranked only when nothing succeeded, so a value they
   ## hold is not one this ranking could use
