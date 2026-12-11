@@ -1058,6 +1058,44 @@ describe("choose_member_params()", {
 
   })
 
+  it("chooses in tune_warmstart_bayes() by the metric it is given, where RPD and RMSE disagree", {
+
+    ## The grid above, scored as before, with each candidate's fold RPDs set
+    ## equal to its fold RMSEs rather than turned over: RPD is maximized, so
+    ## its best candidate is penalty 0.4, RMSE's worst, and evaluate()'s
+    ## point (penalty 0.1) trails it far past the margin
+    grid   <- tibble::tibble(penalty = (1:4) / 10)
+    scores <- list(LEAD_BASE + 1.1 * LEAD_SE, LEAD_BASE, LEAD_BASE + 10, LEAD_BASE + 20)
+    real_grid <- tune::tune_grid
+    local_mocked_bindings(tune_grid = function(...) {
+      res <- set_fold_rmse(real_grid(...), function(row) scores[[match(row$penalty, grid$penalty)]])
+      for (f in seq_len(nrow(res))) {
+        m   <- res$.metrics[[f]]
+        at  <- which(m$.metric == "rpd")
+        by  <- m[m$.metric == "rmse", , drop = FALSE]
+        m$.estimate[at] <- by$.estimate[match(m$.config[at], by$.config)]
+        res$.metrics[[f]] <- m
+      }
+      res
+    }, .package = "tune")
+
+    wf    <- workflows::workflow(mpg ~ ., parsnip::linear_reg(penalty = tune::tune()) |>
+                                   parsnip::set_engine("glmnet"))
+    folds <- withr::with_seed(1, rsample::vfold_cv(mtcars, v = 3))
+
+    got <- tune_warmstart_bayes(wf, folds, grid, workflows::extract_parameter_set_dials(wf),
+                                incumbent     = incumbent,
+                                bayesian_iter = 0L,
+                                metric_set    = yardstick::metric_set(yardstick::rmse, rpd),
+                                metric        = "rpd",
+                                seed          = 42L,
+                                config_id     = "glmnet_rpd")
+
+    expect_identical(got$best_params$penalty, 0.4)
+    expect_true(got$moved)
+
+  })
+
 })
 
 

@@ -421,9 +421,10 @@ describe("fit_single_config() - log transformation", {
 
   it("selects best_params through the original-scale tuning metric set (#49)", {
 
-    ## tune_warmstart_bayes() selects on metric = "rmse" by name. The
-    ## transformed-config metric set comes from tuning_metric_set(), which must
-    ## keep that name for selection to succeed at all.
+    ## tune_warmstart_bayes() selects on the metric by name, rmse at the
+    ## default. The transformed-config metric set comes from
+    ## tuning_metric_set(), which must keep that name for selection to
+    ## succeed at all.
     expect_s3_class(result$best_params, "data.frame")
     expect_equal(nrow(result$best_params), 1L)
     expect_identical(result$bayes_iter, 1L)
@@ -769,6 +770,48 @@ describe("fit_single_config() - failure paths", {
 ## =========================================================================
 ## The CV-above-test check
 ## =========================================================================
+
+describe("fit_single_config() - the metric it is given", {
+
+  it("hands its re-tune the metric it is given, leading the metric set the search optimizes", {
+
+    ## The shared fit's setup, read before anything is mocked (helper-memo.R)
+    setup <- fsc()$setup
+    seen  <- NULL
+
+    ## The re-tune is recorded and then stopped: the member fails there,
+    ## which is all this needs. One Bayesian iteration, the budget rule held
+    ## off, so the re-tune runs.
+    local_mocked_bindings(
+      tune_warmstart_bayes = function(..., metric_set, metric = DEFAULT_METRIC) {
+        seen <<- c(metric = metric, first = names(attributes(metric_set)$metrics)[1])
+        stop("recorded")
+      },
+      BAYES_POINTS_PER_PARAM = 0L
+    )
+
+    result <- fit_single_config(
+      config_row          = make_fit_config(),
+      split_F             = setup$split_F,
+      cv_resamples        = setup$folds,
+      calib_data          = NULL,
+      role_map            = setup$role_map,
+      best_params_eval    = make_fit_best_params(),
+      final_bayesian_iter = 1L,
+      grid_size           = 2L,
+      compute_uq          = FALSE,
+      allow_par           = FALSE,
+      seed                = 42L,
+      metric              = "ccc"
+    )
+
+    expect_identical(seen, c(metric = "ccc", first = "ccc"))
+    expect_identical(result$status, "failed")
+
+  })
+
+})
+
 
 describe("fit_single_config() - the CV-above-test check", {
 
