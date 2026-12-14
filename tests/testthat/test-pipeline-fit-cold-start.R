@@ -84,6 +84,21 @@ describe("fit() - cold start from one configuration (#45)", {
 
   })
 
+  it("gives no rows from the accessors on a cold start, and evaluate()'s tables on a fitted object", {
+
+    expect_identical(nrow(collect_metrics(cold)), 0L)
+    expect_identical(nrow(collect_notes(cold)), 0L)
+    expect_identical(nrow(show_best(cold)), 0L)
+
+    ## A fitted object returns the evaluation it was fitted from, until the
+    ## members have tables of their own
+    expect_gt(nrow(collect_metrics(ev)), 0L)
+    expect_identical(collect_metrics(warm), collect_metrics(ev))
+    expect_identical(collect_notes(warm), collect_notes(ev))
+    expect_identical(show_best(warm), show_best(ev))
+
+  })
+
   it("holds out the rows evaluate() holds out at the same seed", {
 
     expect_identical(cold$evaluation$split$in_id, ev$evaluation$split$in_id)

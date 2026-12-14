@@ -663,6 +663,9 @@
 #'   `horizons_eval` whose `models` and `ensemble` slots are empty again,
 #'   since both were built on the evaluation it replaces.
 #'
+#' @seealso [collect_metrics()][evaluation_accessors], [collect_notes()][evaluation_accessors]
+#'   and [show_best()][evaluation_accessors], which read the results tables.
+#'
 #' @export
 evaluate <- function(x,
                      metric          = "rmse",

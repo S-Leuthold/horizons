@@ -121,6 +121,7 @@ Collate:
     'pipeline-validate.R'
     'evaluate-single-config.R'
     'pipeline-evaluate.R'
+    'accessors.R'
     'monitor-evaluate.R'
     'ad.R'
     'fit-uq.R'

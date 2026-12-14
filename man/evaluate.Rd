@@ -702,3 +702,7 @@ failed <- runs[!vapply(runs, inherits, logical(1), "horizons_eval")]
 }\if{html}{\out{</div>}}
 }
 
+\seealso{
+\link[=evaluation_accessors]{collect_metrics()}, \link[=evaluation_accessors]{collect_notes()}
+and \link[=evaluation_accessors]{show_best()}, which read the results tables.
+}
