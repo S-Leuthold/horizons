@@ -479,6 +479,84 @@ describe("table_findings()", {
 
   })
 
+  it("names a configuration results does not hold, and a set or a note type outside its values", {
+
+    ev <- valid()
+    stray <- ev$notes[ev$notes$type == "error", ]
+    stray$config_id <- "cfg_999"
+    stray$type      <- "warning"
+    ev$notes <- dplyr::bind_rows(ev$notes, stray)
+    expect_true(finds(ev, "notes holds a configuration results does not"))
+
+    ev <- valid()
+    ev$metrics$set[ev$metrics$set == "test"][1] <- "train"
+    expect_true(finds(ev, "set holds \"train\"; it takes \"cv\" or \"test\""))
+
+    ev <- valid()
+    info <- ev$notes[ev$notes$type == "error", ]
+    info$type <- "info"
+    ev$notes <- dplyr::bind_rows(ev$notes, info)
+    expect_true(finds(ev, "type holds \"info\"; it takes"))
+
+  })
+
+  it("names a duplicated parameter or candidate reading, and one of a configuration that was not scored", {
+
+    ev <- valid()
+    ev$params <- dplyr::bind_rows(ev$params, ev$params[1, ])
+    expect_true(finds(ev, "params holds a candidate's parameter more than once"))
+
+    ev <- valid()
+    ev$candidates <- dplyr::bind_rows(ev$candidates, ev$candidates[1, ])
+    expect_true(finds(ev, "candidates holds a candidate's reading more than once"))
+
+    ## cfg_002 failed
+    ev <- valid()
+    extra <- ev$params[!ev$params$chosen, ][1, ]
+    extra$config_id <- "cfg_002"
+    ev$params <- dplyr::bind_rows(ev$params, extra)
+    expect_true(finds(ev, "params holds the parameters of a configuration that was not scored"))
+
+    ev <- valid()
+    extra <- ev$candidates[!ev$candidates$chosen, ][1, ]
+    extra$config_id <- "cfg_002"
+    ev$candidates <- dplyr::bind_rows(ev$candidates, extra)
+    expect_true(finds(ev, "candidates holds the candidates of a configuration that was not scored"))
+
+  })
+
+  it("names a negative iteration or fold count, a parameter of a candidate candidates lacks, and a count below 1", {
+
+    ev <- valid()
+    ev$candidates$iter[1] <- -1L
+    expect_true(finds(ev, "candidates holds a negative iter or n"))
+
+    ev <- valid()
+    ev$candidates$n[1] <- -1L
+    expect_true(finds(ev, "candidates holds a negative iter or n"))
+
+    ev <- valid()
+    ev$params$candidate[!ev$params$chosen][1] <- 99L
+    expect_true(finds(ev, "params holds a candidate candidates does not"))
+
+    ev <- valid()
+    ev$notes$n[1] <- 0L
+    expect_true(finds(ev, "notes holds a count n below 1"))
+
+  })
+
+  it("names a search table without exactly one row for each configuration", {
+
+    ev <- valid()
+    ev$search <- dplyr::bind_rows(ev$search, ev$search[1, ])
+    expect_true(finds(ev, "search must have exactly one row for each configuration"))
+
+    ev <- valid()
+    ev$search <- ev$search[-1, ]
+    expect_true(finds(ev, "search must have exactly one row for each configuration"))
+
+  })
+
   it("names an outcome that is not the outcome column's name", {
 
     ev <- valid()
