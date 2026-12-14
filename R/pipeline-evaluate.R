@@ -137,11 +137,11 @@
 #'   most frequent; `notes` holds every one.
 #' * `candidates`: every candidate the search scored, six rows each: its
 #'   number within the configuration (`candidate`: the grid's candidates in
-#'   order, then the Bayesian iterations'), its Bayesian iteration (`iter`,
-#'   0 for the grid), each metric's cross-validated `mean` and `std_err` over
-#'   the folds it has a value on (`n`), and `chosen`. A candidate scored on
-#'   fewer folds than were drawn is kept, with its `n`, though it takes no
-#'   part in the choice.
+#'   the order tune reports them, then the Bayesian iterations'), its
+#'   Bayesian iteration (`iter`, 0 for the grid), each metric's
+#'   cross-validated `mean` and `std_err` over the folds it has a value on
+#'   (`n`), and `chosen`. A candidate scored on fewer folds than were drawn
+#'   is kept, with its `n`, though it takes no part in the choice.
 #'
 #' `evaluation$scoring` records once what every configuration was scored
 #' under: the scoring `schema`, the `settings` (see "Checkpoints") and the

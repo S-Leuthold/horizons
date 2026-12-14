@@ -41,10 +41,10 @@
 #'   `keep_traces`, else `NULL`).
 #' * `candidates`: every candidate the search scored, six rows each:
 #'   `candidate` (counted within the configuration: the grid's candidates in
-#'   the grid's order, then the Bayesian iterations in order), `iter` (its
-#'   Bayesian iteration, 0 for the grid), `group`, `.metric`, `mean` and
-#'   `std_err` over the folds it has a value on, `n` (those folds), and
-#'   `chosen`.
+#'   the order tune reports them, then the Bayesian iterations in order),
+#'   `iter` (its Bayesian iteration, 0 for the grid), `group`, `.metric`,
+#'   `mean` and `std_err` over the folds it has a value on, `n` (those
+#'   folds), and `chosen`.
 #'
 #' @return Named list of the six tables (`EVALUATION_TABLES`), each a tibble
 #'   with its columns and no rows.
@@ -312,9 +312,9 @@ render_notes <- function(notes, max_shown = 5L) {
 #' (#101 leaves it out of the choice, not out of the record), with its tuned
 #' parameters as doubles. A candidate that failed on every fold has no
 #' metrics in tune's result, so no row. Candidates are counted within the
-#' configuration: the grid's in the order tune reports them, which is the
-#' grid's, then the Bayesian iterations in order, one candidate each. The
-#' candidate whose `.config` the chosen hyperparameters carry is `chosen`.
+#' configuration: the grid's in the order tune reports them, then the
+#' Bayesian iterations in order, one candidate each. The candidate whose
+#' `.config` the chosen hyperparameters carry is `chosen`.
 #'
 #' @param tune_results The tune result the hyperparameters were chosen from
 #'   (grid or Bayesian).
@@ -329,9 +329,9 @@ candidate_tables <- function(tune_results, best_params, config_id, outcome) {
 
   per_fold <- tune::collect_metrics(tune_results, summarize = FALSE)
 
-  ## The tuned parameters are the per-fold table's other columns
-  not_params <- c(".metric", ".estimator", ".estimate", ".config", ".iter")
-  params     <- setdiff(names(per_fold), c(grep("^id", names(per_fold), value = TRUE), not_params))
+  ## The tuned parameters, named as tune names them, as select_complete()
+  ## reads them
+  params <- tune::.get_tune_parameter_names(tune_results)
 
   ## One row per candidate, in the order tune reports them within each
   ## iteration, the grid being iteration 0

@@ -197,11 +197,11 @@ The progress tree shows a configuration's warnings capped at the five
 most frequent; \code{notes} holds every one.
 \item \code{candidates}: every candidate the search scored, six rows each: its
 number within the configuration (\code{candidate}: the grid's candidates in
-order, then the Bayesian iterations'), its Bayesian iteration (\code{iter},
-0 for the grid), each metric's cross-validated \code{mean} and \code{std_err} over
-the folds it has a value on (\code{n}), and \code{chosen}. A candidate scored on
-fewer folds than were drawn is kept, with its \code{n}, though it takes no
-part in the choice.
+the order tune reports them, then the Bayesian iterations'), its
+Bayesian iteration (\code{iter}, 0 for the grid), each metric's
+cross-validated \code{mean} and \code{std_err} over the folds it has a value on
+(\code{n}), and \code{chosen}. A candidate scored on fewer folds than were drawn
+is kept, with its \code{n}, though it takes no part in the choice.
 }
 
 \code{evaluation$scoring} records once what every configuration was scored

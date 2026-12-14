@@ -24,6 +24,10 @@ hand_per_fold <- function(iter = TRUE) {
 
 }
 
+## A stand-in for the tune result the hand-written metrics are read from:
+## tune names a result's tuned parameters on its `parameters` attribute
+hand_result <- structure(list(), parameters = tibble::tibble(id = c("mtry", "min_n")))
+
 ## tune::collect_metrics() reading `per_fold` for the calling test
 local_per_fold <- function(per_fold, .env = parent.frame()) {
 
@@ -39,7 +43,7 @@ local_per_fold <- function(per_fold, .env = parent.frame()) {
 scored_slice <- function(config_id = "cfg_001", outcome = "SOC", notes = NULL) {
 
   best       <- tibble::tibble(mtry = 3L, min_n = 7L, .config = "iter01")
-  candidates <- candidate_tables("a hand-scored result", best, config_id, outcome)
+  candidates <- candidate_tables(hand_result, best, config_id, outcome)
 
   new_slice(
     config_id  = config_id,
@@ -153,7 +157,7 @@ describe("candidate_tables()", {
     per_fold$.estimate[per_fold$.config == "iter01" & per_fold$.metric == "rmse" & per_fold$id == "Fold2"] <- NA
     local_per_fold(per_fold)
 
-    got <- candidate_tables("a hand-scored result", tibble::tibble(mtry = 3L, min_n = 7L, .config = "iter01"),
+    got <- candidate_tables(hand_result, tibble::tibble(mtry = 3L, min_n = 7L, .config = "iter01"),
                             "cfg_001", "SOC")
     cand <- got$candidates
 
@@ -182,13 +186,32 @@ describe("candidate_tables()", {
 
     local_per_fold(hand_per_fold(iter = FALSE))
 
-    got <- candidate_tables("a hand-scored grid", tibble::tibble(mtry = 5L, min_n = 4L, .config = "pre0_mod2_post0"),
+    got <- candidate_tables(hand_result, tibble::tibble(mtry = 5L, min_n = 4L, .config = "pre0_mod2_post0"),
                             "cfg_001", "SOC")
 
     expect_identical(unique(got$candidates$candidate), 1:3)
     expect_identical(unique(got$candidates$iter), 0L)
     expect_identical(unique(got$candidates$candidate[got$candidates$chosen]), 2L)
     expect_identical(unique(got$params$candidate[got$params$chosen]), 2L)
+
+  })
+
+})
+
+describe("candidate_tables() and the tuned parameters", {
+
+  it("takes the tuned parameters from the tune result, not from every other column of its metrics", {
+
+    ## A column tune adds to the per-fold metrics that is not a parameter
+    per_fold <- hand_per_fold(iter = FALSE)
+    per_fold$.eval_time <- NA_real_
+    local_per_fold(per_fold)
+
+    got <- candidate_tables(hand_result, tibble::tibble(mtry = 5L, min_n = 4L, .config = "pre0_mod2_post0"),
+                            "cfg_001", "SOC")
+
+    expect_identical(unique(got$params$parameter), c("mtry", "min_n"))
+    expect_false(anyNA(got$params$value))
 
   })
 
@@ -254,7 +277,7 @@ describe("chosen_cv_rows()", {
     per_fold$.estimate[mine & per_fold$.metric == "rsq_trad" & per_fold$id == "Fold3"] <- -Inf
     local_per_fold(per_fold)
 
-    cand <- candidate_tables("a hand-scored grid", tibble::tibble(mtry = 5L, min_n = 4L, .config = "pre0_mod2_post0"),
+    cand <- candidate_tables(hand_result, tibble::tibble(mtry = 5L, min_n = 4L, .config = "pre0_mod2_post0"),
                              "cfg_001", "SOC")$candidates
     rows <- chosen_cv_rows(cand, 3L)
 
