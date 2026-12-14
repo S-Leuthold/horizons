@@ -399,7 +399,8 @@ abort_no_daemons <- function(results, n_left = NULL, output_dir = NULL, verb = "
 
 #' Where a stopped run's finished work is, for its message
 #'
-#' @param results The rows finished so far, or `NULL` when the verb has none.
+#' @param results The results finished so far, as the verb's stops carry them
+#'   ([n_finished()]), or `NULL` when the verb has none.
 #' @param output_dir The run's `output_dir`, or `NULL`.
 #' @return A named character vector of cli lines (`"i"`), empty when there is
 #'   nothing to point to, interpolated where the caller's `output_dir` and
@@ -415,10 +416,29 @@ resume_hint <- function(results, output_dir) {
     if (!is.null(output_dir)) {
       c("i" = "The configurations finished are checkpointed in {.path {output_dir}}; calling {.fn {verb}} again with it resumes from them.")
     },
-    if (!is.null(results) && nrow(results) > 0) {
+    if (n_finished(results) > 0) {
       c("i" = "The rows finished so far are in this error's {.field results} field.")
     }
   )
+
+}
+
+#' How many units a stop's results hold
+#'
+#' @description
+#' A stop carries the verb's results so far: `fit()`'s members table, one
+#' row per member, or `evaluate()`'s tables, whose `results` holds one row
+#' per configuration. The one place the two shapes are told apart.
+#'
+#' @param results A data frame, a list of tables with `results`, or `NULL`.
+#' @return Integer(1): the units finished; 0 for `NULL`.
+#' @keywords internal
+#' @noRd
+n_finished <- function(results) {
+
+  if (is.null(results)) return(0L)
+
+  nrow(if (is.data.frame(results)) results else results$results)
 
 }
 
@@ -1497,8 +1517,9 @@ dispatch_configs <- function(configs, order, payload_path, finished, rows_so_far
     },
     ## The pass's rows are the last collected; those that did not fail first
     pass    = function(collected) {
-      rows <- utils::tail(finished$rows, length(collected))
-      for (k in pass_finish_order(rows)) finish(collected[[k]], rows[[k]])
+      rows   <- utils::tail(finished$rows, length(collected))
+      failed <- vapply(rows, function(row) identical(row$status, "failed"), logical(1))
+      for (k in pass_finish_order(failed)) finish(collected[[k]], rows[[k]])
     },
     label   = function(i) list(what = "configuration", id = configs$config_id[i]),
     rows_so_far = rows_so_far,
@@ -1520,14 +1541,14 @@ dispatch_configs <- function(configs, order, payload_path, finished, rows_so_far
 #' for both verbs' windows: `evaluate()`'s configurations
 #' ([dispatch_configs()]) and `fit()`'s members.
 #'
-#' @param units List of the pass's results, each with a `status`: a
-#'   configuration's row or a member.
-#' @return Integer: positions in `units`.
+#' @param failed Logical, one per unit of the pass in the order collected:
+#'   whether it failed, as the verb reads its own results.
+#' @return Integer: positions in the pass.
 #' @keywords internal
 #' @noRd
-pass_finish_order <- function(units) {
+pass_finish_order <- function(failed) {
 
-  order(vapply(units, function(unit) identical(unit$status, "failed"), logical(1)))
+  order(failed)
 
 }
 

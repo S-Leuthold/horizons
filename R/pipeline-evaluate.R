@@ -2364,7 +2364,7 @@ remove_empty_dir <- function(dir) {
 #' @noRd
 finish_row <- function(row, config, breaker, n_left, checkpoint_dir, finished, call = rlang::caller_env()) {
 
-  released <- breaker_feed(breaker, row, config)
+  released <- breaker_feed(breaker, row, config, member_failure(row))
 
   if (breaker$tripped && n_left > 0) abort_breaker_trip(breaker, results_so_far(finished), n_left, call = call)
 
@@ -2549,8 +2549,9 @@ drop_unit_records <- function(rows) {
 #'   those resumed from checkpoints. A data frame with the columns
 #'   `names(BREAKER_FACTORS)`.
 #' @return An environment: `armed`, `tripped`, the run's `key`, its `held`
-#'   rows, the `factors` the configurations vary in, and `values`, by factor,
-#'   the held rows' values of each.
+#'   units, the `cause` (the first held failure's message), the `factors`
+#'   the configurations vary in, and `values`, by factor, the held units'
+#'   values of each.
 #' @keywords internal
 #' @noRd
 new_breaker <- function(limit, configs) {
@@ -2563,6 +2564,7 @@ new_breaker <- function(limit, configs) {
   breaker$tripped <- FALSE
   breaker$key     <- NULL
   breaker$held    <- list()
+  breaker$cause   <- NULL
   breaker$factors <- factors[vapply(factors, function(f) length(unique(configs[[f]])) >= 2L, logical(1))]
   breaker$values  <- stats::setNames(rep(list(character(0)), length(breaker$factors)), breaker$factors)
 
@@ -2570,31 +2572,38 @@ new_breaker <- function(limit, configs) {
 
 }
 
-#' Feed the breaker one configuration's row
+#' Feed the breaker one finished unit
+#'
+#' @description
+#' The breaker reads only what its caller says of the unit, so it holds a
+#' configuration's result and a member alike.
 #'
 #' @param breaker From [new_breaker()].
-#' @param row The row the configuration returned.
+#' @param unit What the unit returned, which the breaker holds or passes on.
 #' @param config The configuration: a one-row data frame with the columns
 #'   `names(BREAKER_FACTORS)`.
-#' @return List of the rows that may be checkpointed now: `row`, with the
-#'   held rows when it disarms the breaker, or none while the breaker holds
-#'   it. Sets `breaker$tripped` when this row trips it.
+#' @param failure `NULL` when the unit did not fail; otherwise a list with
+#'   its `config_id`, the failure's root `class` and its `message`.
+#' @return List of the units that may be checkpointed now: `unit`, with the
+#'   held units when it disarms the breaker, or none while the breaker holds
+#'   it. Sets `breaker$tripped` when this unit trips it.
 #' @keywords internal
 #' @noRd
-breaker_feed <- function(breaker, row, config) {
+breaker_feed <- function(breaker, unit, config, failure) {
 
-  if (!breaker$armed) return(list(row))
+  if (!breaker$armed) return(list(unit))
 
-  key <- if (identical(row$status, "failed")) breaker_key(row)
+  key <- if (!is.null(failure)) breaker_key(failure)
 
   if (is.null(key) || (!is.null(breaker$key) && !identical(key, breaker$key))) {
 
-    return(c(breaker_release(breaker), list(row)))
+    return(c(breaker_release(breaker), list(unit)))
 
   }
 
-  breaker$key  <- key
-  breaker$held <- c(breaker$held, list(row))
+  breaker$key   <- key
+  breaker$cause <- breaker$cause %||% failure$message
+  breaker$held  <- c(breaker$held, list(unit))
 
   for (f in breaker$factors) breaker$values[[f]] <- c(breaker$values[[f]], config[[f]])
 
@@ -2605,10 +2614,10 @@ breaker_feed <- function(breaker, row, config) {
 
 }
 
-#' Disarm the breaker, releasing the rows it held
+#' Disarm the breaker, releasing the units it held
 #'
 #' @param breaker From [new_breaker()].
-#' @return List of the held rows.
+#' @return List of the held units.
 #' @keywords internal
 #' @noRd
 breaker_release <- function(breaker) {
@@ -2623,19 +2632,20 @@ breaker_release <- function(breaker) {
 
 #' What makes two failures the same, for the breaker
 #'
-#' @param row A failed result row.
+#' @param failure A list with the failed unit's `config_id`, the failure's
+#'   root `class` and its `message`, as [breaker_feed()] takes it.
 #' @return Character(1): the failure's class and its message, with the
 #'   configuration's id, the numbers and the spacing set aside. The message
 #'   starts with the step, so a failure in another step is another failure.
 #' @keywords internal
 #' @noRd
-breaker_key <- function(row) {
+breaker_key <- function(failure) {
 
-  message <- gsub(row$config_id, "<config>", row$error_message, fixed = TRUE)
+  message <- gsub(failure$config_id, "<config>", failure$message, fixed = TRUE)
   message <- gsub("[0-9]+", "#", message)
   message <- gsub("[[:space:]]+", " ", trimws(message))
 
-  paste(row$class, message, sep = "\r")
+  paste(failure$class, message, sep = "\r")
 
 }
 
@@ -2663,7 +2673,7 @@ abort_breaker_trip <- function(breaker,
                                call        = rlang::caller_env()) {
 
   n_failed <- length(breaker$held)
-  cause    <- breaker$held[[1]]$error_message
+  cause    <- breaker$cause
 
   ## What the failures span: "across 2 models and 2 feature selections"
   spans  <- vapply(breaker$factors, function(f) {

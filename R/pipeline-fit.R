@@ -1284,7 +1284,8 @@ fit <- function(x,
       ## collected, in flight or waiting
       pass    = function(done) {
         n_left <- n_best - length(collected())
-        for (k in pass_finish_order(results_list[done])) {
+        failed <- vapply(results_list[done], function(m) identical(m$status, "failed"), logical(1))
+        for (k in pass_finish_order(failed)) {
           i <- done[[k]]
           finish_member(results_list[[i]], member_rows[i, ], breaker, n_left, results = rows_so_far(),
                         call = fit_env)
@@ -1920,7 +1921,7 @@ fit_member_worker <- function(payload, inner = 1L) {
 #' @noRd
 finish_member <- function(result, config, breaker, n_left, results, call = rlang::caller_env()) {
 
-  breaker_feed(breaker, result, config)
+  breaker_feed(breaker, result, config, member_failure(result))
 
   if (breaker$tripped) {
 
@@ -1934,6 +1935,27 @@ finish_member <- function(result, config, breaker, n_left, results, call = rlang
   }
 
   invisible(NULL)
+
+}
+
+#' What the circuit breaker reads of a member that failed
+#'
+#' @description
+#' A member is a flat list, as a configuration's result row is until
+#' `evaluate()` returns its results as tables, so this reads either.
+#'
+#' @param result A member, as [fit_single_config()] returns it, or a
+#'   configuration's result row.
+#' @return `NULL` when it did not fail; otherwise a list with its
+#'   `config_id`, the failure's root `class` and its `message`, as
+#'   [breaker_feed()] takes it.
+#' @keywords internal
+#' @noRd
+member_failure <- function(result) {
+
+  if (!identical(result$status, "failed")) return(NULL)
+
+  list(config_id = result$config_id, class = result$class, message = result$error_message)
 
 }
 

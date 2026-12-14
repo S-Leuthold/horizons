@@ -1573,6 +1573,36 @@ describe("resume_hint()", {
 
   })
 
+  it("counts the configurations in a list of tables by its results table, as it counts a flat table's rows", {
+
+    tables <- function(ids) {
+      list(results = tibble::tibble(config_id = ids, status = rep("failed", length(ids))),
+           notes   = tibble::tibble(config_id = ids, note = rep("boom", length(ids))))
+    }
+
+    expect_identical(n_finished(tables(c("cfg_001", "cfg_002"))), 2L)
+    expect_identical(n_finished(tables(character(0))), 0L)
+    expect_identical(n_finished(tibble::tibble(config_id = "cfg_001", status = "failed")), 1L)
+    expect_identical(n_finished(NULL), 0L)
+
+    expect_match(resume_hint(tables("cfg_001"), NULL), "results", fixed = TRUE)
+    expect_null(resume_hint(tables(character(0)), NULL))
+    expect_null(resume_hint(tibble::tibble(config_id = character(0), status = character(0)), NULL))
+
+  })
+
+})
+
+describe("pass_finish_order()", {
+
+  it("puts the units that did not fail first, each group in the order collected", {
+
+    expect_identical(pass_finish_order(c(TRUE, FALSE, TRUE, FALSE, FALSE)), c(2L, 4L, 5L, 1L, 3L))
+    expect_identical(pass_finish_order(c(FALSE, FALSE)), c(1L, 2L))
+    expect_identical(pass_finish_order(logical(0)), integer(0))
+
+  })
+
 })
 
 describe("abort_no_daemons()", {

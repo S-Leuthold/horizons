@@ -3822,14 +3822,12 @@ describe("evaluate() - the circuit breaker", {
     trips_at <- function(order, failing, configs = grid) {
       breaker <- new_breaker(3L, configs)
       for (k in seq_along(order)) {
-        id  <- configs$config_id[order[k]]
-        row <- if (order[k] %in% failing) {
-          tibble::tibble(config_id = id, status = "failed", class = "simpleError",
-                         error_message = paste0("Fold preparation failed: CARS found no fold for ", id))
-        } else {
-          tibble::tibble(config_id = id, status = "success", class = NA_character_, error_message = NA_character_)
+        id      <- configs$config_id[order[k]]
+        failure <- if (order[k] %in% failing) {
+          list(config_id = id, class = "simpleError",
+               message = paste0("Fold preparation failed: CARS found no fold for ", id))
         }
-        breaker_feed(breaker, row, configs[order[k], ])
+        breaker_feed(breaker, id, configs[order[k], ], failure)
         if (breaker$tripped) return(k)
       }
       NA_integer_
@@ -4010,10 +4008,31 @@ describe("evaluate() - the circuit breaker", {
 
   })
 
+  it("holds the units it is handed, reads only the failure its caller gives, and reports the first held failure's message", {
+
+    configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003"), model = c("rf", "cubist", "rf"),
+                              transformation = "none", preprocessing = "raw", feature_selection = "none")
+    failure <- function(id) list(config_id = id, class = "simpleError", message = paste0("Grid search failed: boom in ", id))
+
+    breaker <- new_breaker(3L, configs)
+
+    ## Held, whatever the unit is: the breaker reads the failure alone
+    expect_identical(breaker_feed(breaker, list(unit = "first"), configs[1, ], failure("cfg_001")), list())
+    expect_identical(breaker_feed(breaker, "the second's slice", configs[2, ], failure("cfg_002")), list())
+    expect_identical(breaker$cause, "Grid search failed: boom in cfg_001")
+    expect_false(breaker$tripped)
+
+    ## A unit its caller says did not fail releases the held ones before it
+    expect_identical(breaker_feed(breaker, "third", configs[3, ], NULL),
+                     list(list(unit = "first"), "the second's slice", "third"))
+    expect_false(breaker$armed)
+
+  })
+
   it("counts two failures as one when they differ only in the configuration's id, numbers and spacing", {
 
     row <- function(id, message, class = "simpleError") {
-      tibble::tibble(config_id = id, status = "failed", error_message = message, class = class)
+      list(config_id = id, class = class, message = message)
     }
 
     ## Ids as configure() writes them: the model, the recipe and a hash
