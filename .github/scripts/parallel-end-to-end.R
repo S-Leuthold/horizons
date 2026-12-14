@@ -102,9 +102,10 @@
 ##      after fit() no profile left set on the user's daemons, all three
 ##      connected, the same three; (Windows) no inner daemon process left
 ##      after evaluate(), fit() and predict(); and identical to the
-##      sequential reference (every configuration's status, metrics,
-##      best_params and every other column but runtime_secs; fit()'s members,
-##      their results and out-of-fold predictions; predict()).
+##      sequential reference (evaluate()'s results tables, runtime_secs set
+##      aside: every configuration's status, metrics and chosen
+##      hyperparameters, and the other tables; its scoring record; fit()'s
+##      members, their results and out-of-fold predictions; predict()).
 ##   B. Interrupted part-way through a configuration on inner daemons, then
 ##      resumed. A child session (callr) sets mirai::daemons(3) and runs
 ##      evaluate() at workers_per_config = 2 into a checkpoint directory.
@@ -642,23 +643,32 @@ check_width <- function(a) {
   }
 }
 
+## A run's results tables, as evaluate() stores them on its evaluation slot
+eval_tables <- function(run) run$eval$evaluation[horizons:::EVALUATION_TABLES]
+
 ## One run's results against the sequential reference
-metrics <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae", "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
-  r  <- as.data.frame(a$eval$evaluation$results); rr <- as.data.frame(ref$eval$evaluation$results)
+  e  <- a$eval$evaluation; er <- ref$eval$evaluation
+  r  <- e$results; rr <- er$results
   check(sprintf("%s: it and the sequential run returned every configuration, in configuration order", A),
         identical(r$config_id, config_ids) && identical(rr$config_id, config_ids))
   check(sprintf("%s: every configuration succeeded in it and in the sequential run", A),
         all(r$status == "success") && all(rr$status == "success"),
         sprintf("%d and %d of %d", sum(r$status == "success"), sum(rr$status == "success"), length(config_ids)))
-  check(sprintf("%s: status, the twelve metrics and best_params identical to the sequential run", A),
-        identical(r$status, rr$status) && identical(r[metrics], rr[metrics]) && identical(r$best_params, rr$best_params),
-        sprintf("max |difference| in the metrics %.3g", max(abs(as.matrix(r[metrics]) - as.matrix(rr[metrics])), na.rm = TRUE)))
-  rest <- setdiff(intersect(names(r), names(rr)), c("config_id", "status", metrics, "best_params", "runtime_secs"))
-  differ <- rest[!vapply(rest, function(col) identical(r[[col]], rr[[col]]), logical(1))]
-  check(sprintf("%s: every other column but runtime_secs identical to the sequential run", A), length(differ) == 0L,
-        if (length(differ)) paste("differ:", paste(differ, collapse = ", ")) else paste(length(rest), "columns"))
+  ## The chosen hyperparameters as fit() reads them, one point a configuration
+  chosen <- function(ev) lapply(stats::setNames(config_ids, config_ids), function(id) horizons:::params_point(ev$params, id))
+  m <- e$metrics; mr <- er$metrics
+  check(sprintf("%s: status, the twelve metrics and the chosen hyperparameters identical to the sequential run", A),
+        identical(r$status, rr$status) && identical(m, mr) && identical(chosen(e), chosen(er)),
+        if (identical(dim(m), dim(mr))) {
+          sprintf("max |difference| in the metrics %.3g", max(c(0, abs(m$.estimate - mr$.estimate)), na.rm = TRUE))
+        } else sprintf("%d and %d metrics rows", nrow(m), nrow(mr)))
   untime <- function(x) x[setdiff(names(x), c("runtime_secs", "timestamp"))]
+  rest   <- c("results", setdiff(horizons:::EVALUATION_TABLES, c("results", "metrics")), "scoring")
+  differ <- rest[!vapply(rest, function(t) identical(untime(e[[t]]), untime(er[[t]])), logical(1))]
+  check(sprintf("%s: the other tables (runtime_secs set aside) and the scoring record identical to the sequential run", A),
+        length(differ) == 0L,
+        if (length(differ)) paste("differ:", paste(differ, collapse = ", ")) else paste(length(rest), "compared"))
   check(sprintf("%s: fit() chose the sequential run's members, with identical results and out-of-fold predictions", A),
         identical(a$fit$models$best_config, ref$fit$models$best_config) &&
           identical(a$fit$models$results$config_id, ref$fit$models$results$config_id) &&
@@ -680,8 +690,8 @@ for (a in Filter(Negate(is.null), a_runs)) {
   if (!is.null(ref)) compare_to_reference(a)
 }
 if (!is.null(ref)) {
-  saveRDS(c(list(reference = as.data.frame(ref$eval$evaluation$results)),
-            stats::setNames(lapply(a_runs, function(a) if (!is.null(a)) as.data.frame(a$eval$evaluation$results)),
+  saveRDS(c(list(reference = eval_tables(ref)),
+            stats::setNames(lapply(a_runs, function(a) if (!is.null(a)) eval_tables(a)),
                             sprintf("a%d", seq_along(a_runs)))),
           file.path(RUN, "a-results.rds"))
 }
@@ -916,7 +926,7 @@ resumed <- tryCatch(run_width(2L, name = "b-resumed", label = "B, resumed (worke
                     })
 if (!is.null(resumed)) {
   writeLines(c(resumed$eval_out, resumed$fit_out), file.path(RUN, "b-resumed-tree.txt"))
-  saveRDS(as.data.frame(resumed$eval$evaluation$results), file.path(RUN, "b-resumed-results.rds"))
+  saveRDS(eval_tables(resumed), file.path(RUN, "b-resumed-results.rds"))
   k      <- read_back(resumed$eval_out)
   n_left <- length(config_ids) - length(before_resume)
   info("the resumed evaluate() read back %s of %d configurations from checkpoints (the tree's Configs line); %d were checkpointed before it (%s)",
