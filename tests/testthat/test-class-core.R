@@ -4185,9 +4185,11 @@ describe("the class validators' new checks (#234)", {
     expect_true(any(grepl("bayes_stop holds \"failed\"; it takes", findings, fixed = TRUE)))
 
     ## Every value each takes passes
-    obj <- make_valid_eval()
-    obj$evaluation$search$bayes_stop <- rep_len(c(BAYES_STOPS, NA), nrow(obj$evaluation$search))
-    expect_identical(validate_horizons_eval(obj), obj)
+    for (value in c(BAYES_STOPS, NA)) {
+      obj <- make_valid_eval()
+      obj$evaluation$search$bayes_stop <- value
+      expect_identical(validate_horizons_eval(obj), obj, label = format(value))
+    }
 
   })
 

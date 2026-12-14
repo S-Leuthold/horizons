@@ -306,7 +306,9 @@ describe("the fold rule on a fold whose rmse is not finite", {
   it("under debug, leaves out a candidate whose rmse is infinite on a fold and goes on, and stops for one with no rmse there", {
 
     local_fold_values(by_rmse[1], overflow, Inf)
-    expect_identical(rank_complete(tr, "rmse", 3L, debug = TRUE)$.config, by_rmse[2])
+    ranked <- NULL
+    expect_no_error(ranked <- rank_complete(tr, "rmse", 3L, debug = TRUE))
+    expect_identical(ranked$.config, by_rmse[2])
 
     local_fold_values(by_rmse[1], overflow, NA_real_)
     err <- expect_error(rank_complete(tr, "rmse", 3L, debug = TRUE), class = "horizons_error_run")

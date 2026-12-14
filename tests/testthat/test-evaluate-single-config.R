@@ -1607,8 +1607,8 @@ describe("evaluate_single_config() - each stage's failure exit", {
     expect_equal(status_of(result), "failed")
     expect_match(error_of(result), paste0("^", stage, " failed: "))
     expect_match(error_of(result), cause, fixed = TRUE)
-    expect_true(all(is.na(c(metric_of(result, "rmse"), metric_of(result, "rpd"),
-                            metric_of(result, "rmse", "cv"), metric_of(result, "rpd", "cv")))))
+    ## A reading that was not taken is not a row
+    for (table in c("metrics", "params", "candidates")) expect_identical(nrow(result[[table]]), 0L, label = table)
 
   }
 

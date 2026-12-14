@@ -39,8 +39,8 @@ local_per_fold <- function(per_fold, .env = parent.frame()) {
 }
 
 ## A scored configuration's slice from the hand-written result, its chosen
-## candidate iter01
-scored_slice <- function(config_id = "cfg_001", outcome = "SOC", notes = NULL) {
+## candidate iter01 (helper-parallel.R's scored_slice() is another thing)
+hand_result_slice <- function(config_id = "cfg_001", outcome = "SOC", notes = NULL) {
 
   best       <- tibble::tibble(mtry = 3L, min_n = 7L, .config = "iter01")
   candidates <- candidate_tables(hand_result, best, config_id, outcome)
@@ -96,7 +96,7 @@ describe("new_slice()", {
 
   it("gives twelve metrics rows, cross-validated then test in METRICS' order, with no standard error on a test row, and the parameters as doubles", {
 
-    slice <- scored_slice()
+    slice <- hand_result_slice()
 
     expect_identical(slice$results$status, "success")
     expect_identical(slice$metrics$set, rep(c("cv", "test"), each = length(METRICS)))
@@ -374,7 +374,7 @@ describe("the tables' readers", {
   local_per_fold(hand_per_fold())
 
   tables <- bind_slices(list(
-    scored_slice("cfg_001"),
+    hand_result_slice("cfg_001"),
     failed_slice("cfg_002", "SOC", "Grid search failed: boom in cfg_002", class = "simpleError")
   ))
 
@@ -405,7 +405,7 @@ describe("the tables' readers", {
     expect_identical(distinct_config_errors(config_errors(tables)),
                      c(x = "Grid search failed: boom in cfg_002 (cfg_002)"))
 
-    expect_null(slice_failure(scored_slice("cfg_001")))
+    expect_null(slice_failure(hand_result_slice("cfg_001")))
     expect_identical(slice_failure(failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError")),
                      list(config_id = "cfg_002", class = "simpleError", message = "Grid search failed: boom"))
 
@@ -419,7 +419,7 @@ describe("table_findings()", {
 
   valid <- function() {
     c(bind_slices(list(
-      scored_slice("cfg_001"),
+      hand_result_slice("cfg_001"),
       failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError")
     )), list(
       metric      = "rmse",

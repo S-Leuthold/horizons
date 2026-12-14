@@ -3516,7 +3516,7 @@ describe("evaluate() - tuning-settings provenance", {
     tmpdir <- ck$dir
     first  <- ck$value$first
 
-    expect_true(all(first$evaluation$scoring$settings$isolate))
+    expect_identical(first$evaluation$scoring$settings$isolate, TRUE)
 
     err <- tryCatch(
       suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L,
@@ -3545,7 +3545,11 @@ describe("evaluate() - tuning-settings provenance", {
     again <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = tmpdir)))
 
     expect_setequal(ran, obj$config$configs$config_id)
-    expect_true(all(again$evaluation$scoring$settings$isolate))
+
+    ## The configurations evaluated again are checkpointed with the setting
+    rewritten <- list.files(file.path(tmpdir, "checkpoints"), full.names = TRUE)
+    expect_length(rewritten, length(ran))
+    for (f in rewritten) expect_identical(readRDS(f)$scoring$settings$isolate, TRUE, label = basename(f))
 
   })
 
@@ -3575,7 +3579,7 @@ describe("evaluate() - tuning-settings provenance", {
 
     ## The weight budget the same way, though no configuration here is an
     ## mlp: every row records it, as every row records the ranges
-    expect_true(all(first$evaluation$scoring$settings$max_weights == 10000))
+    expect_identical(first$evaluation$scoring$settings$max_weights, 10000)
 
     budget <- obj
     budget$config$tuning$max_weights <- 20
@@ -3617,7 +3621,7 @@ describe("evaluate() - tuning-settings provenance", {
     tmpdir <- ck$dir
     first  <- ck$value$first
 
-    expect_true(all(first$evaluation$scoring$settings$no_improve == 10))
+    expect_identical(first$evaluation$scoring$settings$no_improve, 10)
 
     for (other in list(3L, FALSE)) {
 

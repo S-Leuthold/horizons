@@ -173,10 +173,12 @@ describe("the accessors on an object they cannot read", {
                                              rmse = 1.0, cv_rmse = 1.1)
     old$evaluation$rank_metric <- "rmse"
 
-    expect_error(collect_metrics(old), class = "horizons_error_validation")
-    expect_error(collect_notes(old), class = "horizons_error_validation")
-    expect_error(show_best(old), class = "horizons_error_validation")
-    expect_error(show_best(old, metric = "rmse"), class = "horizons_error_validation")
+    ## Refused by the validator: an answer, or any other error, fails here
+    refusal <- function(expr) tryCatch({ force(expr); NULL }, error = function(e) e)
+    expect_s3_class(refusal(collect_metrics(old)), "horizons_error_validation")
+    expect_s3_class(refusal(collect_notes(old)), "horizons_error_validation")
+    expect_s3_class(refusal(show_best(old)), "horizons_error_validation")
+    expect_s3_class(refusal(show_best(old, metric = "rmse")), "horizons_error_validation")
 
   })
 
