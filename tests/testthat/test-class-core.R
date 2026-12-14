@@ -3415,8 +3415,8 @@ test_that("print() reports models$best_config, not the lowest test RMSE", {
 
   ## Assert
   expect_true(any(grepl(paste0("CV-selected: ", fx$models$best_config,
-                               " — test RMSE = ", round(best_of("rmse"), 3),
-                               ", RPD = ", round(best_of("rpd"), 2)),
+                               " — test RMSE = ", round(best_row$rmse, 3),
+                               ", RPD = ", round(best_row$rpd, 2)),
                         section, fixed = TRUE)))
   expect_false(any(grepl(case$rival, section, fixed = TRUE)))
   expect_false(any(grepl("Best test", section, fixed = TRUE)))
@@ -3456,9 +3456,9 @@ test_that("summary() reports models$best_config, its test and CV metrics, and it
   expect_length(at, 1)
   expect_identical(
     section[at + 1:2],
-    c(paste0("   │     ├─ Test RMSE = ", round(best_of("rmse"), 3),
-             ", RPD = ", round(best_of("rpd"), 2),
-             ", R² = ", round(best_of("rsq_trad"), 3)),
+    c(paste0("   │     ├─ Test RMSE = ", round(best_row$rmse, 3),
+             ", RPD = ", round(best_row$rpd, 2),
+             ", R² = ", round(best_row$rsq_trad, 3)),
       paste0("   │     └─ CV RMSE = ", round(best_row$cv_rmse_mean, 3),
              " ± ", round(best_row$cv_rmse_se, 3)))
   )
