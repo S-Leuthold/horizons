@@ -160,6 +160,36 @@ describe("summarise_warning_records()", {
 
   })
 
+  it("gives records and lines no column for what the tree always shows, which is read from the type and the class", {
+
+    caught <- run_unit({
+      warn_in_unit("substitution", "Kept the grid's choice.")
+      note_in_unit("A note from the package.")
+    }, "configuration", "cfg_1")$records
+
+    records <- dplyr::bind_rows(
+      unit_warning_records(caught),
+      fold_warning_records(list(tibble::tibble(cause = "a step warned", where = NA_character_, class = "step_warning",
+                                               fold = "Fold1")), 3L),
+      tune_notes("only tune kept this"),
+      text_records("A line the package wrote.", pinned = TRUE),
+      ## A warning a worker caught outside the unit, with a horizons class
+      text_records("Kept the grid's choice on a worker.", class = "horizons_warning_substitution")
+    )
+
+    columns <- c("cause", "where", "type", "class", "n", "scope", "folds", "n_folds")
+    expect_identical(names(new_warning_log()), columns)
+    expect_identical(names(records), columns)
+    expect_identical(names(summarise_warning_records(records)), c("line", "type", "class", "n"))
+    expect_identical(names(summarise_warning_records(new_warning_log())), c("line", "type", "class", "n"))
+
+    ## The worker's horizons warning is shown however many others arrive
+    shown <- render_warning_log(dplyr::bind_rows(records, text_records(rep(c("p", "q", "r", "s", "t", "u"), 3))))
+    expect_true("Kept the grid's choice on a worker." %in% shown)
+    expect_true("Kept the grid's choice." %in% shown)
+
+  })
+
 })
 
 ## ---------------------------------------------------------------------------

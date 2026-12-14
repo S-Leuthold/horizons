@@ -99,9 +99,9 @@ distinct_config_errors <- function(results, n_show = 3L, n_ids = 3L) {
 #'   error note read from tune), `class` (the warning's root class, `NA` when
 #'   it arrived only as text, as tune's notes do), `n` (how often it
 #'   arrived), `scope` (`"cv"`, `"test set"`, or `NA` for a captured
-#'   warning), `folds` (list of the resample ids that raised it), `n_folds`
-#'   (resamples in that result) and `pinned` (a package notice, always
-#'   shown).
+#'   warning), `folds` (list of the resample ids that raised it) and
+#'   `n_folds` (resamples in that result). Which lines the tree always shows
+#'   is read from the type and the class ([render_notes()]).
 #' @keywords internal
 #' @noRd
 new_warning_log <- function() {
@@ -114,8 +114,7 @@ new_warning_log <- function() {
     n       = integer(0),
     scope   = character(0),
     folds   = list(),
-    n_folds = integer(0),
-    pinned  = logical(0)
+    n_folds = integer(0)
   )
 
 }
@@ -151,8 +150,7 @@ text_records <- function(x, pinned = FALSE, class = NA_character_) {
     n       = tabulate(match(x, distinct), nbins = length(distinct)),
     scope   = NA_character_,
     folds   = rep(list(character(0)), length(distinct)),
-    n_folds = NA_integer_,
-    pinned  = pinned
+    n_folds = NA_integer_
   )
 
 }
@@ -234,8 +232,7 @@ fold_warning_records <- function(arrivals, n_folds) {
     n       = vapply(groups, length, integer(1), USE.NAMES = FALSE),
     scope   = "cv",
     folds   = unname(lapply(groups, function(i) unique(arrivals$fold[i]))),
-    n_folds = as.integer(n_folds),
-    pinned  = FALSE
+    n_folds = as.integer(n_folds)
   )
 
 }
@@ -246,13 +243,14 @@ fold_warning_records <- function(arrivals, n_folds) {
 #' The warnings [run_unit()] caught in a unit, as records that merge with
 #' tune's notes: a warning caught as it was raised and the same warning kept
 #' in tune's notes are one line on the row. A horizons warning (one raised
-#' with [warn_in_unit()]) is a package notice, so it is pinned. tune's own
+#' with [warn_in_unit()]) keeps its class, which the tree always shows
+#' ([render_notes()]). tune's own
 #' "All models failed" warning is left out: it is raised beside a result in
 #' which every model failed, and [check_tune_result()] records that as the
 #' failure, with its cause.
 #'
-#' A note ([note_in_unit()]) is a package notice too, pinned the same way.
-#' Each record keeps the type and the root class the unit recorded.
+#' A note ([note_in_unit()]) is kept as a note, which the tree always shows
+#' too. Each record keeps the type and the root class the unit recorded.
 #'
 #' @param records Records shaped like [new_unit_records()]'s.
 #' @return Records shaped like [new_warning_log()]'s, one per warning or note.
@@ -271,8 +269,7 @@ unit_warning_records <- function(records) {
     n       = warnings$n,
     scope   = rep(NA_character_, nrow(warnings)),
     folds   = rep(list(character(0)), nrow(warnings)),
-    n_folds = rep(NA_integer_, nrow(warnings)),
-    pinned  = startsWith(warnings$class, "horizons_warning_") | warnings$type == "note"
+    n_folds = rep(NA_integer_, nrow(warnings))
   )
 
 }
@@ -288,7 +285,7 @@ unit_warning_records <- function(records) {
 #'   [candidate_of()]: only the notes that belong to it are kept (#109).
 #' @return Records shaped like [new_warning_log()]'s, one per distinct note
 #'   text, each of its note's type, with no class (a note is text); empty
-#'   when there are none. Notes that cannot be read are one pinned record
+#'   when there are none. Notes that cannot be read are one note record
 #'   saying so, with the cause, so a row never reads as clean when its notes
 #'   were lost.
 #' @keywords internal
@@ -345,8 +342,7 @@ tune_note_records <- function(tune_results, type = "warning", scope = "cv",
     n       = tabulate(idx, nbins = length(distinct)),
     scope   = scope,
     folds   = unname(folds),
-    n_folds = as.integer(n_folds),
-    pinned  = FALSE
+    n_folds = as.integer(n_folds)
   )
 
 }
@@ -544,15 +540,14 @@ resample_ids <- function(x) {
 #'
 #' @param records Records shaped like [new_warning_log()]'s.
 #' @return Tibble with one row per distinct message, in order of first
-#'   arrival: `line`, `type`, `class`, `n` (total arrivals) and `pinned`.
+#'   arrival: `line`, `type`, `class` and `n` (total arrivals).
 #' @keywords internal
 #' @noRd
 summarise_warning_records <- function(records) {
 
   if (nrow(records) == 0) {
 
-    return(tibble::tibble(line = character(0), type = character(0), class = character(0),
-                          n = integer(0), pinned = logical(0)))
+    return(tibble::tibble(line = character(0), type = character(0), class = character(0), n = integer(0)))
 
   }
 
@@ -608,8 +603,7 @@ summarise_warning_records <- function(records) {
       if (all(types == "note")) "note" else types[types != "note"][1]
     }, character(1), USE.NAMES = FALSE),
     class  = vapply(groups, function(i) first_known(records$class[i]), character(1), USE.NAMES = FALSE),
-    n      = vapply(groups, function(i) sum(records$n[i]), integer(1), USE.NAMES = FALSE),
-    pinned = vapply(groups, function(i) any(records$pinned[i]), logical(1), USE.NAMES = FALSE)
+    n      = vapply(groups, function(i) sum(records$n[i]), integer(1), USE.NAMES = FALSE)
   )
 
 }
