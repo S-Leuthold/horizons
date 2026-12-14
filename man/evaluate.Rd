@@ -193,8 +193,9 @@ line horizons writes to explain a value or a count), its root \code{class}
 (\code{NA} for a note, and for a warning known only from tune's record of
 it), its text (\code{note}), how often it arrived (\code{n}) and, for an error
 under \code{control_horizons(keep_traces = TRUE)}, its backtrace (\code{trace}).
-The progress tree shows a configuration's warnings capped at the five
-most frequent; \code{notes} holds every one.
+The progress tree shows each of a configuration's notes and horizons'
+own warnings, and other packages' warnings capped at the five most
+frequent; \code{notes} holds every one.
 \item \code{candidates}: every candidate the search scored, six rows each: its
 number within the configuration (\code{candidate}: the grid's candidates in
 the order tune reports them, then the Bayesian iterations'), its

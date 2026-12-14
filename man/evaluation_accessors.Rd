@@ -69,8 +69,9 @@ cross-validated value of \code{metric}, best first, in \code{collect_metrics()}'
 wide layout. It ranks by the rule \code{evaluate()} picks \code{best_config} by
 and \code{fit()} picks its members by: the configurations that succeeded,
 or, when none did, those whose Bayesian search was skipped, with ties
-going to the first \code{config_id}. So its first row is \code{best_config}, and
-its first \code{n_best} rows are the configurations \code{fit(n_best = )} takes.
+going to the first \code{config_id}. So, with \code{metric} left \code{NULL}, its first
+row is \code{best_config}, and its first \code{n_best} rows are the configurations
+\code{fit(n_best = )} takes.
 }
 
 Each checks \code{x} as \code{\link[=fit]{fit()}} does, so an object whose evaluation is not

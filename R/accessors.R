@@ -40,8 +40,9 @@ tune::show_best
 #'   wide layout. It ranks by the rule `evaluate()` picks `best_config` by
 #'   and `fit()` picks its members by: the configurations that succeeded,
 #'   or, when none did, those whose Bayesian search was skipped, with ties
-#'   going to the first `config_id`. So its first row is `best_config`, and
-#'   its first `n_best` rows are the configurations `fit(n_best = )` takes.
+#'   going to the first `config_id`. So, with `metric` left `NULL`, its first
+#'   row is `best_config`, and its first `n_best` rows are the configurations
+#'   `fit(n_best = )` takes.
 #'
 #' Each checks `x` as [fit()] does, so an object whose evaluation is not
 #' in this version's tables (one saved by an earlier version, say) is refused

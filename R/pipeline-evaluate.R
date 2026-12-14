@@ -133,8 +133,9 @@
 #'   (`NA` for a note, and for a warning known only from tune's record of
 #'   it), its text (`note`), how often it arrived (`n`) and, for an error
 #'   under `control_horizons(keep_traces = TRUE)`, its backtrace (`trace`).
-#'   The progress tree shows a configuration's warnings capped at the five
-#'   most frequent; `notes` holds every one.
+#'   The progress tree shows each of a configuration's notes and horizons'
+#'   own warnings, and other packages' warnings capped at the five most
+#'   frequent; `notes` holds every one.
 #' * `candidates`: every candidate the search scored, six rows each: its
 #'   number within the configuration (`candidate`: the grid's candidates in
 #'   the order tune reports them, then the Bayesian iterations'), its
