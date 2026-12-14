@@ -293,6 +293,24 @@ describe("warning_notes() and render_notes()", {
 
   })
 
+  it("records a note's class as NA whether it was raised inside the unit or written as text, and keeps a warning's", {
+
+    caught <- run_unit({
+      note_in_unit("hidden_units is capped at 5.")
+      rlang::warn("careful: 3 columns", class = "upstream_warning")
+    }, "configuration", "cfg_1")$records
+
+    notes <- warning_notes(dplyr::bind_rows(
+      unit_warning_records(caught),
+      text_records("Cross-validated ccc is NA.", pinned = TRUE)
+    ), "cfg_001", "SOC")
+
+    expect_identical(notes$note, c("hidden_units is capped at 5.", "careful: 3 columns", "Cross-validated ccc is NA."))
+    expect_identical(notes$type, c("note", "warning", "note"))
+    expect_identical(notes$class, c(NA, "upstream_warning", NA))
+
+  })
+
   it("shows the package's lines and horizons' warnings first, then the five most frequent, then a count, as the rendered log did", {
 
     caught <- run_unit({

@@ -240,7 +240,9 @@ search_row <- function(config_id, outcome, search) {
 #' @description
 #' One row per line of [summarise_warning_records()]: its type, its class,
 #' the line as the tree shows it, and how often it arrived, in order of
-#' first arrival.
+#' first arrival. A note's class is `NA`, whether the package wrote it as
+#' text or raised it inside the unit ([note_in_unit()]): a note is the
+#' package's own line, not a condition another package raised.
 #'
 #' @param records Records shaped like [new_warning_log()]'s.
 #' @param config_id,outcome Character(1).
@@ -253,7 +255,8 @@ warning_notes <- function(records, config_id, outcome) {
   n_lines <- nrow(lines)
 
   tibble::tibble(config_id = rep(config_id, n_lines), outcome = rep(outcome, n_lines), type = lines$type,
-                 class = lines$class, note = lines$line, n = lines$n, trace = rep(list(NULL), n_lines))
+                 class = replace(lines$class, lines$type == "note", NA_character_), note = lines$line,
+                 n = lines$n, trace = rep(list(NULL), n_lines))
 
 }
 
