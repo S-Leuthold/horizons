@@ -1603,11 +1603,12 @@ describe("resume_hint()", {
 
   })
 
-  it("says what the verb finished so far is in the results field, naming the verb the stop is raised for, as the fold-entry and output-write stops do", {
+  it("says what the verb finished so far is in the results field, naming the verb the stop is raised for, and only when something finished, in the fold-entry and output-write stops too", {
 
     flat  <- function(e) gsub("\\s+", " ", conditionMessage(e))
     said  <- function(verb) paste0("What `", verb, "()` finished so far is in this error's results field.")
     some  <- tibble::tibble(config_id = "cfg_001", status = "failed")
+    none  <- some[0, ]
 
     ## resume_hint()'s lines are interpolated where the stop is raised, so
     ## the verb is the one that stops
@@ -1618,14 +1619,22 @@ describe("resume_hint()", {
     expect_match(stop_for("fit"), said("fit"), fixed = TRUE)
     expect_match(stop_for("evaluate"), said("evaluate"), fixed = TRUE)
 
-    ## The same sentence in the other stops that carry the results so far
-    unread <- tryCatch(abort_fold_entry_unread("out/fold-1.rds", "truncated", some, verb = "fit"),
-                       horizons_error = flat)
-    expect_match(unread, said("fit"), fixed = TRUE)
+    ## The same sentence, by the same rule, in the other stops that carry the
+    ## results so far
+    unread <- function(results) {
+      tryCatch(abort_fold_entry_unread("out/fold-1.rds", "truncated", results, verb = "fit"), horizons_error = flat)
+    }
+    expect_match(unread(some), said("fit"), fixed = TRUE)
+    expect_no_match(unread(none), "finished so far", fixed = TRUE)
+    expect_match(unread(none), "truncated", fixed = TRUE)
 
-    unwritten <- tryCatch(abort_output_write("out/checkpoints", "read-only", bind_slices(list())),
-                          horizons_error = flat)
-    expect_match(unwritten, said("evaluate"), fixed = TRUE)
+    finished  <- bind_slices(list(failed_slice("cfg_001", "SOC", "Grid search failed: boom")))
+    unwritten <- function(results) {
+      tryCatch(abort_output_write("out/checkpoints", "read-only", results), horizons_error = flat)
+    }
+    expect_match(unwritten(finished), said("evaluate"), fixed = TRUE)
+    expect_no_match(unwritten(bind_slices(list())), "finished so far", fixed = TRUE)
+    expect_match(unwritten(bind_slices(list())), "read-only", fixed = TRUE)
 
   })
 

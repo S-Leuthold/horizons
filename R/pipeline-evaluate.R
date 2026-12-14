@@ -2530,7 +2530,8 @@ write_checkpoints <- function(slices, scoring, checkpoint_dir, finished, call = 
 #' @description
 #' A write that fails once will fail for every configuration after it, so the
 #' run stops at once, as systemic, with the tables of the configurations
-#' finished so far.
+#' finished so far, which its message points to when it holds any
+#' ([resume_hint()]).
 #'
 #' @param path The file or directory that could not be written.
 #' @param reason Character(1). Why, from [write_output_file()] or
@@ -2546,11 +2547,13 @@ abort_output_write <- function(path, reason, results, call = rlang::caller_env()
 
   dir  <- dirname(path)
   name <- basename(path)
+  ### The verb resume_hint()'s line names, interpolated here
+  verb <- "evaluate"
 
   abort_horizons(c(
     "{.fn evaluate} could not write to {.path {dir}}, so the run cannot go on.",
     "x" = "{name}: {reason}",
-    "i" = "What {.fn evaluate} finished so far is in this error's {.field results} field.",
+    resume_hint(results, NULL),
     "i" = "Make {.path {dir}} writable, or set another {.code control_horizons(output_dir = )}."
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 

@@ -401,7 +401,9 @@ abort_no_daemons <- function(results, n_left = NULL, output_dir = NULL, verb = "
 #'
 #' @param results The results finished so far, as the verb's stops carry them
 #'   ([n_finished()]), or `NULL` when the verb has none.
-#' @param output_dir The run's `output_dir`, or `NULL`.
+#' @param output_dir The run's `output_dir`, or `NULL` (as the stops about a
+#'   file in it pass it, the failed write and the unread fold preparation,
+#'   which point to the `results` field alone).
 #' @return A named character vector of cli lines (`"i"`), empty when there is
 #'   nothing to point to, interpolated where the caller's `output_dir` and
 #'   `verb` are: the checkpoints when the run has an `output_dir`, and the

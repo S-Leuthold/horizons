@@ -1130,7 +1130,8 @@ config_fold_entries <- function(store, config_row, folds, role_map, verb, data, 
 #' its directory changed under it (another run started into the same
 #' `output_dir`, say), and every configuration after would fail the same
 #' way: the run stops as systemic, with the rows so far, as a write that
-#' fails stops it.
+#' fails stops it, its message pointing to them when there are any
+#' ([resume_hint()]).
 #'
 #' @param path The file.
 #' @param reason Character(1). Why it could not be read.
@@ -1149,7 +1150,7 @@ abort_fold_entry_unread <- function(path, reason, results, verb = "evaluate", ca
   abort_horizons(c(
     "{.fn {verb}} could not read a fold preparation it wrote to {.path {dir}}, so the run cannot go on.",
     "x" = "{name}: {reason}",
-    "i" = "What {.fn {verb}} finished so far is in this error's {.field results} field.",
+    resume_hint(results, NULL),
     "i" = "One {.arg output_dir} serves one run at a time, and a run started into it removes what an earlier run left."
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 
