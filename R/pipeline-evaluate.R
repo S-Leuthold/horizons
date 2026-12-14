@@ -1862,13 +1862,8 @@ evaluate <- function(x,
       best_cfg   <- configs[configs$config_id == best_config_id, ]
       best_model <- model_label(best_cfg$model)
 
-      cat(paste0(
-        "\u2514\u2500 Best: ", best_config_id, " (", best_model, ")",
-        " \u2014 CV ", metric_label(metric), " = ",
-        round(metric_values(tables, "cv", metric)[[best_config_id]], 3),
-        " (test ", metric_label(metric), " = ", round(metric_values(tables, "test", metric)[[best_config_id]], 3),
-        ")\n"
-      ))
+      cat(paste0("\u2514\u2500 Best: ", best_config_id, " (", best_model, ") \u2014 ",
+                 best_config_score(tables, best_config_id, metric), "\n"))
 
     }
     cat(paste0(
