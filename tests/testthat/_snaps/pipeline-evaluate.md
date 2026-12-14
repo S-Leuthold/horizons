@@ -18,16 +18,16 @@
       │  │  ├─ Test metrics: RPD = 2.12, R² = 0.6, RMSE = 0.5
       │  │  └─ ✓ 3.2s
       │  ├─ [2/3] Cubist + none + raw + none
-      │  │  ├─ Pruned (grid RPD below threshold)
+      │  │  ├─ Search skipped (grid RPD below the prune threshold)
       │  │  ├─ Test metrics: RPD = 0.88, R² = 0.6, RMSE = 0.5
-      │  │  ├─ Pruned config warned
+      │  │  ├─ Search-skipped config warned
       │  │  └─ ✓ 0.5s
       │  └─ [3/3] Random Forest + none + raw + none
       │     ├─ FAILED: Grid search failed: mocked
       │     ├─ Failed config warned
       │     └─ ✗ 0.1s
       │
-      │  Results: 1 success, 1 pruned, 1 failed
+      │  Results: 1 success, 1 search skipped, 1 failed
       └─ Best: cfg_001 (Random Forest) — CV RMSE = 0.75 (test RMSE = 0.5)
       ──────────────────────────────────────────────────────────────
 
@@ -56,7 +56,7 @@
       │     ├─ Failed config warned
       │     └─ ✗ 0.1s
       │
-      │  Results: 1 success, 1 pruned, 1 failed
+      │  Results: 1 success, 1 search skipped, 1 failed
       └─ Best: cfg_001 (Random Forest) — CV RMSE = 0.75 (test RMSE = 0.5)
       ──────────────────────────────────────────────────────────────
 

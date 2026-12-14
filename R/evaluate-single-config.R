@@ -68,7 +68,8 @@
 #'   `DEFAULT_METRIC`.
 #' @param prune Logical. If TRUE, record whether the best grid-search RPD
 #'   falls below `prune_threshold` (`below_prune_threshold`), and when it
-#'   does, skip Bayesian optimization and label the config `"pruned"`. With
+#'   does, skip Bayesian optimization and give the config the status
+#'   `"search_skipped"`. With
 #'   no Bayesian stage (`bayesian_iter = 0`, or a grid that holds the whole
 #'   space, `exhaustive_grid()`) there is nothing to skip, so the config is
 #'   labeled `"success"` and only `below_prune_threshold` carries the
@@ -124,12 +125,13 @@
 #'   in order, or `NULL` with no feature selection). `NULL` (default) builds
 #'   them here, with the same code.
 #'
-#' @return Single-row tibble with columns: `config_id`, `status` (`"pruned"`
-#'   means Bayesian refinement was skipped), `below_prune_threshold` (logical;
+#' @return Single-row tibble with columns: `config_id`, `status` (one of
+#'   `EVAL_STATUSES`: `"search_skipped"` means the Bayesian search was skipped
+#'   and the configuration still scored), `below_prune_threshold` (logical;
 #'   `NA` when `prune = FALSE`), `prune_threshold` (the threshold that reading
 #'   was taken against; `NA` when `prune = FALSE`), `bayes_iter` and
 #'   `bayes_stop` (the iterations the Bayesian search began, and why it
-#'   ended: `"no_improve"`, `"budget"` or `"failed"`; kept on a
+#'   ended: one of `BAYES_STOPS`; kept on a
 #'   configuration that failed after its search, and both `NA` when no
 #'   search ran), the test-set value of each metric of `METRICS` (`rmse`,
 #'   `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`), the cross-validated mean of
@@ -402,10 +404,10 @@ evaluate_single_config <- function(config_row,
     ## The quality signal and the status label are kept apart (#38). Whenever
     ## prune = TRUE the gate's reading is recorded as below_prune_threshold,
     ## which fit() reads to warn when every member it fits fell below it. The
-    ## "pruned" status means only that Bayesian refinement was skipped, so with
-    ## bayesian_iter = 0, where there is nothing to skip, a config below the
-    ## threshold is a success. It used to be labeled "pruned" anyway, which
-    ## evaluate() and fit() rank only as a fallback.
+    ## "search_skipped" status means only that the Bayesian search was
+    ## skipped, so with bayesian_iter = 0, where there is nothing to skip, a
+    ## config below the threshold is a success. It used to take the skipped
+    ## status anyway, which evaluate() and fit() rank only as a fallback.
 
     skip_bayesian         <- FALSE
     below_prune_threshold <- NA
@@ -578,7 +580,7 @@ evaluate_single_config <- function(config_row,
 
     tibble::tibble(
       config_id     = config_id,
-      status        = if (skip_bayesian) "pruned" else "success",
+      status        = if (skip_bayesian) "search_skipped" else "success",
       below_prune_threshold = below_prune_threshold,
       prune_threshold       = if (prune) as.numeric(prune_threshold) else NA_real_,
       bayes_iter            = as.integer(bayes_iter),

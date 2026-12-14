@@ -27,8 +27,9 @@
 #'   unless given another. The prune gate reads RPD whatever it is. Default
 #'   `"rmse"`.
 #' @param prune Logical. If TRUE, skip Bayesian optimization for configs
-#'   whose grid-search RPD falls below `prune_threshold`. When there is no
-#'   Bayesian stage there is nothing to skip, so the config is not pruned:
+#'   whose grid-search RPD falls below `prune_threshold`, giving them the
+#'   status `"search_skipped"`. When there is no Bayesian stage there is
+#'   nothing to skip, so the config's status is `"success"`:
 #'   when `configure()` set `bayesian_iter = 0`, and when the grid holds the
 #'   model's whole search space (always for plsr, whose components share one
 #'   fit, and for any small space of whole numbers). Either way, whether each
@@ -106,8 +107,10 @@
 #' default 10), tune's own rule. `evaluate()` says how many searches stopped
 #' early, in its tree and as a note on the object's log, and each row records
 #' the iterations its search began (`bayes_iter`) and why it ended
-#' (`bayes_stop`: `"no_improve"`, `"budget"` for every iteration asked for,
-#' or `"failed"`; both `NA` when no search ran). `no_improve = FALSE` runs
+#' (`bayes_stop`: `"no_improve"`; `"completed"` when every iteration asked
+#' for ran; or `"stopped_on_error"` when an error ended it and the
+#' iterations it finished were kept; both `NA` when no search ran).
+#' `no_improve = FALSE` runs
 #' every iteration. The limit changes what a run computes, so a checkpoint
 #' searched under another is not resumed.
 #'
@@ -525,7 +528,8 @@
 #'
 #' @section When every configuration fails:
 #' `best_config` is chosen from the configs that succeeded or, when none did,
-#' from the pruned configs that carry a cross-validated value of `metric`. A
+#' from the configs whose Bayesian search was skipped (status
+#' `"search_skipped"`) that carry a cross-validated value of `metric`. A
 #' config without a value of `metric` is left out of the ranking, with one
 #' `horizons_warning_skipped` naming it. When configs were evaluated but none
 #' has a value of `metric`, `evaluate()` returns with `best_config` `NA` and
@@ -1482,11 +1486,11 @@ evaluate <- function(x,
             ", RMSE = ", round(result_row$rmse, 3), "\n"
           ))
 
-        } else if (result_row$status == "pruned") {
+        } else if (result_row$status == "search_skipped") {
 
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 ",
-            cli::col_yellow("Pruned (grid RPD below threshold)"), "\n"
+            cli::col_yellow("Search skipped (grid RPD below the prune threshold)"), "\n"
           ))
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 Test metrics: ",
@@ -1654,7 +1658,7 @@ evaluate <- function(x,
 
   ## Nothing usable: every configuration failed. Rows resumed from
   ## checkpoints are named, since re-running evaluate() does not re-run them.
-  evaluated <- all_results$config_id[all_results$status %in% c("success", "pruned")]
+  evaluated <- all_results$config_id[all_results$status %in% c("success", "search_skipped")]
 
   if (length(evaluated) == 0) {
 
@@ -1666,7 +1670,8 @@ evaluate <- function(x,
 
   }
 
-  ## The successes, or the pruned configs when none succeeded: the rule
+  ## The successes, or the configs whose search was skipped when none
+  ## succeeded: the rule
   ## fit() applies to the same table. A configuration without a value of the
   ## ranking metric is left out of the ranking, and said so once; when none
   ## has one, the evaluation is returned without a best_config, since the
@@ -1767,13 +1772,13 @@ evaluate <- function(x,
   if (verbose) {
 
     n_success <- sum(all_results$status == "success")
-    n_pruned  <- sum(all_results$status == "pruned")
+    n_skipped <- sum(all_results$status == "search_skipped")
     n_failed  <- sum(all_results$status == "failed")
 
     cat("\u2502\n")
     cat(paste0(
       "\u2502  Results: ", n_success, " success, ",
-      n_pruned, " pruned, ", n_failed, " failed\n"
+      n_skipped, " search skipped, ", n_failed, " failed\n"
     ))
 
     if (!is.null(stop_line)) cat(paste0("\u2502  ", stop_line, "\n"))
@@ -1781,11 +1786,12 @@ evaluate <- function(x,
 
     if (is.na(best_config_id)) {
 
-      ## The successes, or the pruned configurations when none succeeded
+      ## The successes, or the configurations whose search was skipped when
+      ## none succeeded
       candidates_were <- if (identical(ranking_candidates(all_results, metric)$what, "succeeded")) {
         "configuration that succeeded"
       } else {
-        "pruned configuration"
+        "configuration whose Bayesian search was skipped"
       }
 
       cat(paste0("\u2514\u2500 Best: none, since no ", candidates_were, " has a CV ",
@@ -2531,7 +2537,8 @@ drop_unit_records <- function(rows) {
 #' @description
 #' Armed from the start, it watches the configurations as they finish (on
 #' the configs axis, in the order the window collects them), not the rows
-#' loaded from checkpoints. A success, a pruned configuration, or a
+#' loaded from checkpoints. A success, a configuration whose search was
+#' skipped, or a
 #' failure unlike those before it disarms it for the rest of the call. While
 #' armed it holds back the rows of the identical failures so far, and it
 #' trips once there are `limit` of them spanning two values of each part of
@@ -3323,18 +3330,20 @@ abort_all_configs_failed <- function(results,
 #' @description
 #' Returns the rows `evaluate()` picks `best_config` from and `fit()` picks
 #' its members from: the configurations that succeeded, or, when none did,
-#' the pruned configurations. [rank_configs_by_cv()] then orders those with a
-#' cross-validated value of the ranking metric, and the rest are the ones the
-#' verb says it left out. `fit()` used to keep successes only, so it refused
-#' an evaluation whose `best_config` was a pruned configuration (#38).
+#' those whose Bayesian search was skipped. [rank_configs_by_cv()] then
+#' orders those with a cross-validated value of the ranking metric, and the
+#' rest are the ones the verb says it left out. `fit()` used to keep
+#' successes only, so it refused an evaluation whose `best_config` was a
+#' configuration whose search was skipped (#38).
 #'
 #' @param results Tibble of evaluation result rows (`evaluation$results`
 #'   shape).
 #' @param metric Bare metric name, e.g. `"rpd"`.
 #' @return List with `rows` (the candidate rows, unranked, with or without a
-#'   value of the metric; zero rows when nothing succeeded or was pruned),
-#'   `fallback` (`TRUE` when the rows are pruned configurations because none
-#'   succeeded) and `what` (`"succeeded"` or `"pruned"`, for the messages).
+#'   value of the metric; zero rows when nothing succeeded or had its search
+#'   skipped), `fallback` (`TRUE` when the rows are configurations whose
+#'   search was skipped, because none succeeded) and `what` (`"succeeded"`
+#'   or `"search_skipped"`, for the messages).
 #' @keywords internal
 #' @noRd
 ranking_candidates <- function(results, metric) {
@@ -3343,9 +3352,9 @@ ranking_candidates <- function(results, metric) {
 
   if (nrow(successes) > 0) return(list(rows = successes, fallback = FALSE, what = "succeeded"))
 
-  pruned <- results[results$status %in% "pruned", , drop = FALSE]
+  skipped <- results[results$status %in% "search_skipped", , drop = FALSE]
 
-  list(rows = pruned, fallback = nrow(pruned) > 0, what = "pruned")
+  list(rows = skipped, fallback = nrow(skipped) > 0, what = "search_skipped")
 
 }
 
@@ -3384,7 +3393,8 @@ rankable_metrics <- function(results, outcome_range) {
 #' @param outcome_range `numeric(2)`. The outcome's range, which can refuse
 #'   a metric ([rankable_metrics()]).
 #' @return Character, rendered: the reason, then, as `"i"` bullets, where
-#'   pruned rows hold the metric and what to rank by instead.
+#'   rows whose search was skipped hold the metric and what to rank by
+#'   instead.
 #' @keywords internal
 #' @noRd
 unranked_reason <- function(results, metric, how, outcome_range) {
@@ -3394,22 +3404,22 @@ unranked_reason <- function(results, metric, how, outcome_range) {
   n           <- nrow(candidates$rows)
   held        <- rankable_metrics(results, outcome_range)
 
-  ## Pruned rows are ranked only when nothing succeeded, so a value they
-  ## hold is not one this ranking could use
-  pruned_with <- if (identical(candidates$what, "succeeded")) {
-    sum(results$status %in% "pruned" & !is.na(results[[rank_column]]))
+  ## Rows whose search was skipped are ranked only when nothing succeeded,
+  ## so a value they hold is not one this ranking could use
+  skipped_with <- if (identical(candidates$what, "succeeded")) {
+    sum(results$status %in% "search_skipped" & !is.na(results[[rank_column]]))
   } else 0L
 
   c(
     if (n == 0) {
-      cli::format_inline("None succeeded, and no configuration was pruned.")
+      cli::format_inline("None succeeded, and no configuration's Bayesian search was skipped.")
     } else if (identical(candidates$what, "succeeded")) {
       cli::format_inline("{n} succeeded, but none has a {.field {rank_column}} value.")
     } else {
-      cli::format_inline("None succeeded, and none of the {n} pruned configuration{?s} has a {.field {rank_column}} value.")
+      cli::format_inline("None succeeded, and none of the {n} configuration{?s} whose Bayesian search was skipped has a {.field {rank_column}} value.")
     },
-    if (pruned_with > 0) {
-      c("i" = cli::format_inline("{pruned_with} pruned configuration{?s} {?has/have} one, but pruned configurations are ranked only when none succeeded."))
+    if (skipped_with > 0) {
+      c("i" = cli::format_inline("{skipped_with} configuration{?s} whose Bayesian search was skipped {?has/have} one, but those are ranked only when none succeeded."))
     },
     "i" = if (length(held) > 0) {
       cli::format_inline("Rank by a metric the results hold: {how} with one of {.val {held}}.")

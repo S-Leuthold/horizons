@@ -68,7 +68,7 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
     skip_unless_slow_tier()
 
     ## Precondition: nothing succeeded, and evaluate() still named a winner
-    expect_true(all(pruned$evaluation$results$status == "pruned"))
+    expect_true(all(pruned$evaluation$results$status == "search_skipped"))
 
     w <- expect_warning(
       r <- keep_only_warning(
@@ -110,7 +110,7 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
     expect_error(
       fit(unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
       paste0("None succeeded, and none of the ", nrow(unranked$evaluation$results),
-             " pruned configurations has a cv_rmse value."), fixed = TRUE,
+             " configurations whose Bayesian search was skipped has a cv_rmse value."), fixed = TRUE,
       class = "horizons_error_input"
     )
 
@@ -260,7 +260,7 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
     expect_match(at_five, "configured `bayesian_iter = 5`", fixed = TRUE)
     expect_no_match(at_five, "no Bayesian stage to skip", fixed = TRUE)
 
-    expect_match(warn_text(NULL), "None was pruned, so they ranked as successes.",
+    expect_match(warn_text(NULL), "No search was skipped, so they ranked as successes.",
                  fixed = TRUE)
 
   })
@@ -274,7 +274,7 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
                              below_prune_threshold = NA, prune_threshold = NA_real_)
 
     pruned <- unread
-    pruned$status <- "pruned"
+    pruned$status <- "search_skipped"
 
     logged <- function(members, fallback) {
       col <- log_open("fit")
@@ -500,7 +500,7 @@ describe("fit() - each member is one unit", {
           seen[[config_row$config_id]] <<- no_improve
           member <- fitted_member(config_row)
           member$bayes_iter <- 3L
-          member$bayes_stop <- if (config_row$config_id == "cfg_001") "no_improve" else "budget"
+          member$bayes_stop <- if (config_row$config_id == "cfg_001") "no_improve" else "completed"
           member
         },
         .package = "horizons"
@@ -512,7 +512,7 @@ describe("fit() - each member is one unit", {
     res <- fitted$models$results
     expect_identical(res$bayes_iter, c(3L, 3L))
     expect_identical(res$bayes_stop[res$config_id == "cfg_001"], "no_improve")
-    expect_identical(res$bayes_stop[res$config_id == "cfg_002"], "budget")
+    expect_identical(res$bayes_stop[res$config_id == "cfg_002"], "completed")
 
     line <- paste0("The re-tune's Bayesian search stopped early in 1 of the 2 members it ran in, after 3 ",
                    "iterations without improvement; `control_horizons(no_improve = FALSE)` runs every ",

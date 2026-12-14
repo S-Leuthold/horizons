@@ -862,7 +862,7 @@ describe("tune_warmstart_bayes() - Bayesian stage", {
     ## And the member's record of it: every iteration began, the budget
     ## spent
     expect_identical(result$bayes_iter, budget)
-    expect_identical(result$bayes_stop, "budget")
+    expect_identical(result$bayes_stop, "completed")
 
     ## The Bayesian stage started from the warm-start grid, which carries the
     ## best point, not from a starting design of its own
@@ -1233,7 +1233,7 @@ describe("bayes_search()", {
                         param_info = ts$param_set, metrics = ts$metric_set, seed = 1L)
 
     expect_identical(got$n_iter, 2L)
-    expect_identical(got$stop, "budget")
+    expect_identical(got$stop, "completed")
     expect_identical(got$n_dropped, 1L)
 
     ## tune's own line when its rule stops the search
@@ -1249,6 +1249,37 @@ describe("bayes_search()", {
                         param_info = ts$param_set, metrics = ts$metric_set, seed = 1L, no_improve = 1L)
 
     expect_identical(got[c("n_iter", "stop")], list(n_iter = 1L, stop = "no_improve"))
+
+  })
+
+  it("records a search an error ended as stopped_on_error, and one that ran every iteration asked for as completed", {
+
+    ts      <- make_tune_setup()
+    initial <- tune::tune_grid(ts$wf, ts$folds, grid = 2, metrics = ts$metric_set)
+
+    local_mocked_bindings(tune_bayes = function(object, resamples, initial, ...) {
+      message("\u2500\u2500 Iteration 1 \u2500\u2500")
+      stop("the search's loop broke")
+    }, .package = "tune")
+
+    got <- suppressWarnings(bayes_search(workflow = ts$wf, resamples = ts$folds, initial = initial, iter = 3L,
+                                         param_info = ts$param_set, metrics = ts$metric_set, seed = 1L))
+
+    expect_identical(got$stop, "stopped_on_error")
+    expect_identical(got$results, initial)
+
+    local_mocked_bindings(tune_bayes = function(object, resamples, initial, ...) {
+      for (i in 1:3) message("\u2500\u2500 Iteration ", i, " \u2500\u2500")
+      out <- initial
+      out$.iter <- c(0L, rep(3L, nrow(out) - 1L))
+      out
+    }, .package = "tune")
+
+    got <- bayes_search(workflow = ts$wf, resamples = ts$folds, initial = initial, iter = 3L,
+                        param_info = ts$param_set, metrics = ts$metric_set, seed = 1L)
+
+    expect_identical(got[c("n_iter", "stop")], list(n_iter = 3L, stop = "completed"))
+    expect_true(all(c(got$stop, "no_improve") %in% BAYES_STOPS))
 
   })
 
@@ -1271,7 +1302,7 @@ describe("bayes_search()", {
     got <- bayes_search(workflow = ts$wf, resamples = ts$folds, initial = initial, iter = 2L,
                         param_info = ts$param_set, metrics = ts$metric_set, seed = 1L, no_improve = 2L)
 
-    expect_identical(got[c("n_iter", "stop")], list(n_iter = 2L, stop = "budget"))
+    expect_identical(got[c("n_iter", "stop")], list(n_iter = 2L, stop = "completed"))
     expect_null(early_stop_line(got$stop, 2L, "The Bayesian search", "configuration"))
 
   })
@@ -1305,7 +1336,7 @@ describe("bayes_search()", {
     full  <- bayes_search(workflow = wf, resamples = folds, initial = initial, iter = asked,
                           param_info = ps, metrics = ms, seed = 5L, no_improve = FALSE)
 
-    expect_identical(full[c("n_iter", "stop")], list(n_iter = asked, stop = "budget"))
+    expect_identical(full[c("n_iter", "stop")], list(n_iter = asked, stop = "completed"))
     expect_identical(max(full$results$.iter), asked)
 
   })

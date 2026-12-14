@@ -193,7 +193,7 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   pct <- round(100 * n_complete / manifest$n_total, 1)
 
   ## Find best so far, by the SAME rule evaluate() will use:
-  ## ranking_candidates() (the successes, or the pruned rows when none
+  ## ranking_candidates() (the successes, or the rows whose search was skipped when none
   ## succeeded), ranked on cv_<metric> through rank_configs_by_cv() with
   ## its config_id tie-break. When no candidate has a cv value, evaluate()
   ## ranks none either.

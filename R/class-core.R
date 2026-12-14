@@ -1806,6 +1806,29 @@ layout_findings <- function(layout) {
 }
 
 
+#' The finding on a column whose values must come from a fixed set
+#'
+#' @param x The column.
+#' @param allowed Character: every value it takes.
+#' @param field Character(1). How the finding names the column.
+#' @param na_ok Logical(1). Whether `NA` is one of its values.
+#' @return Character(1) naming the values outside `allowed` and the values
+#'   it takes, or `character(0)` when every value is one of them.
+#' @noRd
+value_findings <- function(x, allowed, field, na_ok = FALSE) {
+
+  bad <- unique(x[!(x %in% allowed | (na_ok & is.na(x)))])
+
+  if (length(bad) == 0) return(character(0))
+
+  shown <- paste(vapply(bad, function(v) if (is.na(v)) "NA" else encodeString(v, quote = "\""), character(1)),
+                 collapse = ", ")
+  takes <- if (na_ok) c(encodeString(allowed, quote = "\""), "NA") else encodeString(allowed, quote = "\"")
+
+  cli::format_inline("{.field {field}} holds {shown}; it takes {.or {takes}}")
+
+}
+
 #' The findings on a slot's seed record
 #'
 #' @description
@@ -2264,9 +2287,10 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    metric columns (`rmse`, `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`); the prune
 #'    gate's reading (`below_prune_threshold`, logical, and `prune_threshold`,
 #'    numeric) and, when `screened`, the `settings` list column `evaluate()`
-#'    stamps on every row; at least
+#'    stamps on every row; `status` one of `EVAL_STATUSES` and `bayes_stop`
+#'    one of `BAYES_STOPS` or `NA`; at least
 #'    one row; `config_id` values unique; and `config_id` set-equal to
-#'    `x$config$configs$config_id`. Failed, pruned and
+#'    `x$config$configs$config_id`. Failed, search-skipped and
 #'    not-evaluated configs keep their rows, so a config with no row was
 #'    lost, and a row with no config describes a config that isn't there.
 #'    The grid itself is required (#212): the base validator checks the
@@ -2452,6 +2476,8 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
     }
 
+    errors <- c(errors, value_findings(res$status, EVAL_STATUSES, "status"))
+
     ## The root class of each failure, NA for a row that succeeded
     if (!"class" %in% names(res) || !is.character(res$class)) {
 
@@ -2507,6 +2533,10 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
         "{.field results} has no character {.field bayes_stop} column, why each Bayesian search ended"
       ))
 
+    } else {
+
+      errors <- c(errors, value_findings(res$bayes_stop, BAYES_STOPS, "bayes_stop", na_ok = TRUE))
+
     }
 
     ## Each row of a screened evaluation records the settings evaluate()
@@ -2523,7 +2553,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
   }
 
   ## results cover the config table exactly -------------------------------------
-  ## Failed, pruned and not-evaluated configs keep their rows with a status, so
+  ## Failed, search-skipped and not-evaluated configs keep their rows with a status, so
   ## a config with no row was lost, and a row with no config describes one the
   ## table no longer holds. Ids are listed five at a time: a lost batch of a
   ## large grid would otherwise flood the report. A missing grid is reported
@@ -2981,6 +3011,15 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
                        collapse = "; ")
       errors  <- c(errors, cli::format_inline("{.field results} has columns of the wrong type: {details}"))
 
+    }
+
+    ## A member succeeds or fails; its search ends as evaluate()'s do
+    if (is.character(fit_res$status)) {
+      errors <- c(errors, value_findings(fit_res$status, c("success", "failed"), "status"))
+    }
+
+    if (is.character(fit_res$bayes_stop)) {
+      errors <- c(errors, value_findings(fit_res$bayes_stop, BAYES_STOPS, "bayes_stop", na_ok = TRUE))
     }
 
   }
@@ -4068,14 +4107,14 @@ summary.horizons_data <- function(object, ...) {
 
     eval_res  <- x$evaluation$results
     n_success <- sum(eval_res$status == "success", na.rm = TRUE)
-    n_pruned  <- sum(eval_res$status == "pruned", na.rm = TRUE)
+    n_skipped <- sum(eval_res$status == "search_skipped", na.rm = TRUE)
     n_failed  <- sum(eval_res$status == "failed", na.rm = TRUE)
     n_total   <- nrow(eval_res)
 
     cat(paste0("   \u251C\u2500 Configs evaluated: ", n_total, "\n"))
     cat(paste0("   \u251C\u2500 Results: ",
                cli::col_green(paste0(n_success, " success")), ", ",
-               n_pruned, " pruned, ",
+               n_skipped, " search skipped, ",
                cli::col_red(paste0(n_failed, " failed")), "\n"))
 
     metric <- x$evaluation$rank_metric %||% DEFAULT_METRIC

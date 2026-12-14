@@ -161,13 +161,14 @@ stay untrimmed.
 
 The members are the top \code{n_best} of the configurations \code{evaluate()} chose
 \code{best_config} from, ranked by the same rule: the ones that succeeded or,
-when none did, the pruned ones that carry a cross-validated value of
+when none did, those whose Bayesian search was skipped that carry a
+cross-validated value of
 \code{metric}. When every member fell below \code{evaluate()}'s \code{prune_threshold}
 (\code{evaluation$results$below_prune_threshold}), \code{fit()} warns with class
 \code{horizons_warning_quality}, naming the threshold and the members'
-cross-validated RPD, and saying so when the members are pruned
-configurations; that includes \code{bayesian_iter = 0}, where nothing is
-pruned. If every member fails,
+cross-validated RPD, and saying so when the members are configurations
+whose search was skipped; that includes \code{bayesian_iter = 0}, where no
+search is skipped. If every member fails,
 \code{fit()} aborts with class \code{horizons_error_all_members_failed} (with
 \code{horizons_error_run}), listing the
 distinct error messages; the

@@ -51,13 +51,14 @@
 #'
 #' The members are the top `n_best` of the configurations `evaluate()` chose
 #' `best_config` from, ranked by the same rule: the ones that succeeded or,
-#' when none did, the pruned ones that carry a cross-validated value of
+#' when none did, those whose Bayesian search was skipped that carry a
+#' cross-validated value of
 #' `metric`. When every member fell below `evaluate()`'s `prune_threshold`
 #' (`evaluation$results$below_prune_threshold`), `fit()` warns with class
 #' `horizons_warning_quality`, naming the threshold and the members'
-#' cross-validated RPD, and saying so when the members are pruned
-#' configurations; that includes `bayesian_iter = 0`, where nothing is
-#' pruned. If every member fails,
+#' cross-validated RPD, and saying so when the members are configurations
+#' whose search was skipped; that includes `bayesian_iter = 0`, where no
+#' search is skipped. If every member fails,
 #' `fit()` aborts with class `horizons_error_all_members_failed` (with
 #' `horizons_error_run`), listing the
 #' distinct error messages; the
@@ -593,10 +594,10 @@ fit <- function(x,
   rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
 
   ## The candidates are evaluate()'s best_config candidates: the successes
-  ## or, when none succeeded, the pruned configs, and one without a
-  ## cv_<metric> is left out of the ranking. fit() used to keep successes
-  ## only, so it refused an evaluation whose best_config was a pruned config
-  ## (#38). A cold start's one configuration is the member as it stands:
+  ## or, when none succeeded, the configs whose search was skipped, and one
+  ## without a cv_<metric> is left out of the ranking. fit() used to keep
+  ## successes only, so it refused an evaluation whose best_config was a
+  ## config whose search was skipped (#38). A cold start's one configuration is the member as it stands:
   ## not_evaluated, with nothing to rank on.
   candidates  <- if (cold_start) {
     list(rows = eval_results, fallback = FALSE)
@@ -639,7 +640,7 @@ fit <- function(x,
   top_configs <- ranked[seq_len(n_best), ]
 
   ## Say so when every member fell below evaluate()'s prune threshold. The
-  ## pruned fallback is one case; the other is bayesian_iter = 0, where the
+  ## skipped-search fallback is one case; the other is bayesian_iter = 0, where the
   ## gate skips nothing, so below-threshold configs are successes and nothing
   ## else would say that none cleared the bar (#38).
   log_members_below_threshold(collector, top_configs, fallback = candidates$fallback,
@@ -960,7 +961,7 @@ fit <- function(x,
           "\u2502  ", cli::col_yellow(
             "Requested n_best = ", n_requested,
             " but only ", n_available,
-            if (candidates$fallback) " pruned" else " successful",
+            if (candidates$fallback) " search-skipped" else " successful",
             " configs available. Using ", n_available, "."
           ), "\n"
         ))
@@ -2685,21 +2686,23 @@ abort_all_members_failed <- function(results, call = rlang::caller_env()) {
 #' threshold, naming the threshold and each member's cross-validated RPD:
 #' everything ran as documented, and the result is weaker than it looks.
 #' Without this, `bayesian_iter = 0` would fit below-threshold
-#' configurations silently, since nothing is pruned there. When the members
-#' are pruned configurations (the fallback, because none succeeded) the
+#' configurations silently, since no search is skipped there. When the
+#' members are configurations whose search was skipped (the fallback, because
+#' none succeeded) the
 #' warning says so.
 #'
-#' A pruned row counts as below the threshold whatever its reading, since the
+#' A row whose search was skipped counts as below the threshold whatever its
+#' reading, since the
 #' gate put it there. A row with no reading (`NA`, as `prune = FALSE` writes
 #' it) does not, so one such member keeps the warning from firing.
 #'
 #' @param collector `fit()`'s collector, from `log_open()`.
 #' @param members The member rows (`evaluation$results` shape).
-#' @param fallback Logical. Whether the members are pruned configurations
-#'   because none succeeded.
+#' @param fallback Logical. Whether the members are configurations whose
+#'   search was skipped, because none succeeded.
 #' @param bayesian_iter The configured `bayesian_iter`
 #'   (`x$config$tuning$bayesian_iter`), which decides how the warning
-#'   explains unpruned members; `NULL` when unknown.
+#'   explains members whose search was not skipped; `NULL` when unknown.
 #' @return `collector`, invisibly.
 #' @keywords internal
 #' @noRd
@@ -2708,7 +2711,7 @@ log_members_below_threshold <- function(collector, members, fallback, bayesian_i
   ### The eval validator requires the reading and the cross-validated RPD on
   ### every row, and the cold start writes them.
   n_members <- nrow(members)
-  below     <- members$below_prune_threshold | members$status %in% "pruned"
+  below     <- members$below_prune_threshold | members$status %in% "search_skipped"
 
   if (n_members == 0 || !isTRUE(all(below))) return(invisible(collector))
 
@@ -2726,24 +2729,24 @@ log_members_below_threshold <- function(collector, members, fallback, bayesian_i
                     collapse = ", ")
 
   header <- if (fallback) {
-    "No configuration passed {.fn evaluate}'s prune gate, so {.fn fit} is fitting pruned configurations."
+    "No configuration passed {.fn evaluate}'s prune gate, so {.fn fit} is fitting configurations whose Bayesian search was skipped."
   } else {
     "Every configuration {.fn fit} is fitting fell below {.fn evaluate}'s prune threshold."
   }
 
-  ## The cause of unpruned below-threshold members depends on the configured
-  ## bayesian_iter. At 0 there is nothing to skip. Above 0 the gate prunes a
-  ## below-threshold config, so a success marked below the threshold was
+  ## The cause of below-threshold members whose search ran depends on the
+  ## configured bayesian_iter. At 0 there is nothing to skip. Above 0 the gate
+  ## skips a below-threshold config's search, so a success marked below the threshold was
   ## scored with no Bayesian stage (resumed from a bayesian_iter = 0 run's
   ## checkpoints, say), and bayesian_iter = 0 is not the cause to name.
   why <- if (fallback) {
-    "Pruned configurations skipped Bayesian optimization; {.fn evaluate} chose {.field best_config} from them for the same reason."
+    "Their Bayesian search was skipped; {.fn evaluate} chose {.field best_config} from them for the same reason."
   } else if (isTRUE(bayesian_iter == 0)) {
-    "None was pruned because there was no Bayesian stage to skip ({.code bayesian_iter = 0}), so they ranked as successes."
+    "No search was skipped because there was no Bayesian stage to skip ({.code bayesian_iter = 0}), so they ranked as successes."
   } else if (length(bayesian_iter) == 1 && isTRUE(bayesian_iter > 0)) {
-    "None was pruned, so they ranked as successes, although the configured {.code bayesian_iter = {bayesian_iter}} prunes a configuration below the threshold: these rows were scored with no Bayesian stage, as rows resumed from a {.code bayesian_iter = 0} run's checkpoints are."
+    "No search was skipped, so they ranked as successes, although the configured {.code bayesian_iter = {bayesian_iter}} skips the search of a configuration below the threshold: these rows were scored with no Bayesian stage, as rows resumed from a {.code bayesian_iter = 0} run's checkpoints are."
   } else {
-    "None was pruned, so they ranked as successes."
+    "No search was skipped, so they ranked as successes."
   }
 
   ## The config ids and numbers are the package's, but the text is built

@@ -153,7 +153,8 @@
 #'   tuning. `start_grid_size` is the starting grid's points, `NA` with
 #'   `warm_start` `TRUE` when the re-tune is off. `bayes_iter`
 #'   and `bayes_stop` are the iterations the re-tune's Bayesian search began
-#'   and why it ended (`"no_improve"`, `"budget"` or `"failed"`), both `NA`
+#'   and why it ended (one of `BAYES_STOPS`: `"no_improve"`, `"completed"`
+#'   or `"stopped_on_error"`), both `NA`
 #'   when no search ran. `retune_moved` is `FALSE` when the member kept
 #'   `evaluate()`'s parameters, clamped into its range, `TRUE` when the
 #'   re-tune chose another candidate (one past the margin, or any when

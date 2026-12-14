@@ -1289,7 +1289,7 @@ describe("fit_single_config() - a search space that fits the budget", {
 
     local_mocked_bindings(bayes_search = function(...) {
       searched <<- TRUE
-      list(results = list(...)$initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+      list(results = list(...)$initial, n_dropped = 0L, n_iter = 0L, stop = "completed")
     })
 
     result <- fit_single_config(
@@ -1678,7 +1678,7 @@ describe("fit_single_config() - a kept or moved member's out-of-fold predictions
     if (!is.null(lead)) {
       local_hand_scored_grid(lead_scores(incumbent, lead)$score)
       local_mocked_bindings(bayes_search = function(...) {
-        list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "budget")
+        list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "completed")
       })
     }
 
@@ -1758,7 +1758,7 @@ describe("fit_single_config() - the re-tune's stopping rule", {
     setup <- make_fit_setup()
     local_mocked_bindings(tune_warmstart_bayes = function(...) {
       list(tune_results = NULL, best_params = NULL, moved = TRUE, gain = 2, grid = NULL,
-           n_dropped = 0L, bayes_iter = 4L, bayes_stop = "budget")
+           n_dropped = 0L, bayes_iter = 4L, bayes_stop = "completed")
     })
 
     member <- fit_single_config(
@@ -1803,7 +1803,7 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     local_hand_scored_grid(scores$score)
     local_mocked_bindings(bayes_search = function(...) {
-      list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "budget")
+      list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "completed")
     })
 
     result <- fit_single_config(

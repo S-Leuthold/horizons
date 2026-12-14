@@ -593,9 +593,10 @@ choose_member_params <- function(results, incumbent, metric, n_folds, debug = FA
 #'   search's when it ran an iteration, else `initial`), `n_dropped` (the
 #'   candidates it proposed that tune dropped, scored on no fold), `n_iter`
 #'   (the iterations it began; 0 when it failed before its first) and `stop`
-#'   (why it ended: `"no_improve"`, the stopping rule, before the last
-#'   iteration asked for; `"failed"`, an error it kept what it finished from;
-#'   or `"budget"`, every iteration asked for).
+#'   (why it ended, one of `BAYES_STOPS`: `"no_improve"`, the stopping rule,
+#'   before the last iteration asked for; `"stopped_on_error"`, an error it
+#'   kept what it finished from; or `"completed"`, every iteration asked
+#'   for).
 #' @keywords internal
 #' @noRd
 bayes_search <- function(workflow,
@@ -720,11 +721,11 @@ bayes_search <- function(workflow,
   ## rule after every iteration, the last included, so the rule ended the
   ## search only when it stopped short of the iterations asked for
   ended <- if (!is.null(cause)) {
-    "failed"
+    "stopped_on_error"
   } else if (no_better && n_entered < iter) {
     "no_improve"
   } else {
-    "budget"
+    "completed"
   }
 
   if (n_kept > 0) {

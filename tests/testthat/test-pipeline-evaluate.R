@@ -1610,8 +1610,8 @@ describe("evaluate() - the progress tree", {
     ## One config of each status, so each count differs from the others
     rows <- list(
       cfg_001 = mock_eval_row(template, "cfg_001", "success", rpd = 2.1234, runtime = 3.21),
-      cfg_002 = mock_eval_row(template, "cfg_002", "pruned", rpd = 0.8765,
-                              warnings = "Pruned config warned", runtime = 0.54),
+      cfg_002 = mock_eval_row(template, "cfg_002", "search_skipped", rpd = 0.8765,
+                              warnings = "Search-skipped config warned", runtime = 0.54),
       cfg_003 = mock_eval_row(template, "cfg_003", "failed",
                               warnings = "Failed config warned",
                               error = "Grid search failed: mocked", runtime = 0.07)
@@ -1784,8 +1784,8 @@ describe("evaluate() - pruning", {
     ## Set a very high prune threshold — RPD must be above 9999
     result <- suppressWarnings(evaluate(obj, prune = TRUE, prune_threshold = 9999, seed = 42L))
 
-    ## The single config should be pruned
-    expect_equal(result$evaluation$results$status, "pruned")
+    ## The single config's search should be skipped
+    expect_equal(result$evaluation$results$status, "search_skipped")
 
   })
 
@@ -3428,7 +3428,7 @@ describe("evaluate() - the Bayesian search's stopping rule", {
 
   it("says how many searches the rule stopped, in the tree and once on the log, naming the override", {
 
-    stops <- c(cfg_001 = "no_improve", cfg_002 = "budget", cfg_003 = NA)
+    stops <- c(cfg_001 = "no_improve", cfg_002 = "completed", cfg_003 = NA)
     local_mocked_bindings(evaluate_single_config = stopping_rows(stops))
 
     out <- utils::capture.output(
@@ -3447,7 +3447,7 @@ describe("evaluate() - the Bayesian search's stopping rule", {
 
   it("says nothing when no search stopped by the rule", {
 
-    local_mocked_bindings(evaluate_single_config = stopping_rows(c(cfg_001 = "budget", cfg_002 = NA)))
+    local_mocked_bindings(evaluate_single_config = stopping_rows(c(cfg_001 = "completed", cfg_002 = NA)))
 
     out <- utils::capture.output(
       ev <- suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 2), seed = 42L,
@@ -3461,7 +3461,7 @@ describe("evaluate() - the Bayesian search's stopping rule", {
 
   it("counts the stops of the rows it resumes from checkpoints", {
 
-    local_mocked_bindings(evaluate_single_config = stopping_rows(c(cfg_001 = "no_improve", cfg_002 = "budget")))
+    local_mocked_bindings(evaluate_single_config = stopping_rows(c(cfg_001 = "no_improve", cfg_002 = "completed")))
 
     obj <- make_eval_object(n = 60, n_configs = 2)
     dir <- withr::local_tempdir()
@@ -4721,7 +4721,7 @@ describe("evaluate() - a package missing where a configuration ran", {
 ## The ranking report: what was left out, and what to rank by instead
 ## =========================================================================
 
-describe("evaluate() - the ranking report when pruned configurations hold the metric", {
+describe("evaluate() - the ranking report when configurations whose search was skipped hold the metric", {
 
   rows_with <- function(template, statuses, cv_ccc) {
     rows <- Map(function(id, status, ccc) {
@@ -4732,10 +4732,10 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
     stats::setNames(rows, sprintf("cfg_%03d", seq_along(statuses)))
   }
 
-  it("names only the successes when none has the metric, says the pruned one is not ranked, and never suggests it", {
+  it("names only the successes when none has the metric, says the one whose search was skipped is not ranked, and never suggests it", {
 
     template <- ev60()$evaluation$results[1, ]
-    rows     <- rows_with(template, c("success", "pruned"), c(NA_real_, 0.6))
+    rows     <- rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6))
     local_mocked_bindings(evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]])
 
     out <- utils::capture.output(got <- collect_warnings(
@@ -4751,7 +4751,7 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
     expect_length(skipped, 1L)
     msg <- gsub("\\s+", " ", conditionMessage(skipped[[1]]))
     expect_match(msg, "1 succeeded, but none has a cv_ccc value.", fixed = TRUE)
-    expect_match(msg, "1 pruned configuration has one, but pruned configurations are ranked only when none succeeded.",
+    expect_match(msg, "1 configuration whose Bayesian search was skipped has one, but those are ranked only when none succeeded.",
                  fixed = TRUE)
     expect_match(msg, "Rank by a metric the results hold: `fit(metric = )`, or `evaluate(metric = )` to tune by it too, with one of",
                  fixed = TRUE)
@@ -4770,7 +4770,7 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
   it("suggests no metric the outcome range refuses: rrmse under a range with a negative lower bound", {
 
     template <- ev60()$evaluation$results[1, ]
-    results  <- dplyr::bind_rows(rows_with(template, c("success", "pruned"), c(NA_real_, 0.6)))
+    results  <- dplyr::bind_rows(rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6)))
     how      <- "`fit(x, metric = )`"
 
     expect_identical(
@@ -4784,10 +4784,10 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
 
   })
 
-  it("ranks the pruned configurations when none succeeded, and says which lack the metric", {
+  it("ranks the configurations whose search was skipped when none succeeded, and says which lack the metric", {
 
     template <- ev60()$evaluation$results[1, ]
-    rows     <- rows_with(template, c("pruned", "pruned"), c(NA_real_, 0.6))
+    rows     <- rows_with(template, c("search_skipped", "search_skipped"), c(NA_real_, 0.6))
     local_mocked_bindings(evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]])
 
     got <- collect_warnings(evaluate(make_eval_object(n = 60, n_configs = 2), metric = "ccc", seed = 42L))
@@ -4803,10 +4803,10 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
 
   })
 
-  it("says in the tree's footer that no pruned configuration has the metric when none succeeded and none has it", {
+  it("says in the tree's footer that no configuration whose search was skipped has the metric when none succeeded and none has it", {
 
     template <- ev60()$evaluation$results[1, ]
-    rows     <- rows_with(template, c("pruned", "pruned"), c(NA_real_, NA_real_))
+    rows     <- rows_with(template, c("search_skipped", "search_skipped"), c(NA_real_, NA_real_))
     local_mocked_bindings(evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]])
 
     out <- utils::capture.output(ev <- suppressWarnings(
@@ -4815,7 +4815,7 @@ describe("evaluate() - the ranking report when pruned configurations hold the me
     ))
 
     expect_identical(ev$evaluation$best_config, NA_character_)
-    expect_true("\u2514\u2500 Best: none, since no pruned configuration has a CV CCC" %in% out)
+    expect_true("\u2514\u2500 Best: none, since no configuration whose Bayesian search was skipped has a CV CCC" %in% out)
 
   })
 

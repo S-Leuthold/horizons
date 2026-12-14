@@ -30,8 +30,9 @@ unless given another. The prune gate reads RPD whatever it is. Default
 \code{"rmse"}.}
 
 \item{prune}{Logical. If TRUE, skip Bayesian optimization for configs
-whose grid-search RPD falls below \code{prune_threshold}. When there is no
-Bayesian stage there is nothing to skip, so the config is not pruned:
+whose grid-search RPD falls below \code{prune_threshold}, giving them the
+status \code{"search_skipped"}. When there is no Bayesian stage there is
+nothing to skip, so the config's status is \code{"success"}:
 when \code{configure()} set \code{bayesian_iter = 0}, and when the grid holds the
 model's whole search space (always for plsr, whose components share one
 fit, and for any small space of whole numbers). Either way, whether each
@@ -165,8 +166,10 @@ a row have not improved on its best (\code{control_horizons(no_improve = )},
 default 10), tune's own rule. \code{evaluate()} says how many searches stopped
 early, in its tree and as a note on the object's log, and each row records
 the iterations its search began (\code{bayes_iter}) and why it ended
-(\code{bayes_stop}: \code{"no_improve"}, \code{"budget"} for every iteration asked for,
-or \code{"failed"}; both \code{NA} when no search ran). \code{no_improve = FALSE} runs
+(\code{bayes_stop}: \code{"no_improve"}; \code{"completed"} when every iteration asked
+for ran; or \code{"stopped_on_error"} when an error ended it and the
+iterations it finished were kept; both \code{NA} when no search ran).
+\code{no_improve = FALSE} runs
 every iteration. The limit changes what a run computes, so a checkpoint
 searched under another is not resumed.
 }
@@ -596,7 +599,8 @@ Bayesian search is not fallen back from.
 \section{When every configuration fails}{
 
 \code{best_config} is chosen from the configs that succeeded or, when none did,
-from the pruned configs that carry a cross-validated value of \code{metric}. A
+from the configs whose Bayesian search was skipped (status
+\code{"search_skipped"}) that carry a cross-validated value of \code{metric}. A
 config without a value of \code{metric} is left out of the ranking, with one
 \code{horizons_warning_skipped} naming it. When configs were evaluated but none
 has a value of \code{metric}, \code{evaluate()} returns with \code{best_config} \code{NA} and

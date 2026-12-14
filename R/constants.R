@@ -323,6 +323,21 @@ METRICS <- c(
 # when none is given
 DEFAULT_METRIC <- "rmse"
 
+# Every status a configuration takes in evaluate()'s results: "success"
+# (scored, its search run); "search_skipped" (scored, its Bayesian search
+# skipped because its best grid RPD fell below prune_threshold; ranked only
+# when no configuration succeeded, #38); "failed" (a run failure ended it);
+# "not_evaluated" (fit()'s cold start, which evaluates nothing).
+EVAL_STATUSES <- c("success", "search_skipped", "failed", "not_evaluated")
+
+# Every reason a Bayesian search ended (bayes_stop), in evaluate() and in
+# fit()'s re-tune (bayes_search()): "no_improve" (the stopping rule ended it
+# before the last iteration asked for), "stopped_on_error" (an error ended
+# it, and the iterations it finished were kept; the configuration's own
+# status says whether it succeeded) and "completed" (every iteration asked
+# for ran). NA when no search ran.
+BAYES_STOPS <- c("no_improve", "stopped_on_error", "completed")
+
 ## Default Parameters ---------------------------------------------------------
 
 # Default tuning parameters

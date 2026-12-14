@@ -513,7 +513,7 @@ describe("dispatch_configs()", {
 
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003", "cfg_004"),
                               model = "plsr", feature_selection = "none")
-    status  <- c("failed", "failed", "success", "pruned")
+    status  <- c("failed", "failed", "success", "search_skipped")
 
     ## Three daemons: the first three come in together, the fourth after
     local_mocked_bindings(connected_daemons = function() 3L)

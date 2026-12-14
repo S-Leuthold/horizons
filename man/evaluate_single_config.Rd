@@ -81,7 +81,8 @@ the configurations. The prune gate reads RPD whatever it is. Default
 
 \item{prune}{Logical. If TRUE, record whether the best grid-search RPD
 falls below \code{prune_threshold} (\code{below_prune_threshold}), and when it
-does, skip Bayesian optimization and label the config \code{"pruned"}. With
+does, skip Bayesian optimization and give the config the status
+\code{"search_skipped"}. With
 no Bayesian stage (\code{bayesian_iter = 0}, or a grid that holds the whole
 space, \code{exhaustive_grid()}) there is nothing to skip, so the config is
 labeled \code{"success"} and only \code{below_prune_threshold} carries the
@@ -151,12 +152,13 @@ in order, or \code{NULL} with no feature selection). \code{NULL} (default) build
 them here, with the same code.}
 }
 \value{
-Single-row tibble with columns: \code{config_id}, \code{status} (\code{"pruned"}
-means Bayesian refinement was skipped), \code{below_prune_threshold} (logical;
+Single-row tibble with columns: \code{config_id}, \code{status} (one of
+\code{EVAL_STATUSES}: \code{"search_skipped"} means the Bayesian search was skipped
+and the configuration still scored), \code{below_prune_threshold} (logical;
 \code{NA} when \code{prune = FALSE}), \code{prune_threshold} (the threshold that reading
 was taken against; \code{NA} when \code{prune = FALSE}), \code{bayes_iter} and
 \code{bayes_stop} (the iterations the Bayesian search began, and why it
-ended: \code{"no_improve"}, \code{"budget"} or \code{"failed"}; kept on a
+ended: one of \code{BAYES_STOPS}; kept on a
 configuration that failed after its search, and both \code{NA} when no
 search ran), the test-set value of each metric of \code{METRICS} (\code{rmse},
 \code{rrmse}, \code{rsq_trad}, \code{ccc}, \code{rpd}, \code{mae}), the cross-validated mean of

@@ -641,16 +641,16 @@ describe("evaluate_single_config() - pruning", {
     .package = "tune"
   )
 
-  it("returns 'pruned' status when grid RPD is below threshold, and skips the Bayesian stage", {
+  it("returns 'search_skipped' status when grid RPD is below threshold, and skips the Bayesian stage", {
 
-    expect_equal(result$status, "pruned")
+    expect_equal(result$status, "search_skipped")
     expect_false(bayes_ran)
 
   })
 
-  it("still computes metrics when pruned (from grid search)", {
+  it("still computes metrics when its search is skipped (from grid search)", {
 
-    ## Pruned configs still get last_fit metrics — they just skip Bayesian
+    ## Configs whose search was skipped still get last_fit metrics
     expect_false(is.na(result$rmse))
     expect_false(is.na(result$rsq_trad))
 
@@ -722,7 +722,7 @@ describe("evaluate_single_config() - the prune gate under the fold rule (#101)",
     result <- run(prune_threshold = mean(rpd$mean[1:2]))
 
     expect_identical(result$below_prune_threshold, TRUE)
-    expect_identical(result$status, "pruned")
+    expect_identical(result$status, "search_skipped")
 
     ## Under debug a candidate missing a fold stops the call, since leaving
     ## it out is containment
@@ -798,7 +798,7 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
     seen <- list()
     local_mocked_bindings(bayes_search = function(..., initial, metrics) {
       seen[[length(seen) + 1L]] <<- names(attributes(metrics)$metrics)
-      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "completed")
     })
 
     for (m in c("ccc", DEFAULT_METRIC)) {
@@ -1141,7 +1141,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     )))
 
     ## The row's record of the search: it failed before its first iteration
-    expect_identical(result$bayes_stop, "failed")
+    expect_identical(result$bayes_stop, "stopped_on_error")
     expect_identical(result$bayes_iter, 0L)
 
     ## A substitution warning of the unit's, which evaluate() lifts to its log
@@ -1197,7 +1197,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     expect_identical(max(chosen_from$.iter), 1L)
 
     ## It began a second iteration, which failed, and kept the first
-    expect_identical(result$bayes_stop, "failed")
+    expect_identical(result$bayes_stop, "stopped_on_error")
     expect_identical(result$bayes_iter, 2L)
     expect_true(any(grepl(
       "The Bayesian search stopped early, after 1 iteration, so the hyperparameters were chosen from those and the grid: the GP broke",
@@ -1450,7 +1450,7 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     )))
 
     ## Every iteration it was given began, and no error ended it
-    expect_identical(result$bayes_stop, "budget")
+    expect_identical(result$bayes_stop, "completed")
     expect_identical(result$bayes_iter, 2L)
 
   })
@@ -1467,7 +1467,7 @@ describe("evaluate_single_config() - the Bayesian budget per tuned parameter", {
     asked <- list()
     local_mocked_bindings(bayes_search = function(..., initial, iter) {
       asked[[length(asked) + 1L]] <<- iter
-      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "completed")
     })
 
     setup <- make_eval_setup(n = 40, n_wn = 12)
@@ -1534,7 +1534,7 @@ describe("evaluate_single_config() - the Bayesian search's stopping rule", {
     ## FALSE runs past where the limit stopped, to every iteration asked for
     full <- run_rf(FALSE, n_iter + 2L)
     expect_identical(full$row$status, "success")
-    expect_identical(full$row$bayes_stop, "budget")
+    expect_identical(full$row$bayes_stop, "completed")
     expect_identical(full$row$bayes_iter, n_iter + 2L)
 
   })

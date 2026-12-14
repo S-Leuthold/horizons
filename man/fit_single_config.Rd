@@ -185,7 +185,8 @@ space-filling grid, and \code{NA} (both) when the config failed before
 tuning. \code{start_grid_size} is the starting grid's points, \code{NA} with
 \code{warm_start} \code{TRUE} when the re-tune is off. \code{bayes_iter}
 and \code{bayes_stop} are the iterations the re-tune's Bayesian search began
-and why it ended (\code{"no_improve"}, \code{"budget"} or \code{"failed"}), both \code{NA}
+and why it ended (one of \code{BAYES_STOPS}: \code{"no_improve"}, \code{"completed"}
+or \code{"stopped_on_error"}), both \code{NA}
 when no search ran. \code{retune_moved} is \code{FALSE} when the member kept
 \code{evaluate()}'s parameters, clamped into its range, \code{TRUE} when the
 re-tune chose another candidate (one past the margin, or any when

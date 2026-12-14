@@ -175,7 +175,7 @@ describe("fit() - cold start from one configuration (#45)", {
 
     ## Nothing succeeded: Successful is the last line, and used to stay open
     none_succeeded <- ev
-    none_succeeded$evaluation$results$status <- "pruned"
+    none_succeeded$evaluation$results$status <- "search_skipped"
 
     none_section <- evaluation_section(utils::capture.output(print(none_succeeded)))
     expect_identical(none_section[length(none_section)], "   └─ Successful: 0")

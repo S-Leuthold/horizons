@@ -3601,7 +3601,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
 
   ## No configuration succeeded: the evaluation names no best one, though
   ## the object still carries the id
-  fx$evaluation$results$status <- "pruned"
+  fx$evaluation$results$status <- "search_skipped"
   section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
 
   expect_true(any(grepl("Results: 0 success", section, fixed = TRUE)))
@@ -4214,6 +4214,34 @@ describe("the class validators' new checks (#234)", {
     findings <- finding_of(validate_horizons_eval(obj))
     expect_true(any(grepl("no integer bayes_iter column", findings, fixed = TRUE)))
     expect_true(any(grepl("no character bayes_stop column", findings, fixed = TRUE)))
+
+  })
+
+  it("refuse a status or a bayes_stop outside its values, naming the values each takes", {
+
+    obj <- make_valid_eval()
+    obj$evaluation$results$status[1]     <- "pruned"
+    obj$evaluation$results$bayes_stop[1] <- "budget"
+    findings <- finding_of(validate_horizons_eval(obj))
+    expect_true(any(grepl(
+      "status holds \"pruned\"; it takes \"success\", \"search_skipped\", \"failed\", or \"not_evaluated\"",
+      findings, fixed = TRUE)))
+    expect_true(any(grepl(
+      "bayes_stop holds \"budget\"; it takes \"no_improve\", \"stopped_on_error\", \"completed\", or NA",
+      findings, fixed = TRUE)))
+
+    obj <- make_valid_fit()
+    obj$models$results$status[1]     <- "search_skipped"
+    obj$models$results$bayes_stop[1] <- "failed"
+    findings <- finding_of(validate_horizons_fit(obj))
+    expect_true(any(grepl("status holds \"search_skipped\"; it takes \"success\" or \"failed\"", findings,
+                          fixed = TRUE)))
+    expect_true(any(grepl("bayes_stop holds \"failed\"; it takes", findings, fixed = TRUE)))
+
+    ## Every value each takes passes
+    obj <- make_valid_eval()
+    obj$evaluation$results$bayes_stop <- rep_len(c(BAYES_STOPS, NA), nrow(obj$evaluation$results))
+    expect_identical(validate_horizons_eval(obj), obj)
 
   })
 
