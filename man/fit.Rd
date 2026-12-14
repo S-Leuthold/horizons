@@ -33,8 +33,9 @@ fit recorded, else \code{"rmse"}. Another metric than \code{evaluate()}'s ranks
 the members by it at hyperparameters \code{evaluate()} chose by its own, and
 \code{fit()} says so once, in the tree and as a note on the object's \code{log}.
 Ranking reads the cross-validated value at each config's selected
-hyperparameters (\verb{evaluation$results$cv_<metric>}), never the test-set
-column, so the test set stays held out from selection. Default NULL.}
+hyperparameters (its \code{cv} row in \code{evaluation$metrics}), never the
+test-set value, so the test set stays held out from selection. Default
+NULL.}
 
 \item{compute_uq}{Logical. Train UQ components (quantile model +
 conformal calibration). Default TRUE.}
@@ -123,7 +124,7 @@ This is the render layer — it owns all console output. The capture layer
 
 The train/test partition (Split F) is \code{evaluate()}'s split, reused. Its
 test rows are the only rows nothing was selected on: \code{evaluate()}'s
-training rows chose the members (on \verb{cv_<metric>}) and tuned the
+training rows chose the members (on their cross-validated metric) and tuned the
 warm-start parameters, so a partition drawn afresh would score the final
 models partly on those rows. \code{fit()} checks that the split still indexes
 the rows this object models: after dropping the rows whose outcome is \code{NA}
@@ -164,7 +165,7 @@ The members are the top \code{n_best} of the configurations \code{evaluate()} ch
 when none did, those whose Bayesian search was skipped that carry a
 cross-validated value of
 \code{metric}. When every member fell below \code{evaluate()}'s \code{prune_threshold}
-(\code{evaluation$results$below_prune_threshold}), \code{fit()} warns with class
+(\code{evaluation$search$below_prune_threshold}), \code{fit()} warns with class
 \code{horizons_warning_quality}, naming the threshold and the members'
 cross-validated RPD, and saying so when the members are configurations
 whose search was skipped; that includes \code{bayesian_iter = 0}, where no
@@ -336,8 +337,9 @@ own cross-validation.
 
 The fit carries an unscreened evaluation record in place of
 \code{evaluate()}'s: \code{evaluation$screened} is \code{FALSE}, the one configuration is
-\code{best_config} with status \code{"not_evaluated"}, its metric and \verb{cv_*} columns
-are \code{NA}, and \code{runtime_secs} is 0. \code{evaluation$recipe} records the recipe
+\code{best_config} with status \code{"not_evaluated"} in \code{evaluation$results} and a
+\code{search} row of \code{NA}s, the other results tables are empty, \code{scoring} is
+\code{NULL}, and \code{runtime_secs} is 0. \code{evaluation$recipe} records the recipe
 settings as \code{evaluate()} does, and \code{fit()} applies \code{evaluate()}'s checks
 first: an outcome that is not constant, a Savitzky-Golay window narrower
 than the spectrum, no window method on an axis with a gap in it, and more

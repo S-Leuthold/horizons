@@ -49,7 +49,7 @@ describe("fit() - cold start from one configuration (#45)", {
 
   })
 
-  it("records an unscreened evaluation: one not_evaluated row, no CV, no parameters", {
+  it("records an unscreened evaluation: one not_evaluated configuration, no readings, no parameters, no scoring record", {
 
     rec <- cold$evaluation
 
@@ -60,14 +60,26 @@ describe("fit() - cold start from one configuration (#45)", {
     ## fit() is given
     expect_identical(rec$rank_metric, "rmse")
     expect_identical(cold_start_evaluation(obj, "mae", 42L, log_open("fit"))$evaluation$rank_metric, "mae")
-    ## The row of a config that failed in evaluate(), less the scoring schema
-    ## (nothing was scored): every metric, CV value and runtime a typed NA,
-    ## no parameters and no error
-    unmeasured <- create_failed_result("cfg_001")
-    unmeasured$status         <- "not_evaluated"
-    unmeasured$scoring_schema <- NULL
+    ## The tables evaluate() writes: one results row, not evaluated, and a
+    ## search row of NAs; no reading, parameter, candidate or note
+    expect_identical(rec$results, tibble::tibble(config_id = "cfg_001", outcome = "SOC",
+                                                 status = "not_evaluated", runtime_secs = NA_real_))
+    expect_identical(rec$search, tibble::tibble(config_id = "cfg_001", outcome = "SOC",
+                                                below_prune_threshold = NA, bayes_iter = NA_integer_,
+                                                bayes_stop = NA_character_))
 
-    expect_identical(rec$results, unmeasured)
+    empty <- empty_tables()
+
+    for (name in c("metrics", "params", "notes", "candidates")) {
+      expect_identical(rec[[name]], empty[[name]], label = name)
+    }
+
+    ## Nothing was scored, so there is no scoring record, and the record
+    ## passes the rules the validator holds evaluate()'s to
+    expect_true("scoring" %in% names(rec))
+    expect_null(rec$scoring)
+    expect_identical(table_findings(rec, "cfg_001", "SOC"), character(0))
+    expect_identical(validate_horizons_eval(cold), cold)
     expect_equal(rec$n_train + rec$n_test, 60)
 
   })

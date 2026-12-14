@@ -259,7 +259,7 @@ build_seed_runs <- function(seeds = 1:5) {
                           cv_folds = 3L, grid_size = 2L, bayesian_iter = 0L)
 
   lapply(stats::setNames(seeds, seeds), function(seed) {
-    evaluate(configured, seed = seed, control = control_horizons(allow_par = FALSE))$evaluation$results
+    flat_results(evaluate(configured, seed = seed, control = control_horizons(allow_par = FALSE))$evaluation)
   })
 
 }
@@ -327,8 +327,8 @@ describe("relations - relabeled sample ids", {
 
     base_eval  <- base$evaluated$evaluation
     relab_eval <- relab$evaluated$evaluation
-    expect_identical(metric_columns(relab_eval$results), metric_columns(base_eval$results))
-    expect_identical(relab_eval$results$best_params, base_eval$results$best_params)
+    expect_identical(metric_columns(flat_results(relab_eval)), metric_columns(flat_results(base_eval)))
+    expect_identical(flat_results(relab_eval)$best_params, flat_results(base_eval)$best_params)
     expect_identical(relab_eval$best_config, base_eval$best_config)
 
     fa <- base$fitted$models
@@ -407,8 +407,8 @@ describe("relations - wavenumber order", {
     from_inc <- run(increasing(sim$spectra))
 
     expect_fits_nontrivial(from_dec)
-    expect_identical(metric_columns(from_inc$evaluation$results), metric_columns(from_dec$evaluation$results))
-    expect_identical(from_inc$evaluation$results$best_params, from_dec$evaluation$results$best_params)
+    expect_identical(metric_columns(flat_results(from_inc$evaluation)), metric_columns(flat_results(from_dec$evaluation)))
+    expect_identical(flat_results(from_inc$evaluation)$best_params, flat_results(from_dec$evaluation)$best_params)
 
   })
 
@@ -442,8 +442,8 @@ describe("relations - outcome units", {
 
     expect_fits_nontrivial(base$evaluated)
 
-    scaled_results <- scaled$evaluation$results
-    base_results   <- base$evaluated$evaluation$results
+    scaled_results <- flat_results(scaled$evaluation)
+    base_results   <- flat_results(base$evaluated$evaluation)
     base_results   <- base_results[match(scaled_results$config_id, base_results$config_id), ]
 
     expect_setequal(sub("_.*", "", scaled_results$config_id), c("plsr", "rf"))
@@ -474,8 +474,8 @@ describe("relations - outcome units", {
 
     expect_fits_nontrivial(base$evaluated)
 
-    scaled_results <- scaled$evaluation$results
-    base_results   <- base$evaluated$evaluation$results
+    scaled_results <- flat_results(scaled$evaluation)
+    base_results   <- flat_results(base$evaluated$evaluation)
     base_results   <- base_results[match(scaled_results$config_id, base_results$config_id), ]
 
     expect_identical(nrow(scaled_results), 1L)
@@ -529,8 +529,8 @@ describe("relations - permuted labels", {
 
     skip_unless_slow_tier()
 
-    learned  <- noise_run("plsr", "correlation", shared = TRUE)$evaluation$results
-    permuted <- noise_run("plsr", "correlation", permute = 1L)$evaluation$results
+    learned  <- flat_results(noise_run("plsr", "correlation", shared = TRUE)$evaluation)
+    permuted <- flat_results(noise_run("plsr", "correlation", permute = 1L)$evaluation)
 
     expect_identical(c(learned$status, permuted$status), c("success", "success"))
 
@@ -573,7 +573,7 @@ describe("relations - recovery on a noiseless outcome", {
     expect_equal(analysis$SOC, 2 + 30 * analysis$wn_1600 + 20 * analysis$wn_1030 - 10 * analysis$wn_2400,
                  tolerance = 1e-12)
 
-    ev <- rec$evaluated$evaluation$results
+    ev <- flat_results(rec$evaluated$evaluation)
     ft <- rec$fitted$models$results
     expect_identical(unique(c(ev$status, ft$status)), "success")
     expect_setequal(sub("_raw_.*", "", ft$config_id), c("plsr", "elastic_net"))
@@ -627,14 +627,14 @@ describe("relations - noise at rounding scale", {
     wn <- grep("^wn_", names(base$pool$data$analysis), value = TRUE)
     expect_false(identical(noisy$pool$data$analysis[wn], base$pool$data$analysis[wn]))
 
-    base_metrics  <- metric_columns(base$evaluated$evaluation$results)
-    noisy_metrics <- metric_columns(noisy$evaluated$evaluation$results)
+    base_metrics  <- metric_columns(flat_results(base$evaluated$evaluation))
+    noisy_metrics <- metric_columns(flat_results(noisy$evaluated$evaluation))
 
     expect_identical(noisy_metrics$config_id, base_metrics$config_id)
     expect_setequal(sub("_.*", "", base_metrics$config_id), c("plsr", "rf"))
     expect_lt(max(abs(as.matrix(noisy_metrics[, -1]) / as.matrix(base_metrics[, -1]) - 1)), 1e-8)
-    expect_identical(noisy$evaluated$evaluation$results$best_params,
-                     base$evaluated$evaluation$results$best_params)
+    expect_identical(flat_results(noisy$evaluated$evaluation)$best_params,
+                     flat_results(base$evaluated$evaluation)$best_params)
 
   })
 
@@ -645,8 +645,8 @@ describe("relations - noise at rounding scale", {
     exact   <- exact_rank(FALSE)
     rounded <- exact_rank(TRUE)
 
-    exact_results   <- exact$evaluation$results
-    rounded_results <- rounded$evaluation$results
+    exact_results   <- flat_results(exact$evaluation)
+    rounded_results <- flat_results(rounded$evaluation)
     sd_y            <- stats::sd(exact$data$analysis$SOC)
 
     ## Every fit asked for 5 or more components stopped at the 2 the spectra
@@ -733,7 +733,7 @@ describe("relations - exactly collinear predictors", {
       expect_identical(analysis$wn_2000, analysis$wn_2010)
       expect_identical(analysis$wn_1500, 2 * analysis$wn_1510)
 
-      results <- run$evaluated$evaluation$results
+      results <- flat_results(run$evaluated$evaluation)
       expect_identical(results$status, "success")
       expect_true(all(is.finite(unlist(metric_columns(results)[, -1]))))
 
@@ -752,7 +752,7 @@ describe("relations - exactly collinear predictors", {
       analysis <- run$pool$data$analysis
       expect_identical(analysis$wn_2500, analysis$SOC)
 
-      results <- run$evaluated$evaluation$results
+      results <- flat_results(run$evaluated$evaluation)
       expect_identical(results$status, "success")
       expect_true(all(is.finite(unlist(results[, c("rmse", "mae", "rrmse", "cv_rmse", "cv_mae", "cv_rrmse")]))))
 

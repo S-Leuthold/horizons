@@ -496,24 +496,6 @@ describe("condition_summary()", {
 ## Capture sites
 ## ---------------------------------------------------------------------------
 
-describe("create_failed_result()", {
-
-  step_error <- tryCatch(
-    recipes::prep(recipes::recipe(mpg ~ ., mtcars) |>
-                    recipes::step_mutate(z = fail_in_step(cyl))),
-    error = function(e) e
-  )
-
-  it("stores the cause of a condition, not its empty $message", {
-
-    row <- create_failed_result("cfg_x", step_error)
-
-    expect_match(row$error_message, "boom from step", fixed = TRUE)
-
-  })
-
-})
-
 describe("evaluate_single_config() records the cause of a recipe step error", {
 
   setup <- make_failure_setup()
@@ -524,10 +506,10 @@ describe("evaluate_single_config() records the cause of a recipe step error", {
 
     result <- run_evaluate("rf", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result), "failed")
+    expect_identical(error_of(result),
                      "Recipe preparation failed: boom from step (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result)$class, "simpleError")
 
   })
 
@@ -540,10 +522,10 @@ describe("evaluate_single_config() records the cause of a recipe step error", {
 
     result <- run_evaluate("elastic_net", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result), "failed")
+    expect_identical(error_of(result),
                      "Fold preparation failed: boom from step (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result)$class, "simpleError")
 
   })
 
@@ -556,10 +538,10 @@ describe("evaluate_single_config() records the cause of a recipe step error", {
 
     result <- run_evaluate("rf", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result), "failed")
+    expect_identical(error_of(result),
                      "Fold preparation failed: boom on a fold (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result)$class, "simpleError")
 
   })
 
@@ -569,11 +551,11 @@ describe("evaluate_single_config() records the cause of a recipe step error", {
 
     result <- run_evaluate("elastic_net", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_gt(nchar(result$error_message), 300)
-    expect_match(result$error_message, "^Fold preparation failed: boom on a fold: a long cause")
-    expect_match(result$error_message, "a long cause (in `step_mutate()`)", fixed = TRUE)
-    expect_identical(result$class, "simpleError")
+    expect_identical(status_of(result), "failed")
+    expect_gt(nchar(error_of(result)), 300)
+    expect_match(error_of(result), "^Fold preparation failed: boom on a fold: a long cause")
+    expect_match(error_of(result), "a long cause (in `step_mutate()`)", fixed = TRUE)
+    expect_identical(error_note(result)$class, "simpleError")
 
   })
 
@@ -585,10 +567,10 @@ describe("evaluate_single_config() records the cause of a recipe step error", {
 
     result <- run_evaluate("elastic_net", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result), "failed")
+    expect_identical(error_of(result),
                      "Fold preparation failed: boom on one fold (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result)$class, "simpleError")
 
     expect_error(run_evaluate("elastic_net", setup, selection = step_selection, debug = TRUE), "boom on one fold", fixed = TRUE,
                  class = "recipes_error_step")
@@ -623,10 +605,10 @@ describe("evaluate_single_config() records the cause of a recipe step error", {
     local_mocked_bindings(build_recipe = failing_recipe, .package = "horizons")
 
     kept <- run_evaluate("rf", setup, selection = step_selection, keep_traces = TRUE)
-    expect_type(kept$trace[[1]], "character")
-    expect_gt(length(kept$trace[[1]]), 0L)
+    expect_type(error_note(kept)$trace[[1]], "character")
+    expect_gt(length(error_note(kept)$trace[[1]]), 0L)
 
-    expect_null(run_evaluate("rf", setup, selection = step_selection)$trace[[1]])
+    expect_null(error_note(run_evaluate("rf", setup, selection = step_selection))$trace[[1]])
 
   })
 
@@ -644,7 +626,7 @@ describe("evaluate_single_config() records the cause of a recipe step error", {
     }, .package = "glmnet")
 
     contained <- suppressWarnings(run_evaluate("elastic_net", setup))
-    expect_identical(contained$status, "success")
+    expect_identical(status_of(contained), "success")
 
     calls <- 0L
     err <- expect_error(run_evaluate("elastic_net", setup, debug = TRUE),
@@ -674,9 +656,9 @@ describe("evaluate_single_config() records the warnings tune kept in .notes", {
     local_mocked_bindings(build_recipe = warning_recipe, .package = "horizons")
 
     result <- run_evaluate("elastic_net", setup, selection = step_selection)
-    warns  <- result$warnings[[1]]
+    warns  <- warnings_of(result)
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result), "success")
     expect_true(any(grepl("Non-positive values in selected variable", warns, fixed = TRUE)))
 
   })
@@ -688,7 +670,7 @@ describe("evaluate_single_config() records the warnings tune kept in .notes", {
     ## rf preps the recipe outside tune to finalize mtry, so the same warning
     ## arrives captured in full, as a note from every fold, and as a note
     ## from the final fit on the test set.
-    warns <- run_evaluate("rf", setup, selection = step_selection)$warnings[[1]]
+    warns <- warnings_of(run_evaluate("rf", setup, selection = step_selection))
 
     non_positive <- grep("Non-positive values in selected variable", warns, fixed = TRUE)
     no_box_cox   <- grep("No Box-Cox transformation could be estimated", warns, fixed = TRUE)
@@ -717,10 +699,10 @@ describe("evaluate_single_config() records the warnings tune kept in .notes", {
     }, .package = "horizons")
 
     result <- run_evaluate("elastic_net", setup, selection = step_selection)
-    shown  <- grep("The correlation matrix has missing values", result$warnings[[1]],
+    shown  <- grep("The correlation matrix has missing values", warnings_of(result),
                    fixed = TRUE, value = TRUE)
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result), "success")
     expect_length(shown, 1L)
     expect_match(shown, "2 of 3 folds)", fixed = TRUE)
 
@@ -740,10 +722,10 @@ describe("evaluate_single_config() fails a configuration whose final fit fails (
 
     result <- run_evaluate("elastic_net", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result), "failed")
+    expect_identical(error_of(result),
                      "Recipe preparation failed: boom on the full training set (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result)$class, "simpleError")
     expect_true(all(is.na(unlist(result[c("rmse", "rpd", "cv_rmse", "cv_rpd")]))))
 
   })
@@ -758,10 +740,10 @@ describe("evaluate_single_config() fails a configuration whose final fit fails (
 
     result <- run_evaluate("elastic_net", setup)
 
-    expect_identical(result$status, "failed")
-    expect_match(result$error_message,
+    expect_identical(status_of(result), "failed")
+    expect_match(error_of(result),
                  "^Test evaluation failed: the final fit failed \u2014 the engine broke on the training part")
-    expect_identical(result$class, "horizons_error_run")
+    expect_identical(error_note(result)$class, "horizons_error_run")
 
   })
 
@@ -777,8 +759,8 @@ describe("evaluate_single_config() chooses only among candidates scored on every
 
     result <- suppressWarnings(run_evaluate("elastic_net", setup))
 
-    expect_identical(result$status, "failed")
-    expect_match(result$error_message, "^Grid search failed: all models failed during CV \u2014 ")
+    expect_identical(status_of(result), "failed")
+    expect_match(error_of(result), "^Grid search failed: all models failed during CV \u2014 ")
 
   })
 
@@ -792,13 +774,13 @@ describe("evaluate_single_config() chooses only among candidates scored on every
 
     result <- run_evaluate("elastic_net", setup)
 
-    expect_identical(result$status, "failed")
-    expect_match(result$error_message,
+    expect_identical(status_of(result), "failed")
+    expect_match(error_of(result),
                  "^Grid search failed: no grid candidate was scored on every fold by rmse \u2014 ")
-    expect_match(result$error_message, "boom on one fold", fixed = TRUE)
-    expect_match(result$error_message, "1 of 3 folds)", fixed = TRUE)
-    expect_identical(result$class, "horizons_error_run")
-    expect_true(is.na(result$cv_rmse))
+    expect_match(error_of(result), "boom on one fold", fixed = TRUE)
+    expect_match(error_of(result), "1 of 3 folds)", fixed = TRUE)
+    expect_identical(error_note(result)$class, "horizons_error_run")
+    expect_true(is.na(metric_of(result, "rmse", "cv")))
 
   })
 
@@ -818,12 +800,12 @@ describe("evaluate_single_config() chooses only among candidates scored on every
 
     result <- suppressWarnings(run_evaluate("elastic_net", setup))
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params[[1]]$mixture, 1)
-    expect_true(is.finite(result$cv_rmse))
+    expect_identical(status_of(result), "success")
+    expect_identical(chosen_params(result)$mixture, 1)
+    expect_true(is.finite(metric_of(result, "rmse", "cv")))
     expect_true(any(grepl(
       "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke (1 of 3 folds).",
-      result$warnings[[1]], fixed = TRUE
+      warnings_of(result), fixed = TRUE
     )))
 
   })
@@ -869,11 +851,11 @@ describe("evaluate_single_config() chooses only among candidates scored on every
 
     result <- suppressWarnings(run_evaluate("elastic_net", setup))
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params[[1]]$mixture, 1)
+    expect_identical(status_of(result), "success")
+    expect_identical(chosen_params(result)$mixture, 1)
     expect_true(any(grepl(
       "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke on every fold (3 of 3 folds).",
-      result$warnings[[1]], fixed = TRUE
+      warnings_of(result), fixed = TRUE
     )))
 
   })
@@ -1486,10 +1468,12 @@ describe("evaluate() - a fold prep that fails in the run's stage", {
                                       control = control_horizons(verbose = FALSE, breaker = FALSE)))
     rows <- ev$evaluation$results
 
-    corr <- rows[rows$config_id != "cfg_pca", ]
+    corr   <- rows[rows$config_id != "cfg_pca", ]
+    errors <- error_note(ev$evaluation, corr$config_id)
     expect_true(all(corr$status == "failed"))
-    expect_identical(corr$error_message, rep("Fold preparation failed: boom on one fold (in `step_mutate()`)", 3L))
-    expect_identical(corr$class, rep("simpleError", 3L))
+    expect_identical(errors$config_id, corr$config_id)
+    expect_identical(errors$note, rep("Fold preparation failed: boom on one fold (in `step_mutate()`)", 3L))
+    expect_identical(errors$class, rep("simpleError", 3L))
     expect_identical(rows$status[rows$config_id == "cfg_pca"], "success")
 
   })

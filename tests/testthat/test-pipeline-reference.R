@@ -399,7 +399,7 @@ describe("evaluate() rebuilt by hand", {
     ref     <- reference()
     hand    <- reference_hand()
     parts   <- eval_partitions(ref)
-    results <- ref$evaluated$evaluation$results
+    results <- flat_results(ref$evaluated$evaluation)
     configs <- ref$configured$config$configs
 
     expect_documented_settings(ref)
@@ -463,7 +463,7 @@ describe("evaluate() rebuilt by hand", {
     ref     <- reference()
     hand    <- reference_hand()
     parts   <- eval_partitions(ref)
-    results <- ref$evaluated$evaluation$results
+    results <- flat_results(ref$evaluated$evaluation)
     configs <- ref$configured$config$configs
 
     expect_documented_settings(ref)

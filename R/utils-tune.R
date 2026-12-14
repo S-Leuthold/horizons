@@ -1,91 +1,25 @@
 ## ---------------------------------------------------------------------------
-## The tune helpers: failed-configuration rows, warning records, tune's notes
-## and the fold rule
+## The tune helpers: the errors a message lists, warning records, tune's
+## notes and the fold rule
 ## ---------------------------------------------------------------------------
 ## The condition constructors and the condition-text helpers these use are
 ## in R/utils-errors.R.
 
 ## ---------------------------------------------------------------------------
-## create_failed_result
-## ---------------------------------------------------------------------------
-
-#' Create a Standardized Failed-Config Result Row
-#'
-#' @description
-#' When a config fails during evaluate()'s inner loop, this creates a
-#' single-row tibble with the expected column structure so the results
-#' tibble stays rectangular. All metric columns are NA, status is "failed".
-#'
-#' @param config_id Character. The config hash identifier.
-#' @param error Error condition object, character string, or NULL.
-#'
-#' @return Single-row tibble with config_id, status, error_message, the
-#'   failure's root class (`NA` for an error given as text), `trace` (a list
-#'   holding `NULL`), a test column and a `cv_` column per metric of
-#'   `METRICS` and the Bayesian search's record (all NA), and runtime_secs
-#'   (NA).
-#' @keywords internal
-create_failed_result <- function(config_id, error = NULL) {
-
-  ## Extract error message --------------------------------------------------
-
-  error_msg <- if (is.null(error)) {
-
-    NA_character_
-
-  } else if (inherits(error, "condition")) {
-
-    condition_summary(error)
-
-  } else if (is.character(error)) {
-
-    error
-
-  } else {
-
-    as.character(error)
-
-  }
-
-  ## Build result row -------------------------------------------------------
-
-  tibble::tibble(
-    config_id     = config_id,
-    status        = "failed",
-    below_prune_threshold = NA,
-    prune_threshold       = NA_real_,
-    bayes_iter            = NA_integer_,
-    bayes_stop            = NA_character_,
-    ## A test column and a cv_ column per metric, in METRICS' order
-    !!!stats::setNames(as.list(rep(NA_real_, 2L * length(METRICS))),
-                       c(names(METRICS), paste0("cv_", names(METRICS)))),
-    scoring_schema = SCORING_SCHEMA,
-    best_params   = list(NULL),
-    error_message = error_msg,
-    ## The root cause's class, so a script can tell one kind of failure from
-    ## another without reading the message
-    class         = if (inherits(error, "condition")) root_class(error) else NA_character_,
-    trace         = list(NULL),
-    warnings      = list(NULL),
-    runtime_secs  = NA_real_
-  )
-
-}
-
-## ---------------------------------------------------------------------------
 ## distinct_config_errors
 ## ---------------------------------------------------------------------------
 
-#' Summarize the distinct error messages in a results table as cli bullets
+#' Summarize the distinct error messages of failed units as cli bullets
 #'
 #' @description
-#' Groups the configs of a results table by their `error_message` and returns
+#' Groups the units of a small table by their `error_message` and returns
 #' one `"x"` bullet per distinct message, in the order the messages first
 #' appear, each followed by the configs that raised it, then an `"i"` bullet
 #' counting the messages not shown. `evaluate()` and `fit()` put these
 #' bullets in the abort they raise when every config (or member) fails, so
 #' the cause is in the message rather than only in a table the caller may not
-#' be able to reach.
+#' be able to reach: `evaluate()` from its `notes` ([config_errors()]),
+#' `fit()` from its members table.
 #'
 #' The bullets are finished: the upstream text in them has its braces escaped
 #' with `cli_escape()`, so they can be passed to cli as they are. This is the
@@ -694,14 +628,14 @@ first_known <- function(x) {
 
 }
 
-#' The warnings a config reports
+#' The warnings a member or an ensemble reports
 #'
 #' @description
-#' One line per distinct message: the package's own notices first, then the
-#' `max_shown` messages that arrived most often, then one line counting the
-#' rest. A message carrying a value that differs per fold or per grid point
-#' would otherwise fill the list, and a config's warnings are read in a
-#' console tree and a results table.
+#' The lines [render_notes()] shows for a set of warning records: the
+#' package's own notices first, then the `max_shown` messages that arrived
+#' most often, then one line counting the rest. `fit()` and `ensemble()`
+#' keep these in their `warnings` cells; `evaluate()` keeps the notes
+#' themselves and renders them for its tree.
 #'
 #' @param records Records shaped like [new_warning_log()]'s.
 #' @param max_shown Integer. Distinct messages to show besides the notices.
@@ -710,24 +644,7 @@ first_known <- function(x) {
 #' @noRd
 render_warning_log <- function(records, max_shown = 5L) {
 
-  lines <- summarise_warning_records(records)
-
-  if (nrow(lines) == 0) return(NULL)
-
-  notices <- lines$line[lines$pinned]
-  rest    <- lines[!lines$pinned, , drop = FALSE]
-  rest    <- rest$line[order(-rest$n, seq_len(nrow(rest)))]
-  n_more  <- length(rest) - max_shown
-
-  c(
-    notices,
-    utils::head(rest, max_shown),
-    if (n_more > 0) {
-
-      paste0(n_more, " more distinct warning", if (n_more > 1) "s", " not shown.")
-
-    }
-  )
+  render_notes(warning_notes(records, NA_character_, NA_character_), max_shown)
 
 }
 

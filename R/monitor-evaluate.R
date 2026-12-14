@@ -6,13 +6,14 @@
 #' `evaluate()` is running.
 #'
 #' The monitor reads the checkpoints through the same helpers and gates as
-#' `evaluate()`: the per-config files under `checkpoints/`. A row is neither
-#' counted nor ranked unless `evaluate()` would resume it: it must record,
-#' and match, the training-data fingerprint and the tuning settings recorded
-#' in `eval_manifest.rds` (which `evaluate()` writes at the start of each
-#' run), be scored under the current scoring schema, and belong to a config
-#' in the manifest's grid. Refused rows and unreadable files are shown, not
-#' hidden.
+#' `evaluate()`: the per-config files under `checkpoints/`. A configuration
+#' is neither counted nor ranked unless `evaluate()` would resume it: its
+#' file must be in this version's checkpoint format, record and match the
+#' training-data fingerprint and the tuning settings of the run's scoring
+#' record in `eval_manifest.rds` (which `evaluate()` writes at the start of
+#' each run), be scored under the current scoring schema, and belong to a
+#' config in the manifest's grid. Refused checkpoints and unreadable files
+#' are shown, not hidden.
 #' A manifest written by another version of horizons is refused;
 #' `evaluate()` rewrites it when a run starts in the directory.
 #'
@@ -34,10 +35,12 @@
 #' @return Invisibly returns a list with completion stats (n_complete,
 #'   n_total, rate in configs this run finished per hour, eta weighted by
 #'   each config's expected time, best_config, best_metric), `ignored` (the number of
-#'   rows refused, by reason: `other_data`, `other_settings`,
-#'   `earlier_schema` (another scoring schema, or recording less than the
-#'   manifest), `not_in_grid`) and `unreadable` (checkpoint files that could
-#'   not be read, relative to `output_dir`).
+#'   checkpoints refused, by reason: `earlier_format` and `later_format`
+#'   (written by an earlier or a later version of horizons, in another
+#'   checkpoint format), `other_data`, `other_settings`, `earlier_schema`
+#'   (another scoring schema, or recording less than the manifest),
+#'   `not_in_grid`) and `unreadable` (checkpoint files that could not be
+#'   read, relative to `output_dir`).
 #'
 #' @export
 monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
@@ -146,25 +149,24 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   ## -------------------------------------------------------------------------
   ## Read and gate the store as evaluate() does
   ## -------------------------------------------------------------------------
-  ## The expected fingerprint and settings come from the manifest, which
-  ## evaluate() writes after its own gate has passed.
-
-  data_fp <- manifest[c("data_hash", "data_fields")]
+  ## The expected scoring record comes from the manifest, which evaluate()
+  ## writes after its own gate has passed.
 
   store <- read_checkpoint_store(output_dir)
-  gated <- gate_checkpoint_rows(store$rows, data_fp, manifest$settings,
-                                manifest$config_ids)
+  gated <- gate_checkpoints(store$files, manifest$scoring, manifest$config_ids)
 
   verdicts <- vapply(gated$refused, `[[`, character(1), "verdict")
 
   ignored <- c(
+    earlier_format = gated$n_earlier_format,
+    later_format   = gated$n_later_format,
     other_data     = sum(verdicts == "data_mismatch"),
     other_settings = sum(verdicts == "settings_mismatch"),
     earlier_schema = gated$n_foreign,
-    not_in_grid    = gated$n_stale
+    not_in_grid    = gated$n_not_in_grid
   )
 
-  ## The progress counts every row kept, the resumed ones included; the
+  ## The progress counts every configuration kept, the resumed ones included; the
   ## rate and the ETA count only the configurations this run finished, the
   ## ones it set out to evaluate, since the elapsed time is this run's: on a
   ## resumed run the checkpoints from before it would otherwise read as work
@@ -193,26 +195,23 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   pct <- round(100 * n_complete / manifest$n_total, 1)
 
   ## Find best so far, by the SAME rule evaluate() will use:
-  ## ranking_candidates() (the successes, or the rows whose search was skipped when none
-  ## succeeded), ranked on cv_<metric> through rank_configs_by_cv() with
-  ## its config_id tie-break. When no candidate has a cv value, evaluate()
-  ## ranks none either.
+  ## ranking_candidates() (the successes, or the configurations whose search
+  ## was skipped when none succeeded), ranked on the cross-validated metric
+  ## through rank_configs_by_cv() with its config_id tie-break. When no
+  ## candidate has a cross-validated value, evaluate() ranks none either.
   best_config <- NA_character_
   best_metric <- NA_real_
   metric_name <- manifest$metric
-  cv_col      <- paste0("cv_", metric_name)
 
-  rows <- unname(lapply(gated$kept, `[[`, "row"))
+  if (length(gated$kept) > 0) {
 
-  if (length(rows) > 0) {
+    tables <- bind_slices(lapply(unname(gated$kept), function(k) k$file$slice))
+    ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(tables, metric_name))$rows, metric_name)
 
-    candidates <- ranking_candidates(dplyr::bind_rows(rows), metric_name)$rows
+    if (nrow(ranked) > 0) {
 
-    if (any(!is.na(candidates[[cv_col]]))) {
-
-      ranked      <- rank_configs_by_cv(candidates, metric_name)
       best_config <- ranked$config_id[1]
-      best_metric <- ranked[[cv_col]][1]
+      best_metric <- ranked$value[1]
 
     }
 
@@ -225,15 +224,16 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
 
   for (k in utils::head(gated$kept[order(mtimes, decreasing = TRUE)], 5)) {
 
-    row <- k$row
+    slice <- k$file$slice
+    value <- unname(metric_values(slice, "cv", metric_name))
 
     ## The cross-validated value evaluate() ranks on (#50)
-    metric_val <- if (!is.na(row[[cv_col]])) {
-      paste0(metric_label(metric_name), " = ", round(row[[cv_col]], 3))
+    metric_val <- if (!is.na(value)) {
+      paste0(metric_label(metric_name), " = ", round(value, 3))
     } else {
-      row$status
+      slice$results$status
     }
-    recent <- c(recent, paste0(row$config_id, " ", metric_val))
+    recent <- c(recent, paste0(slice$results$config_id, " ", metric_val))
 
   }
 
@@ -280,13 +280,16 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
 
   ## Which rows this directory is scoring. Without it, two runs pointed at
   ## one output_dir are indistinguishable in the monitor.
-  cat(paste0("  Data:      ", manifest$data_n_rows, " training rows of ",
-             manifest$data_fields$outcome, ", hash ",
-             substr(manifest$data_hash, 1, 12), "\n"))
+  data     <- manifest$scoring$data
+  settings <- manifest$scoring$settings
+
+  cat(paste0("  Data:      ", data$data_n_rows, " training rows of ",
+             data$data_fields$outcome, ", hash ",
+             substr(data$data_hash, 1, 12), "\n"))
 
   cat(paste0("  Settings:  ",
-             paste0(names(manifest$settings), " = ",
-                    vapply(manifest$settings, format_setting_value,
+             paste0(names(settings), " = ",
+                    vapply(settings, format_setting_value,
                            character(1)),
                     collapse = ", "),
              "\n"))
@@ -296,10 +299,13 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   cat(paste0("  Progress:  ", stats$n_complete, " / ", stats$n_total,
              " (", stats$pct, "%)\n"))
 
-  ## Rows evaluate() would not resume, so they are not in the progress count.
+  ## Checkpoints evaluate() would not resume, so they are not in the
+  ## progress count.
   if (sum(stats$ignored) > 0) {
 
-    reasons <- c(other_data     = "other training data",
+    reasons <- c(earlier_format = "earlier checkpoint format",
+                 later_format   = "later checkpoint format",
+                 other_data     = "other training data",
                  other_settings = "other tuning settings",
                  earlier_schema = "earlier schema",
                  not_in_grid    = "config not in this grid")

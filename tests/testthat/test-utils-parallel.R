@@ -365,14 +365,26 @@ describe("await_round()", {
 
 })
 
+## A configuration's slice as its task returns it: its results row, and a
+## failure's error note
+task_slice <- function(id, status = "success") {
+
+  if (identical(status, "failed")) return(failed_slice(id, "SOC", "Grid search failed: mocked"))
+
+  slice         <- empty_tables()
+  slice$results <- tibble::tibble(config_id = id, outcome = "SOC", status = status, runtime_secs = 1)
+  slice
+
+}
+
 describe("dispatch_configs()", {
 
-  it("collects every task that finished in a pass before it stops, so the stop carries their rows", {
+  it("collects every task that finished in a pass before it stops, so the stop carries their tables", {
 
     ## Equal costs, so they start in grid order
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003"),
                               model = "plsr", feature_selection = "none")
-    row     <- function(id) tibble::tibble(config_id = id, status = "success")
+    row     <- function(id) task_slice(id)
 
     ## The first configuration's daemon died, and the second's row came in
     ## in the same pass
@@ -384,15 +396,15 @@ describe("dispatch_configs()", {
     }, .package = "mirai")
 
     finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
+    finished$slices <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, 1:3, "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+      dispatch_configs(configs, 1:3, "payload.rds", finished, function() bind_slices(finished$slices),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
 
-    expect_identical(err$results$config_id, "cfg_002")
+    expect_identical(err$results$results$config_id, "cfg_002")
     expect_match(gsub("\\s+", " ", conditionMessage(err)),
                  "The mirai daemon running configuration \"cfg_001\" stopped while it ran (`errorValue` 19, Connection reset)",
                  fixed = TRUE)
@@ -418,7 +430,7 @@ describe("dispatch_configs()", {
         counts[[min(reads, length(counts))]]
       })
       finished      <- new.env(parent = emptyenv())
-      finished$rows <- list()
+      finished$slices <- list()
       err <- expect_error(dispatch_configs(configs, 1L, "payload.rds", finished, function() NULL,
                                            finish = function(i, row) NULL, inner = inner),
                           class = "horizons_error_systemic")
@@ -461,44 +473,44 @@ describe("dispatch_configs()", {
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
       if (.args$config_i == 1L) {
         kills <<- 1L
-        list(data = tibble::tibble(config_id = "cfg_001", status = "success"))
+        list(data = task_slice("cfg_001"))
       } else {
         list(data = died_value())
       }
     }, .package = "mirai")
 
     finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
+    finished$slices <- list()
 
-    err <- expect_error(dispatch_configs(configs, 1:2, "payload.rds", finished, function() dplyr::bind_rows(finished$rows),
+    err <- expect_error(dispatch_configs(configs, 1:2, "payload.rds", finished, function() bind_slices(finished$slices),
                                          finish = function(i, row) NULL),
                         class = "horizons_error_systemic")
     msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
 
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(err$results$results$config_id, "cfg_001")
     expect_match(msg, "The mirai daemon running configuration \"cfg_002\" stopped while it ran", fixed = TRUE)
     expect_no_match(msg, "Memory ran out", fixed = TRUE)
     expect_match(msg, "A daemon stops this way when the system kills it", fixed = TRUE)
 
   })
 
-  it("hands each row to finish once it is in finished$rows, and stops where finish stops", {
+  it("hands each slice to finish once it is in finished$slices, and stops where finish stops", {
 
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003"),
                               model = "plsr", feature_selection = "none")
 
     local_mocked_bindings(connected_daemons = function() 1L)
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
-      list(data = tibble::tibble(config_id = configs$config_id[.args$config_i], status = "success"))
+      list(data = task_slice(configs$config_id[.args$config_i]))
     }, .package = "mirai")
 
     finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
+    finished$slices <- list()
     handed        <- list()
 
     ## The second row's finish stops the run, as a failed write does
     finish <- function(i, row) {
-      handed[[length(handed) + 1L]] <<- list(i = i, id = row$config_id, in_rows = length(finished$rows))
+      handed[[length(handed) + 1L]] <<- list(i = i, id = row$results$config_id, in_rows = length(finished$slices))
       if (i == 2L) rlang::abort("The write failed.", class = "test_finish_stop")
     }
 
@@ -509,7 +521,7 @@ describe("dispatch_configs()", {
 
   })
 
-  it("collects every row of a pass before it finishes any, then hands those that did not fail first, so a stop carries the whole pass", {
+  it("collects every slice of a pass before it finishes any, then hands those that did not fail first, so a stop carries the whole pass", {
 
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003", "cfg_004"),
                               model = "plsr", feature_selection = "none")
@@ -518,16 +530,16 @@ describe("dispatch_configs()", {
     ## Three daemons: the first three come in together, the fourth after
     local_mocked_bindings(connected_daemons = function() 3L)
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
-      list(data = tibble::tibble(config_id = configs$config_id[.args$config_i], status = status[.args$config_i]))
+      list(data = task_slice(configs$config_id[.args$config_i], status[.args$config_i]))
     }, .package = "mirai")
 
     finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
+    finished$slices <- list()
     handed        <- list()
 
     ## The first row handed stops the run, as a trip does
     finish <- function(i, row) {
-      handed[[length(handed) + 1L]] <<- list(id = row$config_id, in_rows = length(finished$rows))
+      handed[[length(handed) + 1L]] <<- list(id = row$results$config_id, in_rows = length(finished$slices))
       if (length(handed) == 2L) rlang::abort("The breaker tripped.", class = "test_finish_stop")
     }
 
@@ -535,17 +547,17 @@ describe("dispatch_configs()", {
                  class = "test_finish_stop")
 
     ## The success first, then the failures in the order collected, each once
-    ## all three were in finished$rows
+    ## all three were in finished$slices
     expect_identical(handed, list(list(id = "cfg_003", in_rows = 3L), list(id = "cfg_001", in_rows = 3L)))
-    expect_identical(vapply(finished$rows, `[[`, character(1), "config_id"), c("cfg_001", "cfg_002", "cfg_003"))
+    expect_identical(vapply(finished$slices, function(s) s$results$config_id, character(1)), c("cfg_001", "cfg_002", "cfg_003"))
 
   })
 
-  it("stops as systemic, naming the file and why, with the rows so far, when a daemon cannot read the configurations' data", {
+  it("stops as systemic, naming the file and why, with the tables so far, when a daemon cannot read the configurations' data", {
 
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002", "cfg_003"),
                               model = "plsr", feature_selection = "none")
-    row     <- function(id) tibble::tibble(config_id = id, status = "success")
+    row     <- function(id) task_slice(id)
 
     ## The second configuration's daemon could not read the payload, and the
     ## first's row came in in the same pass
@@ -560,10 +572,10 @@ describe("dispatch_configs()", {
     }, .package = "mirai")
 
     finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
+    finished$slices <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, 1:3, unread$path, finished, function() dplyr::bind_rows(finished$rows),
+      dispatch_configs(configs, 1:3, unread$path, finished, function() bind_slices(finished$slices),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
@@ -579,7 +591,7 @@ describe("dispatch_configs()", {
     expect_match(msg, "daemons on another machine need an `output_dir` on a file system they share with it", fixed = TRUE)
     expect_match(msg, "One `output_dir` serves one run at a time, and a run started into it removes an earlier run's files.",
                  fixed = TRUE)
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(err$results$results$config_id, "cfg_001")
     expect_null(err$parent)
 
   })
@@ -1116,7 +1128,7 @@ describe("run_on_inner_daemons()", {
 
 describe("dispatch_configs() and inner daemons", {
 
-  it("sends each configuration's daemons with its task and keeps its row's record of them apart", {
+  it("sends each configuration's daemons with its task and keeps its slice's record of them apart", {
 
     configs <- tibble::tibble(config_id = c("cfg_001", "cfg_002"), model = "plsr", feature_selection = "none")
     sent    <- list()
@@ -1124,20 +1136,20 @@ describe("dispatch_configs() and inner daemons", {
     local_mocked_bindings(connected_daemons = function() 3L)
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
       sent[[length(sent) + 1L]] <<- .args$inner
-      row <- tibble::tibble(config_id = configs$config_id[.args$config_i], status = "success")
+      row <- task_slice(configs$config_id[.args$config_i])
       attr(row, "inner_daemons") <- list(daemons = .args$inner, started = .args$inner > 1L, completed = 0L, died = 0L,
                                          oom_kills = NA_integer_)
       list(data = row)
     }, .package = "mirai")
 
     finished      <- new.env(parent = emptyenv())
-    finished$rows <- list()
+    finished$slices <- list()
 
     dispatch_configs(configs, 1:2, "payload.rds", finished, function() NULL, finish = function(i, row) NULL,
                      inner = c(1L, 2L))
 
     expect_identical(unlist(sent), c(1L, 2L))
-    expect_null(attr(finished$rows[[2]], "inner_daemons"))
+    expect_null(attr(finished$slices[[2]], "inner_daemons"))
     expect_identical(finished$inner$cfg_002$daemons, 2L)
 
   })

@@ -536,7 +536,8 @@ slice_failure <- function(slice) {
 #' * each scored configuration has exactly one chosen candidate, the same
 #'   one in `params` and `candidates`;
 #' * `scoring`, when the evaluation was screened, is a list of a whole
-#'   `schema`, a named `settings` list whose `metric` is the slot's, and a
+#'   `schema`, a named `settings` list whose `metric` is the slot's (when the
+#'   slot's is a metric, which the validator checks), and a
 #'   `data` record holding `data_hash`, `data_n_rows` and `data_fields`;
 #'   when it was not (`fit()`'s cold start), it is `NULL`.
 #'
@@ -592,8 +593,26 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
     if (anyDuplicated(ids) > 0) found("{.field results} holds a configuration more than once")
 
+    ## Named five at a time: a lost batch of a large grid would otherwise
+    ## flood the report
     if (!is.null(config_ids) && !setequal(ids, config_ids)) {
-      found("{.field results} must have one row for each configuration of {.field config$configs}, and no other")
+
+      show_ids <- function(x) {
+        shown <- paste(utils::head(x, 5), collapse = ", ")
+        if (length(x) > 5) paste0(shown, ", and ", length(x) - 5, " more") else shown
+      }
+
+      lost    <- setdiff(config_ids, ids)
+      foreign <- setdiff(ids, config_ids)
+
+      if (length(lost) > 0) {
+        found("{.field results} has no row for {cli::qty(length(lost))}{?a configuration/configurations} of {.field config$configs}: {show_ids(lost)}")
+      }
+
+      if (length(foreign) > 0) {
+        found("{.field results} has {cli::qty(length(foreign))}{?a row/rows} for {?a configuration/configurations} not in {.field config$configs}: {show_ids(foreign)}")
+      }
+
     }
 
     findings <- c(findings, value_findings(tbl$results$status, EVAL_STATUSES, "status"))
@@ -757,7 +776,8 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
       found("{.field scoring} must record the scoring {.field schema} (a whole number), the {.field settings} and the {.field data} ({.field {data_fields}}) the evaluation was scored on")
 
-    } else if (!identical(scoring$settings$metric, evaluation$rank_metric)) {
+    } else if (isTRUE(evaluation$rank_metric %in% names(METRICS)) &&
+               !identical(scoring$settings$metric, evaluation$rank_metric)) {
 
       found("{.field scoring$settings$metric} must be the metric the evaluation records")
 

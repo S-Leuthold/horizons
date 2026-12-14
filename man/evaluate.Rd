@@ -22,8 +22,8 @@ hyperparameters and ranks the configurations. One of \code{"rmse"},
 \code{"rrmse"}, \code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"} (see "Metrics").
 The Bayesian search optimizes it, the candidate best on it is kept, and
 the configurations are ranked by its cross-validated value at those
-hyperparameters (\verb{evaluation$results$cv_<metric>}); the test-set
-columns are reported but never used for selection, so they remain
+hyperparameters (its \code{"cv"} row in \code{evaluation$metrics}); the test-set
+values are reported but never used for selection, so they remain
 honest held-out estimates.
 It is recorded as \code{evaluation$rank_metric}, and \code{\link[=fit]{fit()}} ranks by it
 unless given another. The prune gate reads RPD whatever it is. Default
@@ -37,8 +37,9 @@ when \code{configure()} set \code{bayesian_iter = 0}, and when the grid holds th
 model's whole search space (always for plsr, whose components share one
 fit, and for any small space of whole numbers). Either way, whether each
 config fell below the threshold is recorded in
-\code{evaluation$results$below_prune_threshold} (with the threshold in
-\code{prune_threshold}), and \code{fit()} warns when every member it fits did.
+\code{evaluation$search$below_prune_threshold} (with the threshold in
+\code{evaluation$scoring$settings$prune_threshold}), and \code{fit()} warns when
+every member it fits did.
 Default TRUE.}
 
 \item{prune_threshold}{Numeric. RPD threshold for pruning. Configs with
@@ -70,8 +71,9 @@ through \code{isolate} and \code{no_improve}, part of what it computes (see
 defaults filled in, is recorded as \code{evaluation$control}.}
 }
 \value{
-A \code{horizons_eval} object (inherits from \code{horizons_data}) with
-\code{evaluation$results}, \code{evaluation$best_config}, \code{evaluation$split}, and
+A \code{horizons_eval} object (inherits from \code{horizons_data}) with the
+results tables (see "The results tables"), \code{evaluation$scoring},
+\code{evaluation$best_config}, \code{evaluation$split}, and
 associated metadata populated, including \code{evaluation$layout} (how the
 run was laid out across the daemons, \code{NULL} when sequential or every
 configuration was resumed; see
@@ -121,10 +123,10 @@ planned.
 \section{Metrics}{
 
 Each configuration is scored on six metrics, on the outcome's original
-scale: on the test set (\verb{evaluation$results$<metric>}) and as the mean
-over the cross-validation folds at its chosen hyperparameters
-(\verb{cv_<metric>}). \code{\link[=fit]{fit()}}'s members and \code{\link[=ensemble]{ensemble()}} are scored on the
-same six.
+scale: on the test set and as the mean over the cross-validation folds at
+its chosen hyperparameters, each a row of \code{evaluation$metrics} (\code{set}
+\code{"test"} and \code{"cv"}; see "The results tables"). \code{\link[=fit]{fit()}}'s members and
+\code{\link[=ensemble]{ensemble()}} are scored on the same six.
 \itemize{
 \item \code{rmse}: the root mean squared error. Lower is better.
 \item \code{rrmse}: the RMSE as a percentage of the mean measured value. Lower is
@@ -159,16 +161,65 @@ configurations. The prune gate (\code{prune_threshold}) and \code{\link[=fit]{fi
 CV-above-test check read RPD whatever \code{metric} is.
 }
 
+\section{The results tables}{
+
+\code{evaluate()} records its results as six tables on the \code{evaluation} slot,
+each keyed by \code{config_id} and holding \code{outcome}, the outcome column's
+name:
+\itemize{
+\item \code{results}: one row per configuration, with its \code{status} and
+\code{runtime_secs}. \code{status} is \code{"success"} (scored, its search run),
+\code{"search_skipped"} (scored, its Bayesian search skipped because its best
+grid RPD fell below \code{prune_threshold}), \code{"failed"} (see "Failed
+configurations") or, on \code{\link[=fit]{fit()}}'s cold start, \code{"not_evaluated"}.
+\item \code{metrics}: twelve rows for each scored configuration, a
+cross-validated (\code{set} \code{"cv"}) and a test-set (\code{"test"}) row for each
+metric (\code{.metric}, \code{.estimate}), and none for one that was not. A
+cross-validated row is the mean over the folds at the chosen
+hyperparameters, with its standard error (\code{std_err}); a test-set row is
+one reading, with none. A value that is not defined is a row with
+\code{.estimate} \code{NA}. \code{group} is \code{NA} on every row: each reading is pooled
+over the rows it was scored on.
+\item \code{params}: every tuned hyperparameter of every candidate the search
+scored (\code{candidate}, \code{parameter}, and \code{value}, a double whatever the
+parameter's type), with \code{chosen} \code{TRUE} on the candidate whose
+hyperparameters were kept.
+\item \code{search}: one row per configuration: \code{below_prune_threshold} (the
+prune gate's reading, \code{NA} when it did not run), and \code{bayes_iter} and
+\code{bayes_stop} (see "The Bayesian search's stopping rule").
+\item \code{notes}: one row per error, distinct warning and explanatory note of a
+configuration: its \code{type} (\code{"error"}, \code{"warning"}, or \code{"note"} for a
+line horizons writes to explain a value or a count), its root \code{class}
+(\code{NA} for a note, and for a warning known only from tune's record of
+it), its text (\code{note}), how often it arrived (\code{n}) and, for an error
+under \code{control_horizons(keep_traces = TRUE)}, its backtrace (\code{trace}).
+The progress tree shows a configuration's warnings capped at the five
+most frequent; \code{notes} holds every one.
+\item \code{candidates}: every candidate the search scored, six rows each: its
+number within the configuration (\code{candidate}: the grid's candidates in
+order, then the Bayesian iterations'), its Bayesian iteration (\code{iter},
+0 for the grid), each metric's cross-validated \code{mean} and \code{std_err} over
+the folds it has a value on (\code{n}), and \code{chosen}. A candidate scored on
+fewer folds than were drawn is kept, with its \code{n}, though it takes no
+part in the choice.
+}
+
+\code{evaluation$scoring} records once what every configuration was scored
+under: the scoring \code{schema}, the \code{settings} (see "Checkpoints") and the
+training rows' fingerprint (\code{data}).
+}
+
 \section{The Bayesian search's stopping rule}{
 
 Each configuration's Bayesian search stops once \code{no_improve} iterations in
 a row have not improved on its best (\code{control_horizons(no_improve = )},
 default 10), tune's own rule. \code{evaluate()} says how many searches stopped
-early, in its tree and as a note on the object's log, and each row records
-the iterations its search began (\code{bayes_iter}) and why it ended
-(\code{bayes_stop}: \code{"no_improve"}; \code{"completed"} when every iteration asked
-for ran; or \code{"stopped_on_error"} when an error ended it and the
-iterations it finished were kept; both \code{NA} when no search ran).
+early, in its tree and as a note on the object's log, and
+\code{evaluation$search} records for each configuration the iterations its
+search began (\code{bayes_iter}) and why it ended (\code{bayes_stop}:
+\code{"no_improve"}; \code{"completed"} when every iteration asked for ran; or
+\code{"stopped_on_error"} when an error ended it and the iterations it
+finished were kept; both \code{NA} when no search ran).
 \code{no_improve = FALSE} runs
 every iteration. The limit changes what a run computes, so a checkpoint
 searched under another is not resumed.
@@ -176,14 +227,20 @@ searched under another is not resumed.
 
 \section{Checkpoints}{
 
-With \code{control_horizons(output_dir = )}, each config's result is
+With \code{control_horizons(output_dir = )}, each config's results are
 written to \verb{<output_dir>/checkpoints/<config_id>.rds} as it finishes, and
-a rerun into the same directory resumes from those files. It raises
+a rerun into the same directory resumes from those files. A file holds
+its checkpoint format (\code{CHECKPOINT_FORMAT}, 2 since 0.14.0), the
+configuration's rows of the results tables, and the run's \code{scoring}
+record. The format is read first: a file written by horizons 0.13.0 or
+earlier (format 1, one result row with no format marker), or by a later
+version in a later format, is dropped and its configuration evaluated
+again, with a line in the progress tree. It raises
 again the warnings the resumed configs raised when they ran, and
 records them and their notes on the \code{log}, as a run from the start
-would; another package's warnings stay on each row's \code{warnings}. A
-parallel run needs none, but without one it checkpoints nothing (see
-"Parallelism" for the files its daemons read). A resumed row must have been scored on
+would; another package's warnings stay in each configuration's \code{notes}.
+A parallel run needs none, but without one it checkpoints nothing (see
+"Parallelism" for the files its daemons read). A resumed configuration must have been scored on
 this run's training data (the outcome, the sample ids, which columns hold
 the \code{id}, \code{outcome} and \code{predictor} roles, and the outcome and predictor
 values) and tuned with this run's settings
@@ -195,8 +252,8 @@ weight budget \code{max_weights} \code{configure()} recorded, \code{metric}, \co
 (\code{response_threshold}, \code{NA} when none was requested) and, when the grid
 has a \code{cubist} configuration, \code{control_horizons(isolate = )}, which
 decides its scores (see "Isolated fits"); either mismatch aborts,
-naming what differs. A row that does not record a setting this run
-records, written by an earlier version, is evaluated again. A run left
+naming what differs. A checkpoint that does not record a setting this
+run records, written by an earlier version, is evaluated again. A run left
 to draw its seed from the session draws another in a new session, so
 its split moves: the refusal then names the seed the checkpoints were
 tuned with, to pass as \verb{seed =}.
@@ -222,16 +279,16 @@ last two with a note in the \code{log} and a line in the progress tree. A
 write to
 \code{output_dir} that fails (the directory, the manifest, a checkpoint, the
 configs' data or a fold's preparation) stops the run with
-\code{horizons_error_systemic}, naming the directory, the rows finished so
-far as its \code{results}, at any width: this session writes every
-checkpoint, as each configuration's row comes back from its daemon. The
-ranking \code{metric} is not checked, since
-every row carries all six cross-validated metrics. A row scored under an
+\code{horizons_error_systemic}, naming the directory, the tables of the
+configurations finished so far as its \code{results}, at any width: this
+session writes every checkpoint, as each configuration comes back from
+its daemon. A checkpoint scored under an
 earlier scoring schema, or recording less of the training data and
 settings than this run does, was written by an earlier version: it is
-dropped and its config re-evaluated. Rows for configs no longer in the
-grid are dropped; a file that cannot be used is a note in the object's
-\code{log} and a line in the progress tree, and its config is re-evaluated.
+dropped and its config re-evaluated. Checkpoints for configs no longer
+in the grid are dropped; a file that cannot be used is a note in the
+object's \code{log} and a line in the progress tree, and its config is
+re-evaluated.
 }
 
 \section{Parallelism}{
@@ -339,8 +396,8 @@ until R exits, or in \code{output_dir} until the next call into it. The daemons 
 session gives them, so they must share its file system: true of local
 daemons, and daemons on another machine need an \code{output_dir} on a file
 system shared at that path. A daemon that cannot read a file stops the
-run with \code{horizons_error_systemic}, the rows finished so far as its
-\code{results}. The data file is removed when \code{evaluate()} returns or stops.
+run with \code{horizons_error_systemic}, the tables of the configurations
+finished so far as its \code{results}. The data file is removed when \code{evaluate()} returns or stops.
 At the full width each fold preparation's task carries its rows, and no
 file is written but those \code{output_dir} keeps. Without an \code{output_dir}
 and with no configuration sent to the daemons the preparations are held
@@ -399,8 +456,9 @@ it). A daemon set with \code{maxtasks} spends one task on the check, and, when
 tune's folds run on the daemons, two more for each Bayesian search of a
 model whose fits are isolated, one before the search and one after.
 
-A daemon that dies stops the run with \code{horizons_error_systemic}, the rows
-finished so far as its \code{results} (and in \code{output_dir}): when its
+A daemon that dies stops the run with \code{horizons_error_systemic}, the
+tables of the configurations finished so far as its \code{results} (and in
+\code{output_dir}): when its
 configuration's task comes back as mirai's \code{errorValue} 19, and at the
 full width when fewer daemons are connected after a configuration than
 before it, since tune reads a death as a failure of its own. That count
@@ -409,8 +467,8 @@ cannot tell a death from a daemon exiting under \code{maxtasks}, \code{idletime}
 it, it narrows the dispatch. When work remains and no daemon is
 connected, or at the full width fewer than two as a configuration starts
 (tune would run it sequentially), the run stops with
-\code{horizons_error_no_daemons} (also \code{horizons_error_systemic}), the rows so
-far as its \code{results}: mirai does not start again a daemon that exits
+\code{horizons_error_no_daemons} (also \code{horizons_error_systemic}), the tables
+so far as its \code{results}: mirai does not start again a daemon that exits
 under those settings, so set daemons without them for a long run, or
 launch more with \code{mirai::launch_local()}. Two waits are tune's, not
 \code{evaluate()}'s: a pool whose daemons all exit during one of tune's calls
@@ -420,17 +478,17 @@ tune's "Argument 1 must be a data frame or a named atomic vector", which
 does not name the package (below the full width it stops the run as
 systemic). An inner daemon that stops while its configuration runs
 (killed for memory, say) does not stop the run: the configuration runs
-again on its own daemon, without inner daemons, once, which gives the row
-the group would have given; its \code{w} daemons stay held until it ends, the
+again on its own daemon, without inner daemons, once, which gives the
+results the group would have given; its \code{w} daemons stay held until it ends, the
 \code{log} notes it, with what the system counted of the cause (below), the
 progress tree's summary says how many ran again, and
 \code{evaluation$layout$reruns} counts them.
 
 When configurations on the daemons stop, by an error, an interrupt or a
 stop of \code{evaluate()}'s own, it cancels the configurations still running.
-Each configuration's checkpoint is written in this session as its row
-comes back, so one the stop cancels writes nothing, and one whose row had
-not come back yet is evaluated again by a resumed run; a checkpoint is
+Each configuration's checkpoint is written in this session as the
+configuration comes back, so one the stop cancels writes nothing, and one
+that had not come back yet is evaluated again by a resumed run; a checkpoint is
 written whole or not at all, so one an interrupt reaches mid-write is
 either complete or absent. A run stopped while its fold preparations run
 cancels those still running the same way, at any width; a canceled one
@@ -445,7 +503,7 @@ write nothing. The cancellation and the longest-first start both need
 mirai's dispatcher, which mirai keeps unless \code{dispatcher = FALSE} is set.
 On daemons set that way the run goes as asked, but each configuration
 goes to the next daemon in turn as it is sent, free or not, and those
-running when the run stops go on to their end, their rows not kept (no
+running when the run stops go on to their end, their results not kept (no
 checkpoint is written for them, so a resumed run evaluates them again),
 while those queued behind them end as they start, since the configs'
 data are gone. \code{evaluate()} warns of it once, with class
@@ -458,8 +516,8 @@ as tasks of the same kind, is warned of the same way.
 mirai relays no warning, message or output from a task. What a
 configuration's unit records on a daemon reaches the \code{log} as on the
 sequential path, and a warning raised in its task before the unit runs
-(while the configuration's packages load, say) is kept on the
-configuration's \code{warnings}, with the unit's. Messages and printed output
+(while the configuration's packages load, say) is kept in the
+configuration's \code{notes}, with the unit's. Messages and printed output
 are not relayed, and a warning raised while a daemon loads horizons
 itself is dropped.
 
@@ -501,8 +559,8 @@ costs about 0.7 s a fit, measured on Linux. A fit's warnings and errors are rais
 in the process that asked, with their classes, so a configuration records
 them as it would. A fit's process that ends without its result (killed,
 most often for memory) fails its configuration, whatever fold or stage it
-was, with \code{error_message} saying so, and that memory ran out when the
-system counted it (see "Parallelism"), and \code{class}
+was, its \code{error} note saying so, and that memory ran out when the
+system counted it (see "Parallelism"), with \code{class}
 \code{horizons_error_process_died}, and the run goes on, since no daemon died.
 \code{control_horizons(isolate = FALSE)}, or \code{options(horizons.isolate = FALSE)}, fits them in the process that runs the configuration instead;
 the tree says which models were isolated, or that isolation was off, and
@@ -536,10 +594,11 @@ Before anything runs, \code{evaluate()} refuses configurations whose model's
 engine or feature-selection step needs a package that is not installed,
 naming each package and what needs it (\code{horizons_error_missing_package}).
 Each configuration runs as one unit. A failure in any of its steps fails
-that configuration alone: its row has \code{status} \code{"failed"}, an
-\code{error_message} naming the step and the cause ("Grid search failed:
-..."), the root \code{class} of the failure, and, with
-\code{control_horizons(keep_traces = TRUE)}, the backtrace as text in \code{trace}.
+that configuration alone: its \code{results} row has \code{status} \code{"failed"}, and
+its \code{error} row in \code{notes} names the step and the cause ("Grid search
+failed: ...") with the root \code{class} of the failure and, with
+\code{control_horizons(keep_traces = TRUE)}, the backtrace as text in \code{trace};
+it has no \code{metrics}, \code{params} or \code{candidates} rows.
 Each fold's recipe is prepped once, before any configuration runs, for
 every configuration that reads it, so a recipe step (a feature
 selection's, say) that fails while a fold is prepped fails every
@@ -555,8 +614,8 @@ whose measured values are all the same, for \code{"rrmse"} one whose measured
 values average 0) takes no part in the choice of hyperparameters, nor one without RPD on
 every fold in the prune gate, and a configuration with no grid candidate
 that has \code{metric} on every fold fails, its message naming the metric; a
-\verb{cv_*} mean is kept only when it covers every fold, so every ranked value
-is on the same folds (#101). A
+cross-validated mean is kept only when it covers every fold, so every
+ranked value is on the same folds (#101). A
 configuration whose final fit on the training part fails is failed too
 (#102). An error that is not the
 configuration's own (an input or dependency error, or a bug in horizons)
@@ -566,7 +625,7 @@ the first configurations to run fail the same way (3 of them by default,
 between them span two of the models, the transformations, the
 preprocessing methods and the feature selections, each of these the grid
 has more than one of, \code{evaluate()} stops with \code{horizons_error_systemic},
-the rows so far as its \code{results}, and their failures are not
+the tables so far as its \code{results}, and their failures are not
 checkpointed. A failure that belongs to one model, one transformation,
 one preprocessing method or one feature selection (one selection's fold
 preparation, say) never stops the run, whatever order the configurations
@@ -585,7 +644,7 @@ the rest are returned, one \code{horizons_warning_partial_failure} names them
 with each distinct cause. A configuration whose Bayesian search stopped
 early keeps the iterations it finished; one whose search failed before any
 iteration, or added nothing to the grid, keeps the grid's choice. Either
-says so in its \code{warnings} and is named in one
+says so in its \code{notes} and is named in one
 \code{horizons_warning_substitution}. A configuration whose feature-selection
 step kept every band (\code{horizons_warning_substitution}), confirmed nothing
 (\code{horizons_warning_quality}) or had too few bands to select from
@@ -611,15 +670,16 @@ When every config failed, \code{evaluate()} aborts with class
 message lists the distinct error messages (the first three, each with the
 configs that raised it) and names any configs that were loaded from
 checkpoints in \code{output_dir} rather than run, since calling \code{evaluate()}
-again resumes them instead of re-running them. The per-config results,
-\code{error_message} included, travel on the condition as \code{results}, because
-\code{evaluate()} aborts before it assigns \code{x$evaluation}; after an uncaught
-abort, \code{rlang::last_error()$results} recovers them without re-running.
+again resumes them instead of re-running them. The results tables, each
+failure's \code{error} row in \code{notes} included, travel on the condition as
+\code{results}, because \code{evaluate()} aborts before it assigns \code{x$evaluation};
+after an uncaught abort, \code{rlang::last_error()$results} recovers them
+without re-running.
 
 A failure the first configurations share across the grid (see "Failed
 configurations") stops the call earlier, with \code{horizons_error_systemic}
-(also \code{horizons_error_run}) and the rows finished so far as its
-\code{results}; with
+(also \code{horizons_error_run}) and the tables of the configurations
+finished so far as its \code{results}; with
 \code{control_horizons(breaker = FALSE)} every configuration runs and the call
 ends in the all-failed abort instead. Both carry \code{results}, so a loop over
 subsets can catch \code{horizons_error_run}, tolerate a subset that fails
@@ -632,7 +692,7 @@ either way, and keep its errors:
   )
 \})
 
-# A horizons_eval for each subset that ranked, and the results table so
+# A horizons_eval for each subset that ranked, and the results tables so
 # far for each subset that failed.
 failed <- runs[!vapply(runs, inherits, logical(1), "horizons_eval")]
 }\if{html}{\out{</div>}}

@@ -52,9 +52,11 @@ calibration leakage.}
 
 \item{role_map}{Tibble with \code{variable} and \code{role} columns.}
 
-\item{best_params_eval}{Single-row tibble of best params from evaluate(),
-or NULL (\code{fit()}'s cold start), in which case the re-tune starts from a
-space-filling grid.}
+\item{best_params_eval}{Single-row tibble of the hyperparameters
+\code{evaluate()} chose, each a double as \code{evaluation$params} stores it
+(\code{params_point()}), re-typed here from the member's parameter set
+(\code{retype_params()}); or NULL (\code{fit()}'s cold start), in which case the
+re-tune starts from a space-filling grid.}
 
 \item{final_bayesian_iter}{Integer. Bayesian iterations for re-tuning, at
 least: \code{fit()} passes \code{configure()}'s \code{final_bayesian_iter} on the

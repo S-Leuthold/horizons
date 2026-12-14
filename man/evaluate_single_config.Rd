@@ -126,8 +126,8 @@ Default \code{c(0, Inf)}.}
 included, stops the call with its backtrace, and the Bayesian search's
 failure is not fallen back from. Warnings are still recorded.}
 
-\item{keep_traces}{Logical. Keep a failure's backtrace, as text, in the
-row's \code{trace}.}
+\item{keep_traces}{Logical. Keep a failure's backtrace, as text, in its
+\code{error} note's \code{trace}.}
 
 \item{isolate}{Logical. Fit a model whose engine \code{MODEL_SPECS} marks
 \code{isolate} through its isolated twin, each fit in a process of its own
@@ -141,8 +141,8 @@ runs the folds on daemons.}
 \item{outside_warnings}{Records shaped like \code{new_warning_log()}'s:
 warnings the caller caught outside the unit before it ran, each with its
 root class (\code{text_records()}): the configs-axis worker's, from loading
-the configuration's packages and rebuilding its folds. They are rendered
-with the row's own, deduplicated and capped as one list (#96).}
+the configuration's packages and rebuilding its folds. They join the
+configuration's own in its \code{notes}, one row per distinct message (#96).}
 
 \item{fold_entries}{The entries of the configuration's fold preps, as
 \code{evaluate()} built them (\code{prep_fold_entry()}): a list with \code{training}
@@ -152,39 +152,39 @@ in order, or \code{NULL} with no feature selection). \code{NULL} (default) build
 them here, with the same code.}
 }
 \value{
-Single-row tibble with columns: \code{config_id}, \code{status} (one of
-\code{EVAL_STATUSES}: \code{"search_skipped"} means the Bayesian search was skipped
-and the configuration still scored), \code{below_prune_threshold} (logical;
-\code{NA} when \code{prune = FALSE}), \code{prune_threshold} (the threshold that reading
-was taken against; \code{NA} when \code{prune = FALSE}), \code{bayes_iter} and
-\code{bayes_stop} (the iterations the Bayesian search began, and why it
-ended: one of \code{BAYES_STOPS}; kept on a
-configuration that failed after its search, and both \code{NA} when no
-search ran), the test-set value of each metric of \code{METRICS} (\code{rmse},
-\code{rrmse}, \code{rsq_trad}, \code{ccc}, \code{rpd}, \code{mae}), the cross-validated mean of
-each at the selected hyperparameters (\code{cv_rmse}, \code{cv_rrmse},
-\code{cv_rsq_trad}, \code{cv_ccc}, \code{cv_rpd}, \code{cv_mae}: what \code{evaluate()} and
-\code{fit()} rank on),
-\code{scoring_schema}, \code{best_params} (list-column), \code{error_message} (the
-failed step and the cause), \code{class} (the failure's root class), \code{trace}
-(list-column: the backtrace as text under \code{keep_traces}, else \code{NULL}),
-\code{warnings}, \code{runtime_secs}. The unit's records ride on the row as the
-attribute \code{"unit_records"}, for \code{evaluate()} to lift its horizons
-warnings onto the log.
+The configuration's slice of the results tables (\code{empty_tables()}):
+a named list of \code{results} (its \code{status}, one of \code{EVAL_STATUSES}:
+\code{"search_skipped"} means the Bayesian search was skipped and the
+configuration still scored; and \code{runtime_secs}), \code{metrics} (the
+cross-validated mean of each metric of \code{METRICS} at the chosen
+hyperparameters, with its standard error, which \code{evaluate()} and \code{fit()}
+rank on, and the test-set value of each), \code{params} and \code{candidates}
+(every candidate the search scored, with its tuned parameters and its
+cross-validated metrics, the one chosen marked \code{chosen}), \code{search}
+(\code{below_prune_threshold}, \code{NA} when \code{prune = FALSE}; \code{bayes_iter} and
+\code{bayes_stop}, the iterations the Bayesian search began and why it ended,
+one of \code{BAYES_STOPS}, kept on a configuration that failed after its
+search and both \code{NA} when no search ran) and \code{notes} (a failure's
+\code{error} row, with its step and cause, its root class and, under
+\code{keep_traces}, its backtrace; and one row per distinct warning or
+explanatory line). A failed configuration has no \code{metrics}, \code{params} or
+\code{candidates} rows. The unit's records ride on the slice as the attribute
+\code{"unit_records"}, for \code{evaluate()} to lift its horizons warnings onto
+the log.
 }
 \description{
 Inner-loop function for \code{evaluate()}. Takes a single config row, builds a
 recipe + model workflow, tunes hyperparameters via grid search (optionally
 followed by Bayesian optimization), evaluates on the held-out test set, and
-returns a single-row result tibble.
+returns its slice of the results tables.
 
 This function is the \strong{capture layer} — it runs silently and returns
 structured data. All console output (tree rendering, progress messages) is
 the responsibility of the calling \code{evaluate()} function.
 
 The configuration is one unit (\code{run_unit()}): a run failure in any step
-ends it, and the row records the step (\code{UNIT_STEPS}), the cause, its root
-class and, with \code{keep_traces}, its backtrace. A door, internal or
+ends it, and its \code{error} note records the step (\code{UNIT_STEPS}), the cause,
+its root class and, with \code{keep_traces}, its backtrace. A door, internal or
 dependency error is not the configuration's and propagates.
 
 Each fold's recipe is prepped once. The training rows' spectra are
@@ -199,6 +199,6 @@ on the folds assembled from them with a workflow of the model alone
 fold, for every candidate. The final fit, \code{last_fit()} on the split, runs
 the whole workflow on the raw rows. A step that fails in a fold's prep
 ends the configuration with the step's own class, and another package's
-warning there reaches the row with the folds that raised it.
+warning there reaches its notes with the folds that raised it.
 }
 \keyword{internal}

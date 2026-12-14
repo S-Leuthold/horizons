@@ -3,12 +3,6 @@
 ## ---------------------------------------------------------------------------
 ## make_eval_object() is defined in helper-fixtures.R
 
-## Expected columns in evaluation$results
-EXPECTED_EVAL_COLS <- c(
-  "config_id", "status", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-  "best_params", "error_message", "warnings", "runtime_secs"
-)
-
 ## =========================================================================
 ## Shared fixtures (helper-memo.R)
 ## =========================================================================
@@ -24,30 +18,54 @@ build_ev60 <- function() {
 
 ev60 <- function() memo_fixture("ev60", build_ev60)
 
-## A result row for a mocked evaluate_single_config(): a real row with its
-## status, metrics, error, warnings and runtime replaced, so the tree is
-## rendered from the shape the runner returns.
+## A slice for a mocked evaluate_single_config(), in the shape the runner
+## returns: the status, the twelve readings (each cross-validated value the
+## test value plus 0.25), one chosen candidate with one parameter, the
+## warnings as notes and the runtime; a failed configuration with its error.
+## `template` is a configuration's results row, for the outcome's name.
 mock_eval_row <- function(template, config_id, status, rpd = 1.5,
                           warnings = NULL, error = NA_character_,
                           runtime = 1.25) {
 
-  row <- template
-  row$config_id <- config_id
-  row$status    <- status
+  outcome <- template$outcome[1]
+  notes   <- tibble::tibble(config_id = config_id, outcome = outcome, type = rep("warning", length(warnings)),
+                            class = NA_character_, note = as.character(warnings), n = 1L,
+                            trace = rep(list(NULL), length(warnings)))
 
-  metrics <- c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = rpd, mae = 0.4)
-
-  for (m in names(metrics)) {
-    row[[m]]                  <- if (status == "failed") NA_real_ else unname(metrics[m])
-    row[[paste0("cv_", m)]]   <- if (status == "failed") NA_real_ else unname(metrics[m]) + 0.25
+  if (status == "failed") {
+    return(failed_slice(config_id, outcome, error, notes = notes, runtime_secs = runtime))
   }
 
-  row$error_message <- error
-  row$warnings      <- list(warnings)
-  row$runtime_secs  <- runtime
-  row
+  metrics <- c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = rpd, mae = 0.4)
+  cv      <- tibble::tibble(.metric = names(metrics), .estimate = unname(metrics) + 0.25, std_err = 0.05)
+
+  candidates <- list(
+    candidates = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, iter = 0L,
+                                group = NA_character_, .metric = cv$.metric, mean = cv$.estimate,
+                                std_err = cv$std_err, n = 3L, chosen = TRUE),
+    params     = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, parameter = "mtry",
+                                value = 2, chosen = TRUE)
+  )
+
+  new_slice(config_id, outcome, status, cv, tibble::tibble(.metric = names(metrics), .estimate = unname(metrics)),
+            candidates, list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
+            notes = notes, runtime_secs = runtime)
 
 }
+
+## A checkpoint file with its configuration's cross-validated value of a
+## metric set to `value`, as a file edited by hand
+with_file_cv <- function(file, metric, value) {
+
+  m <- file$slice$metrics
+  m$.estimate[m$set == "cv" & m$.metric == metric] <- value
+  file$slice$metrics <- m
+  file
+
+}
+
+## A configuration's cross-validated value of a metric in a checkpoint file
+file_cv <- function(file, metric) metric_of(file$slice, metric, "cv")
 
 ## Checkpoint templates. Most checkpoint tests start from the same first run
 ## into an output_dir and then edit or resume it. That run is built once per
@@ -74,22 +92,22 @@ build_checkpoints <- function(dir, prune = FALSE, n_wn = 10) {
 
 ## CK-D's object has no recipe record, and one of its users resumes it with
 ## an explicit sg_window = 9 and pca_threshold = 0.995. Those are the values
-## the recipe runs without a record, so both stamp the same settings; the
-## build checks the rows it wrote, so that a change to the defaults fails
+## the recipe runs without a record, so both record the same settings; the
+## build checks the files it wrote, so that a change to the defaults fails
 ## here rather than turning that test's refusals into refusals of something
 ## else.
 build_checkpoints_d <- function(dir) {
 
   out <- build_checkpoints(dir, n_wn = 20)
 
-  rows    <- lapply(list.files(file.path(dir, "checkpoints"), full.names = TRUE),
-                    readRDS)
-  stamped <- lapply(rows, function(r) r$settings[[1]][c("sg_window", "pca_threshold")])
+  files    <- lapply(list.files(file.path(dir, "checkpoints"), full.names = TRUE),
+                     readRDS)
+  recorded <- lapply(files, function(f) f$scoring$settings[c("sg_window", "pca_threshold")])
 
-  if (length(rows) != 2L ||
-      !all(vapply(stamped, identical, logical(1),
+  if (length(files) != 2L ||
+      !all(vapply(recorded, identical, logical(1),
                   eval_settings(sg_window = 9L, pca_threshold = 0.995)))) {
-    stop("CK-D's checkpoint rows are not stamped sg_window = 9, pca_threshold = 0.995.",
+    stop("CK-D's checkpoints do not record sg_window = 9, pca_threshold = 0.995.",
          call. = FALSE)
   }
 
@@ -389,15 +407,36 @@ describe("evaluate() - success path", {
   ## The object EV60 evaluates
   obj <- make_eval_object(n = 60, n_configs = 2)
 
-  it("is a horizons_eval with every expected results column, the default rank metric, and a split that covers every row", {
+  it("is a horizons_eval holding the six results tables and one scoring record, the default rank metric, and a split that covers every row", {
 
     result <- ev60()
+    ev     <- result$evaluation
 
     ## The validator gates on horizons_eval alone; the rest of the class is
     ## asserted here
     expect_identical(class(result), c("horizons_eval", "horizons_data", "list"))
 
-    expect_true(all(EXPECTED_EVAL_COLS %in% names(result$evaluation$results)))
+    ## Each table with exactly its columns: the stamps a row used to carry
+    ## (the scoring schema, the data's fingerprint and the settings) are on
+    ## no table
+    empty <- empty_tables()
+
+    for (name in EVALUATION_TABLES) {
+      expect_identical(names(ev[[name]]), names(empty[[name]]), label = name)
+    }
+
+    stamps <- c("scoring_schema", "data_hash", "data_n_rows", "data_fields", "settings", "prune_threshold")
+    expect_false(any(stamps %in% unlist(lapply(ev[EVALUATION_TABLES], names))))
+
+    ## The record, once: the scoring schema, the run's settings, and the
+    ## training rows' fingerprint
+    expect_identical(names(ev$scoring), c("schema", "settings", "data"))
+    expect_identical(ev$scoring$schema, SCORING_SCHEMA)
+    expect_identical(ev$scoring$settings$metric, "rmse")
+    expect_identical(ev$scoring$settings$seed, 42)
+    expect_identical(ev$scoring$settings$prune, TRUE)
+    expect_identical(ev$scoring$data$data_n_rows, ev$n_train)
+    expect_identical(names(ev$scoring$data), c("data_hash", "data_n_rows", "data_fields"))
 
     ## RMSE by default, which the help page shows and fit() falls back to
     expect_identical(result$evaluation$rank_metric, "rmse")
@@ -440,7 +479,7 @@ describe("evaluate() - success path", {
     ## The metrics two test rows define. ccc is also undefined, and NA, when
     ## a success's test predictions are constant.
     for (m in c("rmse", "rrmse", "rpd", "mae")) {
-      expect_false(any(is.na(result$evaluation$results[[m]][success_rows])),
+      expect_false(any(is.na(metric_values(result$evaluation, "test", m)[success_rows])),
                    info = paste("NA found in", m))
     }
 
@@ -449,20 +488,21 @@ describe("evaluate() - success path", {
   it("refuses to return results that break the results contract", {
 
     ## Read the fixture before the runner is mocked (helper-memo.R). Nothing
-    ## reads rmse before the validator does.
+    ## reads the test RMSE before the validator does.
     template <- ev60()$evaluation$results[1, ]
 
     local_mocked_bindings(
       evaluate_single_config = function(config_row, ...) {
-        row <- mock_eval_row(template, config_row$config_id, "success")
-        row$rmse <- NULL
-        row
+        slice <- mock_eval_row(template, config_row$config_id, "success")
+        slice$metrics <- slice$metrics[!(slice$metrics$set == "test" & slice$metrics$.metric == "rmse"), ]
+        slice
       }
     )
 
     expect_error(
       suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 2), seed = 42L)),
-      regexp = "and a column per metric", fixed = TRUE, class = "horizons_error_validation"
+      regexp = "must hold 12 pooled rows for each scored configuration", fixed = TRUE,
+      class = "horizons_error_validation"
     )
 
   })
@@ -603,30 +643,26 @@ describe("evaluate() - metric ranking", {
     expect_equal(result$evaluation$rank_metric, "rsq_trad")
 
     ## Best config is the highest CROSS-VALIDATED rsq_trad among successes
-    ## (#50). rank_metric keeps the bare name; the ranking column is
-    ## cv_rsq_trad.
-    successes <- result$evaluation$results %>%
-      dplyr::filter(status == "success")
-    best_row <- successes[which.max(successes$cv_rsq_trad), ]
+    ## (#50)
+    successes <- result$evaluation$results$config_id[result$evaluation$results$status == "success"]
+    cv        <- metric_values(result$evaluation, "cv", "rsq_trad")[successes]
 
-    expect_equal(result$evaluation$best_config, best_row$config_id)
+    expect_equal(result$evaluation$best_config, names(cv)[which.max(cv)])
 
   })
 
-  it("records the cv_* columns on every result row", {
+  it("records the six cross-validated readings for every scored configuration", {
 
-    result <- ev60()
+    ev <- ev60()$evaluation
+    ok <- ev$results$config_id[ev$results$status == "success"]
+    cv <- ev$metrics[ev$metrics$set == "cv" & ev$metrics$config_id %in% ok, , drop = FALSE]
 
-    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
-    res     <- result$evaluation$results
-
-    expect_true(all(cv_cols %in% names(res)))
+    expect_identical(nrow(cv), 6L * length(ok))
 
     ## rmse and rpd are always defined; ccc can be NA when a fold's
     ## predictions are near-constant, and tune's mean carries that NA.
-    ok <- res[res$status == "success", ]
-    expect_true(all(is.finite(ok$cv_rmse)))
-    expect_true(all(is.finite(ok$cv_rpd)))
+    expect_true(all(is.finite(metric_values(ev, "cv", "rmse")[ok])))
+    expect_true(all(is.finite(metric_values(ev, "cv", "rpd")[ok])))
 
   })
 
@@ -638,51 +674,52 @@ describe("evaluate() - metric ranking", {
 
 describe("rank_configs_by_cv()", {
 
-  rows <- tibble::tibble(
-    config_id = c("a", "b", "c"),
-    status    = "success",
-    rpd       = c(3.0, 1.0, 2.0),    # test-set: a would win
-    rmse      = c(0.5, 2.0, 1.0),
-    cv_rpd    = c(1.5, 2.5, 2.0),    # CV: b wins
-    cv_rmse   = c(1.2, 0.6, 0.9)
-  )
+  ## The configurations as the ranking reads them (ranking_frame()), each
+  ## with its cross-validated value of the metric
+  frame <- function(value) tibble::tibble(config_id = c("a", "b", "c"), status = "success", value = value)
 
-  it("orders best-first by cv_<metric>, never by the test-set column", {
+  it("orders best-first by the cross-validated value, in the metric's direction", {
 
-    expect_equal(rank_configs_by_cv(rows, "rpd")$config_id,  c("b", "c", "a"))
-    expect_equal(rank_configs_by_cv(rows, "rmse")$config_id, c("b", "c", "a"))
+    expect_equal(rank_configs_by_cv(frame(c(1.5, 2.5, 2.0)), "rpd")$config_id,  c("b", "c", "a"))
+    expect_equal(rank_configs_by_cv(frame(c(1.2, 0.6, 0.9)), "rmse")$config_id, c("b", "c", "a"))
 
   })
 
-  it("leaves out rows with NA cv_<metric>, silently: the verbs that rank say so", {
+  it("ranks the cross-validated readings of the tables, never the test-set ones", {
 
-    unranked <- rows
-    unranked$cv_rpd[1] <- NA_real_
+    ## The test set would put a first, the cross-validated values b
+    template <- tibble::tibble(outcome = "SOC")
+    tables   <- bind_slices(list(mock_eval_row(template, "a", "success", rpd = 3.0),
+                                 mock_eval_row(template, "b", "success", rpd = 1.0)))
+    m        <- tables$metrics
+    m$.estimate[m$set == "cv" & m$.metric == "rpd"] <- c(1.5, 2.5)
+    tables$metrics <- m
+
+    expect_identical(rank_configs_by_cv(ranking_frame(tables, "rpd"), "rpd")$config_id, c("b", "a"))
+
+  })
+
+  it("leaves out configurations without a value, silently: the verbs that rank say so", {
+
+    unranked <- frame(c(NA_real_, 2.5, 2.0))
 
     expect_no_warning(ranked <- rank_configs_by_cv(unranked, "rpd"))
     expect_equal(ranked$config_id, c("b", "c"))
 
-    ## The eval validator takes results as any data frame, so a plain one
-    ## ranks the same
+    ## A plain data frame ranks the same
     expect_identical(rank_configs_by_cv(as.data.frame(unranked), "rpd")$config_id, c("b", "c"))
 
     ## Nothing to rank: no rows, and the caller decides what that means
-    all_na <- rows
-    all_na$cv_rpd <- NA_real_
-
-    expect_no_warning(none <- rank_configs_by_cv(all_na, "rpd"))
+    expect_no_warning(none <- rank_configs_by_cv(frame(NA_real_), "rpd"))
     expect_identical(nrow(none), 0L)
-    expect_named(none, names(rows))
-
-    ## Results with no cv_ column are refused by the eval validator at fit()'s
-    ## door (test-class-core.R), before anything is ranked.
+    expect_named(none, names(unranked))
 
   })
 
   it("breaks a tie on config_id in radix order, so a session in any locale names the same winner", {
 
     ## Radix order puts "B" before "a"; a locale's collation puts "a" first
-    tied <- tibble::tibble(config_id = c("cfg_a", "cfg_B"), status = "success", cv_rpd = 2)
+    tied <- tibble::tibble(config_id = c("cfg_a", "cfg_B"), status = "success", value = 2)
 
     in_c <- withr::with_collate("C", rank_configs_by_cv(tied, "rpd")$config_id)
     expect_identical(in_c, c("cfg_B", "cfg_a"))
@@ -728,11 +765,11 @@ describe("evaluate() - all configs fail", {
     expect_s3_class(err, "horizons_error_all_configs_failed")
     expect_s3_class(err, "horizons_error_run")
 
-    ## The per-config results, error messages included
-    expect_s3_class(err$results, "tbl_df")
-    expect_identical(err$results$config_id, obj$config$configs$config_id)
-    expect_true(all(err$results$status == "failed"))
-    expect_true(all(grepl("recipe broke for", err$results$error_message, fixed = TRUE)))
+    ## The results tables, each configuration's error in its notes
+    expect_identical(names(err$results), EVALUATION_TABLES)
+    expect_identical(err$results$results$config_id, obj$config$configs$config_id)
+    expect_true(all(err$results$results$status == "failed"))
+    expect_true(all(grepl("recipe broke for", config_errors(err$results)$error_message, fixed = TRUE)))
 
     ## The first three distinct messages, each with the configs that raised
     ## it; the fourth is counted, not listed.
@@ -754,11 +791,11 @@ describe("evaluate() - all configs fail", {
 
   it("names three of the configurations loaded from checkpoints and counts the rest", {
 
-    results <- tibble::tibble(config_id = sprintf("cfg_%03d", 1:5), status = "failed",
-                              error_message = "mocked")
+    ids     <- sprintf("cfg_%03d", 1:5)
+    results <- bind_slices(lapply(ids, failed_slice, outcome = "SOC", message = "mocked"))
 
     err <- expect_error(
-      abort_all_configs_failed(results, checkpoint_ids = results$config_id,
+      abort_all_configs_failed(results, checkpoint_ids = ids,
                                output_dir = "runs/soc"),
       class = "horizons_error_all_configs_failed"
     )
@@ -1214,8 +1251,8 @@ describe("evaluate() - response outliers are trimmed from the training partition
 
     untrimmed <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir)))
 
-    expect_true(is.na(untrimmed$evaluation$results$settings[[1]]$response_threshold))
-    expect_identical(ev$evaluation$results$settings[[1]]$response_threshold, 1.5)
+    expect_true(is.na(untrimmed$evaluation$scoring$settings$response_threshold))
+    expect_identical(ev$evaluation$scoring$settings$response_threshold, 1.5)
 
     err <- expect_error(
       suppressWarnings(evaluate(v, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir))),
@@ -1690,20 +1727,84 @@ describe("evaluate() - checkpointing", {
 
   })
 
+  it("resumes a store this version wrote with every configuration kept and none run, its tables as the run left them", {
+
+    ck    <- ck_a()
+    first <- ck$value$first
+    ran   <- character(0)
+
+    ## A configuration run again is recorded, and stands in with the first
+    ## configuration's tables
+    local_mocked_bindings(evaluate_single_config = function(config_row, ...) {
+      ran <<- c(ran, config_row$config_id)
+      template_slice(first$evaluation, config_row$config_id)
+    })
+
+    out <- utils::capture.output(again <- suppressWarnings(
+      evaluate(ck$value$obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = ck$dir, verbose = TRUE))
+    ))
+
+    expect_identical(ran, character(0))
+    expect_true("\u2502  Configs: 2 total (2 from checkpoint)" %in% out)
+
+    for (name in EVALUATION_TABLES) {
+      expect_identical(again$evaluation[[name]], first$evaluation[[name]], label = name)
+    }
+
+    expect_identical(again$evaluation$scoring, first$evaluation$scoring)
+
+  })
+
+  it("names a file written by 0.13.0 or earlier, and one in a later format, as another checkpoint format, and evaluates their configurations again", {
+
+    ck   <- ck_a()
+    ckpt <- file.path(ck$dir, "checkpoints")
+
+    ## cfg_001 as 0.13.0 wrote it, the one-row result with no format marker;
+    ## cfg_002 marked with a format later than this version's
+    saveRDS(tibble::tibble(config_id = "cfg_001", status = "success", rmse = 1), file.path(ckpt, "cfg_001.rds"))
+    saveRDS(list(format = CHECKPOINT_FORMAT + 1L, slice = list()), file.path(ckpt, "cfg_002.rds"))
+
+    template <- ck$value$first$evaluation
+    ran      <- character(0)
+
+    local_mocked_bindings(evaluate_single_config = function(config_row, ...) {
+      ran <<- c(ran, config_row$config_id)
+      template_slice(template, config_row$config_id)
+    })
+
+    out <- utils::capture.output(again <- suppressWarnings(
+      evaluate(ck$value$obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = ck$dir, verbose = TRUE))
+    ))
+
+    expect_identical(ran, c("cfg_001", "cfg_002"))
+    expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by horizons 0.13.0 or",
+                      "earlier (will be re-evaluated)") %in% out)
+    expect_true(paste("\u2502  Dropped 1 checkpoint written in a later checkpoint format, by a later version of",
+                      "horizons (will be re-evaluated)") %in% out)
+
+    ## Named as another format, not as a file it could not use
+    expect_identical(nrow(store_notes(again$log)), 0L)
+    expect_false(any(grepl("Could not use", out, fixed = TRUE)))
+
+    ## Each written again in this version's format
+    expect_identical(readRDS(file.path(ckpt, "cfg_001.rds"))$format, CHECKPOINT_FORMAT)
+    expect_identical(readRDS(file.path(ckpt, "cfg_002.rds"))$format, CHECKPOINT_FORMAT)
+
+  })
+
   ## A config can succeed with no value to rank on. rank_configs_by_cv()
   ## refused such rows unclassed and without the results, then evaluate()
   ## aborted; the configurations were scored, so the evaluation is returned,
   ## without a best_config, and says so once.
-  it("returns without a best_config when no success has a cv_<metric>, says so once, and fit() asks for another metric", {
+  it("returns without a best_config when no success has a cross-validated value of the metric, says so once, and fit() asks for another metric", {
 
     ck     <- ck_b()
     obj    <- ck$value$obj
     tmpdir <- ck$dir
 
     for (f in list.files(file.path(tmpdir, "checkpoints"), full.names = TRUE)) {
-      row <- readRDS(f)
-      row$cv_rmse <- NA_real_
-      saveRDS(row, f)
+      saveRDS(with_file_cv(readRDS(f), "rmse", NA_real_), f)
     }
 
     out <- utils::capture.output(got <- collect_warnings(
@@ -1718,7 +1819,7 @@ describe("evaluate() - checkpointing", {
 
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
-    expect_match(conditionMessage(skipped[[1]]), "2 succeeded, but none has a cv_rmse value", fixed = TRUE)
+    expect_match(conditionMessage(skipped[[1]]), "2 succeeded, but none has a cross-validated RMSE", fixed = TRUE)
     ## The skipped row: the folds rsample had too little data to stratify at
     ## 40 rows are this call's substitution, not under test here
     warned <- ev$log[ev$log$topic %in% "skipped", ]
@@ -1727,7 +1828,7 @@ describe("evaluate() - checkpointing", {
 
     ## fit() refuses it at its door, naming a metric the results hold
     err <- expect_error(fit(ev, compute_uq = FALSE, compute_ad = FALSE),
-                        "2 succeeded, but none has a cv_rmse value.", fixed = TRUE,
+                        "2 succeeded, but none has a cross-validated RMSE.", fixed = TRUE,
                         class = "horizons_error_input")
     msg <- gsub("\\s+", " ", conditionMessage(err))   # undo cli line wrapping
     expect_match(msg, "fit(x, metric = )", fixed = TRUE)
@@ -1745,7 +1846,9 @@ describe("evaluate() - checkpointing", {
       cfg_001 = mock_eval_row(template, "cfg_001", "success", rpd = 2.1),
       cfg_002 = mock_eval_row(template, "cfg_002", "success", rpd = 1.4)
     )
-    rows$cfg_001$cv_rmse <- NA_real_
+    m <- rows$cfg_001$metrics
+    m$.estimate[m$set == "cv" & m$.metric == "rmse"] <- NA_real_
+    rows$cfg_001$metrics <- m
 
     local_mocked_bindings(
       evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]]
@@ -1758,7 +1861,7 @@ describe("evaluate() - checkpointing", {
 
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
-    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cv_rmse value.",
+    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cross-validated RMSE.",
                  fixed = TRUE)
     warned <- ev$log[ev$log$type == "warning", ]
     expect_identical(warned$ids[[1]], "cfg_001")
@@ -2011,8 +2114,8 @@ describe("evaluate() - no window method across a gap in the axis", {
     masked  <- suppressWarnings(evaluate(mask_axis_columns(obj, band), prune = FALSE, seed = 5L))
     deleted <- suppressWarnings(evaluate(delete_axis_columns(obj, band), prune = FALSE, seed = 5L))
 
-    scores <- c("config_id", "status", "rmse", "rsq_trad", "rpd", "cv_rmse", "cv_rpd")
-    expect_identical(masked$evaluation$results[, scores], deleted$evaluation$results[, scores])
+    expect_identical(masked$evaluation$results$status, deleted$evaluation$results$status)
+    expect_identical(masked$evaluation$metrics, deleted$evaluation$metrics)
 
     expect_identical(runs(mask_axis_columns(obj, band), c("deriv1", "snv_deriv2"))$ran, 2L)
     expect_s3_class(runs(delete_axis_columns(obj, band), c("deriv1", "snv_deriv2"))$error, "horizons_error_input")
@@ -2042,20 +2145,19 @@ describe("evaluate() - no window method across a gap in the axis", {
 
 describe("rank_configs_by_cv() - tie-break", {
 
-  it("breaks ties on config_id so row order cannot change the winner", {
+  it("breaks ties on config_id so the order of the configurations cannot change the winner", {
 
-    rows <- tibble::tibble(
-      config_id = c("cfg_003", "cfg_001", "cfg_002"),
-      status    = "success",
-      cv_rpd    = c(1.029, 1.029, 0.955),
-      cv_rmse   = c(0.50, 0.50, 0.70)
-    )
+    frame <- function(value) {
+      tibble::tibble(config_id = c("cfg_003", "cfg_001", "cfg_002"), status = "success", value = value)
+    }
 
-    expect_equal(rank_configs_by_cv(rows, "rpd")$config_id[1],  "cfg_001")
-    expect_equal(rank_configs_by_cv(rows, "rmse")$config_id[1], "cfg_001")
+    by_rpd <- frame(c(1.029, 1.029, 0.955))
 
-    ## same rows, different order -> same winner
-    expect_equal(rank_configs_by_cv(rows[c(2, 3, 1), ], "rpd")$config_id[1], "cfg_001")
+    expect_equal(rank_configs_by_cv(by_rpd, "rpd")$config_id[1],  "cfg_001")
+    expect_equal(rank_configs_by_cv(frame(c(0.50, 0.50, 0.70)), "rmse")$config_id[1], "cfg_001")
+
+    ## same configurations, different order -> same winner
+    expect_equal(rank_configs_by_cv(by_rpd[c(2, 3, 1), ], "rpd")$config_id[1], "cfg_001")
 
   })
 
@@ -2063,64 +2165,66 @@ describe("rank_configs_by_cv() - tie-break", {
 
 describe("checkpoint scoring schema", {
 
-  it("drops rows of another schema, or recording less than the run, and keeps the rest", {
+  it("drops checkpoints of another schema, or recording less than the run, and keeps the rest", {
 
     run_fp   <- list(data_hash = "h", data_n_rows = 10L,
                      data_fields = list(ids = "i", outcome = "SOC"))
     settings <- eval_settings(cv_folds = 3L, seed = 42L, seed_rule = SEED_RULE)
+    scoring  <- list(schema = SCORING_SCHEMA, settings = settings, data = run_fp)
 
-    ## A row as this version writes it, then variants of it
-    current <- tibble::tibble(config_id = "keep", scoring_schema = SCORING_SCHEMA)
-    current <- stamp_eval_settings(stamp_data_fingerprint(current, run_fp), settings)
+    ## A file as this version writes it, then variants of it
+    current <- list(format = CHECKPOINT_FORMAT, slice = NULL, scoring = scoring)
 
     variant <- function(id, edit) {
-      row <- edit(current)
-      row$config_id <- id
-      list(row = row, source = paste0(id, ".rds"), path = paste0(id, ".rds"))
+      list(file = edit(current), format = CHECKPOINT_FORMAT, id = id, source = paste0(id, ".rds"),
+           path = paste0(id, ".rds"))
+    }
+
+    other_rows <- function(f) {
+      f$scoring$data$data_hash   <- "other"
+      f$scoring$data$data_fields <- list(ids = "j", outcome = "SOC")
+      f
     }
 
     candidates <- list(
       variant("keep",        identity),
-      variant("schema_1",    function(r) { r$scoring_schema <- 1L; r }),
-      ## Schema 4 scored a "none" configuration's cv_* on unclamped
-      ## predictions, so its rows are not ranked beside clamped ones (#104)
-      variant("schema_4",    function(r) { r$scoring_schema <- 4L; r }),
+      variant("schema_1",    function(f) { f$scoring$schema <- 1L; f }),
+      ## Schema 4 scored a "none" configuration's cross-validated values on
+      ## unclamped predictions, so they are not ranked beside clamped ones
+      ## (#104)
+      variant("schema_4",    function(f) { f$scoring$schema <- 4L; f }),
       ## Schema 9 capped mtry and num_comp at the training part's predictors
       ## alone, so a fold that kept fewer was asked for more than it had
-      variant("schema_9",    function(r) { r$scoring_schema <- 9L; r }),
+      variant("schema_9",    function(f) { f$scoring$schema <- 9L; f }),
       ## Schema 10's final fit drew a Boruta or CARS selection of its own,
       ## which the bounds did not cover
-      variant("schema_10",   function(r) { r$scoring_schema <- 10L; r }),
-      variant("schema_na",   function(r) { r$scoring_schema <- NA_integer_; r }),
-      variant("schema_none", function(r) { r$scoring_schema <- NULL; r }),
-      variant("no_hash",     function(r) { r$data_hash <- NULL; r }),
-      variant("no_fields",   function(r) { r$data_fields <- NULL; r }),
-      variant("one_field",   function(r) { r$data_fields <- list(run_fp$data_fields["ids"]); r }),
-      variant("no_settings", function(r) { r$settings <- NULL; r }),
-      variant("one_setting", function(r) { r$settings <- list(settings["seed"]); r }),
+      variant("schema_10",   function(f) { f$scoring$schema <- 10L; f }),
+      variant("schema_na",   function(f) { f$scoring$schema <- NA_integer_; f }),
+      variant("schema_none", function(f) { f$scoring$schema <- NULL; f }),
+      variant("no_hash",     function(f) { f$scoring$data$data_hash <- NULL; f }),
+      variant("no_fields",   function(f) { f$scoring$data$data_fields <- NULL; f }),
+      variant("one_field",   function(f) { f$scoring$data$data_fields <- run_fp$data_fields["ids"]; f }),
+      variant("no_settings", function(f) { f$scoring$settings <- NULL; f }),
+      variant("one_setting", function(f) { f$scoring$settings <- settings["seed"]; f }),
       ## Written before the seed rule: no seed_rule, and a split drawn
       ## another way, so other training rows. Dropped, not refused.
-      variant("pre_rule",    function(r) {
-        r$settings    <- list(settings[names(settings) != "seed_rule"])
-        r$data_hash   <- "other"
-        r$data_fields <- list(list(ids = "j", outcome = "SOC"))
-        r
+      variant("pre_rule",    function(f) {
+        f$scoring$settings <- settings[names(settings) != "seed_rule"]
+        other_rows(f)
       }),
       ## Drawn under another seed rule, so on another split: dropped too,
       ## whether its rows differ from this run's or not
-      variant("other_rule",  function(r) {
-        r$settings[[1]]$seed_rule <- SEED_RULE + 1L
-        r$data_hash   <- "other"
-        r$data_fields <- list(list(ids = "j", outcome = "SOC"))
-        r
+      variant("other_rule",  function(f) {
+        f$scoring$settings$seed_rule <- SEED_RULE + 1L
+        other_rows(f)
       }),
-      variant("other_rule_same_rows", function(r) {
-        r$settings[[1]]$seed_rule <- SEED_RULE + 1L
-        r
+      variant("other_rule_same_rows", function(f) {
+        f$scoring$settings$seed_rule <- SEED_RULE + 1L
+        f
       })
     )
 
-    gated <- gate_checkpoint_rows(candidates, run_fp, settings)
+    gated <- gate_checkpoints(candidates, scoring)
 
     expect_named(gated$kept, "keep")
     expect_equal(gated$n_foreign, 14L)
@@ -2128,12 +2232,12 @@ describe("checkpoint scoring schema", {
 
     ## Under the rule's own version the verdict is the schema's, before the
     ## data are compared
-    other_rule <- candidates[[length(candidates) - 1L]]$row
-    expect_identical(checkpoint_row_verdict(other_rule, run_fp, settings)$verdict, "foreign_schema")
+    other_rule <- candidates[[length(candidates) - 1L]]$file
+    expect_identical(checkpoint_verdict(other_rule, scoring)$verdict, "foreign_schema")
 
     ## A run with no fingerprint of its own resumes nothing
-    unverifiable <- gate_checkpoint_rows(candidates[1], list(data_hash = NA_character_),
-                                         settings)
+    unverifiable <- gate_checkpoints(candidates[1], list(schema = SCORING_SCHEMA, settings = settings,
+                                                         data = list(data_hash = NA_character_)))
 
     expect_length(unverifiable$kept, 0)
     expect_equal(unverifiable$n_foreign, 1L)
@@ -2144,14 +2248,16 @@ describe("checkpoint scoring schema", {
 
     run_fp <- list(data_hash = "this", data_n_rows = 10L,
                    data_fields = list(ids = "i", outcome = "SOC"))
+    run    <- list(schema = SCORING_SCHEMA, settings = NULL, data = run_fp)
 
     ## Written on other rows AND under an earlier schema: refused, not
     ## quietly dropped.
-    other <- tibble::tibble(config_id = "a", scoring_schema = 1L,
-                            data_hash = "other", data_n_rows = 10L,
-                            data_fields = list(list(ids = "j", outcome = "SOC")))
+    other <- list(format = CHECKPOINT_FORMAT, slice = NULL,
+                  scoring = list(schema = 1L, settings = NULL,
+                                 data = list(data_hash = "other", data_n_rows = 10L,
+                                             data_fields = list(ids = "j", outcome = "SOC"))))
 
-    v <- checkpoint_row_verdict(other, run_fp, settings = NULL)
+    v <- checkpoint_verdict(other, run)
 
     expect_identical(v$verdict, "data_mismatch")
     expect_identical(v$data_differ, "ids")
@@ -2159,19 +2265,16 @@ describe("checkpoint scoring schema", {
     ## The same fields under another hash, as when the ids were sorted in
     ## another locale's collation: resumed, not refused.
     same <- other
-    same$scoring_schema <- SCORING_SCHEMA
-    same$data_fields    <- list(run_fp$data_fields)
+    same$scoring$schema           <- SCORING_SCHEMA
+    same$scoring$data$data_fields <- run_fp$data_fields
 
-    expect_identical(checkpoint_row_verdict(same, run_fp, settings = NULL)$verdict,
-                     "keep")
+    expect_identical(checkpoint_verdict(same, run)$verdict, "keep")
 
   })
 
-  it("stamps every result row with the current schema", {
+  it("records the current schema in the evaluation's scoring record", {
 
-    res <- ev60()
-
-    expect_true(all(res$evaluation$results$scoring_schema == SCORING_SCHEMA))
+    expect_identical(ev60()$evaluation$scoring$schema, SCORING_SCHEMA)
 
   })
 
@@ -2183,50 +2286,49 @@ describe("checkpoint scoring schema", {
 
     first <- ck$value$first
 
-    ## Rewrite one per-config checkpoint as a row of an earlier schema
-    f   <- file.path(tmpdir, "checkpoints", "cfg_001.rds")
-    row <- readRDS(f)
-    row$scoring_schema <- SCORING_SCHEMA - 1L
-    row$cv_rpd <- 999          # a value that would win if it were trusted
-    saveRDS(row, f)
+    ## Rewrite one per-config checkpoint as one of an earlier schema, with a
+    ## value that would win if it were trusted
+    f    <- file.path(tmpdir, "checkpoints", "cfg_001.rds")
+    file <- with_file_cv(readRDS(f), "rpd", 999)
+    file$scoring$schema <- SCORING_SCHEMA - 1L
+    saveRDS(file, f)
 
     out <- capture.output(
       second <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(output_dir = tmpdir, verbose = TRUE)))
     )
 
     expect_true(any(grepl("written under an earlier schema", out)))
-    expect_false(any(second$evaluation$results$cv_rpd == 999))
+    expect_false(any(metric_values(second$evaluation, "cv", "rpd") == 999))
     expect_equal(second$evaluation$best_config, first$evaluation$best_config)
 
   })
 
   it("on resume, re-evaluates configs whose checkpoint was written before the seed rule, or under another", {
 
-    ## A row as an earlier version wrote it (no seed_rule among its settings),
-    ## and one a later rule wrote: each with a split drawn another way, so its
-    ## rows differ from this run's
+    ## A checkpoint as an earlier version wrote it (no seed_rule among its
+    ## settings), and one a later rule wrote: each with a split drawn another
+    ## way, so its rows differ from this run's
     for (rule in list(NULL, SEED_RULE + 1L)) {
 
       ck     <- ck_b()
       obj    <- ck$value$obj
       tmpdir <- ck$dir
 
-      f   <- file.path(tmpdir, "checkpoints", "cfg_001.rds")
-      row <- readRDS(f)
-      row$settings[[1]]$seed_rule <- rule
-      row$data_hash               <- "0000deadbeef"
-      row$data_fields[[1]]$ids    <- "0000deadbeef"
-      row$cv_rpd                  <- 999
-      saveRDS(row, f)
+      f    <- file.path(tmpdir, "checkpoints", "cfg_001.rds")
+      file <- with_file_cv(readRDS(f), "rpd", 999)
+      file$scoring$settings$seed_rule       <- rule
+      file$scoring$data$data_hash           <- "0000deadbeef"
+      file$scoring$data$data_fields$ids     <- "0000deadbeef"
+      saveRDS(file, f)
 
       out <- capture.output(
         second <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(output_dir = tmpdir, verbose = TRUE)))
       )
 
       info <- if (is.null(rule)) "no seed_rule" else paste("seed_rule", rule)
-      expect_true(any(grepl("Dropped 1 checkpoint row written under an earlier schema", out, fixed = TRUE)), info = info)
-      expect_false(any(second$evaluation$results$cv_rpd == 999), info = info)
-      expect_identical(second$evaluation$results$settings[[1]]$seed_rule, as.double(SEED_RULE), info = info)
+      expect_true(any(grepl("Dropped 1 checkpoint written under an earlier schema", out, fixed = TRUE)), info = info)
+      expect_false(any(metric_values(second$evaluation, "cv", "rpd") == 999), info = info)
+      expect_identical(second$evaluation$scoring$settings$seed_rule, as.double(SEED_RULE), info = info)
 
     }
 
@@ -2239,15 +2341,15 @@ describe("checkpoint scoring schema", {
     tmpdir <- ck$dir
     ckpt   <- file.path(tmpdir, "checkpoints")
 
-    ## cfg_002 rewritten as a row of an earlier schema, and a copy of cfg_001
-    ## filed under a config the grid does not have
-    row <- readRDS(file.path(ckpt, "cfg_002.rds"))
-    row$scoring_schema <- SCORING_SCHEMA - 1L
-    saveRDS(row, file.path(ckpt, "cfg_002.rds"))
+    ## cfg_002 rewritten as a checkpoint of an earlier schema, and a copy of
+    ## cfg_001 filed under a config the grid does not have
+    file <- readRDS(file.path(ckpt, "cfg_002.rds"))
+    file$scoring$schema <- SCORING_SCHEMA - 1L
+    saveRDS(file, file.path(ckpt, "cfg_002.rds"))
 
-    stale <- readRDS(file.path(ckpt, "cfg_001.rds"))
-    stale$config_id <- "cfg_009"
-    saveRDS(stale, file.path(ckpt, "cfg_009.rds"))
+    elsewhere <- readRDS(file.path(ckpt, "cfg_001.rds"))
+    elsewhere$slice <- relabel_configs(elsewhere$slice, "cfg_001", "cfg_009")
+    saveRDS(elsewhere, file.path(ckpt, "cfg_009.rds"))
 
     ## Resume, stopping at the first config the run has to evaluate
     out <- utils::capture.output(
@@ -2268,8 +2370,8 @@ describe("checkpoint scoring schema", {
     expect_true(configs > header)
     expect_identical(out[configs + 0:2], c(
       "│  Configs: 2 total (1 from checkpoint)",
-      "│  Dropped 1 stale checkpoint entries",
-      "│  Dropped 1 checkpoint row written under an earlier schema (will be re-evaluated)"
+      "│  Dropped 1 checkpoint for a configuration not in this grid",
+      "│  Dropped 1 checkpoint written under an earlier schema (will be re-evaluated)"
     ))
 
     ## The loaded count is the Configs line's; its own line printed above
@@ -2493,27 +2595,28 @@ flat_message <- function(err) {
 
 describe("evaluate() - checkpoint data provenance", {
 
-  it("stamps the fingerprint and settings on results, checkpoints and the manifest", {
+  it("records the fingerprint and settings once, as the scoring record on the evaluation, in each checkpoint and in the manifest", {
 
     ck     <- ck_a()
     tmpdir <- ck$dir
 
-    res <- ck$value$first
+    res     <- ck$value$first
+    scoring <- res$evaluation$scoring
 
-    expect_true(all(!is.na(res$evaluation$results$data_hash)))
-    expect_true(all(res$evaluation$results$data_n_rows ==
-                      res$evaluation$n_train))
+    expect_false(is.na(scoring$data$data_hash))
+    expect_identical(scoring$data$data_n_rows, res$evaluation$n_train)
 
     manifest <- readRDS(file.path(tmpdir, "eval_manifest.rds"))
-    expect_identical(manifest$schema_version, 7L)
-    expect_identical(manifest$data_hash, res$evaluation$results$data_hash[1])
-    expect_identical(manifest$data_n_rows, res$evaluation$n_train)
+    expect_identical(manifest$schema_version, 8L)
+    expect_identical(manifest$scoring, scoring)
+    expect_false(any(c("scoring_schema", "data_hash", "data_n_rows", "data_fields", "settings") %in%
+                       names(manifest)))
 
     ## Each configuration's id, in the grid's order (its cost: the test
     ## below)
     expect_identical(manifest$config_ids, c("cfg_001", "cfg_002"))
 
-    expect_identical(manifest$settings,
+    expect_identical(scoring$settings,
                      eval_settings(cv_folds = 3L, grid_size = 2L,
                                    bayesian_iter = 0L,
                                    ## horizons' default ranges, in the
@@ -2539,12 +2642,13 @@ describe("evaluate() - checkpoint data provenance", {
                                    ## cubist
                                    isolate = TRUE))
 
-    row <- readRDS(file.path(tmpdir, "checkpoints", "cfg_001.rds"))
-    expect_identical(row$data_hash, manifest$data_hash)
-    expect_identical(row$data_fields[[1]], manifest$data_fields)
-    expect_identical(manifest$data_fields$outcome, "SOC")
-    expect_identical(row$settings[[1]], manifest$settings)
-    expect_identical(res$evaluation$results$settings[[1]], manifest$settings)
+    ## Each checkpoint carries the run's record, beside its format and the
+    ## configuration's slice
+    file <- readRDS(file.path(tmpdir, "checkpoints", "cfg_001.rds"))
+    expect_identical(names(file), c("format", "slice", "scoring"))
+    expect_identical(file$format, CHECKPOINT_FORMAT)
+    expect_identical(file$scoring, scoring)
+    expect_identical(scoring$data$data_fields$outcome, "SOC")
 
   })
 
@@ -2562,7 +2666,7 @@ describe("evaluate() - checkpoint data provenance", {
              manifest_written = function(e) NULL)
 
     manifest <- readRDS(file.path(dir, "eval_manifest.rds"))
-    rows     <- manifest$data_n_rows
+    rows     <- manifest$scoring$data$data_n_rows
 
     ## Each cell times the rows over the grid's, raised to its model's
     ## exponent
@@ -2596,6 +2700,10 @@ describe("evaluate() - checkpoint data provenance", {
     expect_match(msg, basename(tmpdir), fixed = TRUE)
     expect_match(msg, "different set of training samples")
     expect_match(msg, "output_dir")
+
+    ## Another run's checkpoints, not out-of-date ones
+    expect_match(msg, "or delete the checkpoints in", fixed = TRUE)
+    expect_no_match(msg, "stale", fixed = TRUE)
 
     ## Reported from the verb the user called, not from a helper.
     expect_identical(as.character(err$call[[1]]), "evaluate")
@@ -2777,7 +2885,7 @@ describe("evaluate() - one checkpoint store (#42)", {
     expect_setequal(second$evaluation$results$config_id, c("cfg_001", "cfg_002"))
 
     ## Re-evaluated and rewritten, so the next resume can read it.
-    expect_identical(readRDS(file.path(tmpdir, "checkpoints", "cfg_001.rds"))$config_id,
+    expect_identical(readRDS(file.path(tmpdir, "checkpoints", "cfg_001.rds"))$slice$results$config_id,
                      "cfg_001")
 
   })
@@ -2797,8 +2905,7 @@ describe("evaluate() - one checkpoint store (#42)", {
     suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = tmpdir)))
 
     real     <- readRDS(file.path(tmpdir, "checkpoints", "rf_001.rds"))
-    leftover <- real
-    leftover$cv_rpd <- 999      # a valid row, made to win
+    leftover <- with_file_cv(real, "rpd", 999)      # a valid checkpoint, made to win
     saveRDS(leftover, file.path(tmpdir, "checkpoints", "file1a2b3c.rds"))
 
     expect_identical(
@@ -2809,8 +2916,7 @@ describe("evaluate() - one checkpoint store (#42)", {
       evaluate(obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = tmpdir))
     )
 
-    got <- second$evaluation$results
-    expect_equal(got$cv_rpd[got$config_id == "rf_001"], real$cv_rpd)
+    expect_equal(metric_of(second$evaluation, "rpd", "cv", "rf_001"), file_cv(real, "rpd"))
 
     note <- store_notes(second$log)$message
     expect_length(note, 1L)
@@ -2819,7 +2925,7 @@ describe("evaluate() - one checkpoint store (#42)", {
 
   })
 
-  it("reads a file as a checkpoint only when it holds one result row with a config_id", {
+  it("reads the format marker first: this format's file whole, a marked file of another format as that format, and anything else as unreadable", {
 
     dir   <- withr::local_tempdir()
     write <- function(x) {
@@ -2828,19 +2934,37 @@ describe("evaluate() - one checkpoint store (#42)", {
       f
     }
 
+    slice <- mock_eval_row(tibble::tibble(outcome = "SOC"), "cfg_001", "success")
+    file  <- list(format = CHECKPOINT_FORMAT, slice = slice, scoring = list(schema = SCORING_SCHEMA))
+
+    expect_identical(read_checkpoint_file(write(file)),
+                     list(file = file, format = CHECKPOINT_FORMAT, id = "cfg_001", error = NULL))
+
+    ## 0.13.0 and earlier wrote the one-row result with no marker: format 1,
+    ## named by the configuration it holds
     row <- tibble::tibble(config_id = "cfg_001", status = "success")
+    expect_identical(read_checkpoint_file(write(row)),
+                     list(file = NULL, format = 1L, id = "cfg_001", error = NULL))
 
-    expect_identical(read_checkpoint_file(write(row)), list(row = row, error = NULL))
+    ## A later format is that format, whatever else it holds
+    expect_identical(read_checkpoint_file(write(list(format = CHECKPOINT_FORMAT + 1L, rows = "whatever"))),
+                     list(file = NULL, format = CHECKPOINT_FORMAT + 1L, id = NA_character_, error = NULL))
 
-    ## Two rows, the row as a list, and a row with no config_id
-    for (bad in list(rbind(row, row), as.list(row), row["status"])) {
+    ## Two rows, a list with no marker, a row with no config_id, and a
+    ## marker that is not a whole number
+    for (bad in list(rbind(row, row), as.list(row), row["status"], list(format = "2", slice = slice))) {
       expect_identical(read_checkpoint_file(write(bad)),
-                       list(row = NULL, error = "not a one-row result with a config_id"))
+                       list(file = NULL, format = NA_integer_, id = NA_character_,
+                            error = "not a checkpoint: it has no format marker"))
     }
+
+    ## This format's marker on a file without the configuration's tables
+    expect_match(read_checkpoint_file(write(list(format = CHECKPOINT_FORMAT, slice = list())))$error,
+                 "marked as checkpoint format 2, but it holds no configuration's tables", fixed = TRUE)
 
   })
 
-  it("refuses a foreign-schema row written on other data", {
+  it("refuses a foreign-schema checkpoint written on other data", {
 
     ck     <- ck_a()
     obj    <- ck$value$obj
@@ -2849,13 +2973,13 @@ describe("evaluate() - one checkpoint store (#42)", {
     f       <- file.path(tmpdir, "checkpoints", "cfg_001.rds")
     foreign <- readRDS(f)
     ## Scored on other samples: another hash and another ids field
-    foreign$scoring_schema <- 1L
-    foreign$data_hash      <- "0000deadbeef"
-    foreign$data_fields[[1]]$ids <- "0000deadbeef"
+    foreign$scoring$schema                <- 1L
+    foreign$scoring$data$data_hash        <- "0000deadbeef"
+    foreign$scoring$data$data_fields$ids  <- "0000deadbeef"
     saveRDS(foreign, f)
 
-    ## The fingerprint is checked before the schema, so the row aborts rather
-    ## than being dropped silently.
+    ## The fingerprint is checked before the schema, so the checkpoint aborts
+    ## rather than being dropped silently.
     err <- tryCatch(
       suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = tmpdir))),
       horizons_error_input = function(e) e
@@ -2957,7 +3081,7 @@ describe("evaluate() - a failed write to output_dir", {
     expect_match(flat_message(err), "`evaluate()` could not write to", fixed = TRUE)
     expect_match(flat_message(err), store, fixed = TRUE)
     expect_match(flat_message(err), "cfg_001.rds: ", fixed = TRUE)
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(err$results$results$config_id, "cfg_001")
     expect_identical(ran, "cfg_001")
     expect_false(any(grepl("\\.tmp$", list.files(store, all.files = TRUE))))
 
@@ -2987,8 +3111,7 @@ describe("evaluate() - a failed write to output_dir", {
     expect_match(flat_message(err), file.path(parent, "run"), fixed = TRUE)
     ## The directory's own failure, not the manifest's after it
     expect_match(flat_message(err), "checkpoints: cannot create dir", fixed = TRUE)
-    expect_identical(nrow(err$results), 0L)
-    expect_true(all(names(create_failed_result(NA_character_)) %in% names(err$results)))
+    expect_identical(err$results, empty_tables())
     expect_identical(ran, character(0))
 
   })
@@ -3015,7 +3138,7 @@ describe("evaluate() - a failed write to output_dir", {
     )
 
     expect_match(flat_message(err), "eval_manifest.rds: ", fixed = TRUE)
-    expect_identical(nrow(err$results), 0L)
+    expect_identical(err$results, empty_tables())
     expect_identical(ran, character(0))
     expect_false(any(grepl("\\.tmp$", list.files(tmpdir, all.files = TRUE))))
 
@@ -3079,6 +3202,8 @@ describe("evaluate() - tuning-settings provenance", {
     expect_match(msg, "grid_size")
     expect_match(msg, "settings")
     expect_match(msg, "output_dir")
+    expect_match(msg, "or delete the checkpoints in", fixed = TRUE)
+    expect_no_match(msg, "stale", fixed = TRUE)
     expect_identical(as.character(err$call[[1]]), "evaluate")
 
   })
@@ -3119,10 +3244,8 @@ describe("evaluate() - tuning-settings provenance", {
     obj    <- ck$value$obj
     tmpdir <- ck$dir
 
-    first    <- ck$value$first
-    recorded <- vapply(first$evaluation$results$settings, function(s) s[["metric"]] %||% NA_character_,
-                       character(1))
-    expect_identical(unique(recorded), "rmse")
+    first <- ck$value$first
+    expect_identical(first$evaluation$scoring$settings$metric, "rmse")
 
     ## The metric chose each row's hyperparameters, so a row tuned by
     ## another is another configuration's choice, refused as every setting
@@ -3154,11 +3277,11 @@ describe("evaluate() - tuning-settings provenance", {
     expect_identical(nrow(store_notes(second$log)), 0L)
 
     store <- read_checkpoint_store(tmpdir)
-    expect_length(store$rows, 2L)
+    expect_length(store$files, 2L)
     expect_length(store$unreadable, 0L)
 
     empty <- read_checkpoint_store(withr::local_tempdir())
-    expect_length(empty$rows, 0L)
+    expect_length(empty$files, 0L)
     expect_length(empty$unreadable, 0L)
 
   })
@@ -3211,7 +3334,7 @@ describe("evaluate() - tuning-settings provenance", {
     tmpdir <- ck$dir
     first  <- ck$value$first
 
-    expect_true(all(vapply(first$evaluation$results$settings, `[[`, logical(1), "isolate")))
+    expect_true(all(first$evaluation$scoring$settings$isolate))
 
     err <- tryCatch(
       suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L,
@@ -3225,9 +3348,9 @@ describe("evaluate() - tuning-settings provenance", {
     ## Rows written before isolation was recorded are evaluated again, as a
     ## row missing any setting is
     for (f in list.files(file.path(tmpdir, "checkpoints"), full.names = TRUE)) {
-      row <- readRDS(f)
-      row$settings[[1]]$isolate <- NULL
-      saveRDS(row, f)
+      file <- readRDS(f)
+      file$scoring$settings$isolate <- NULL
+      saveRDS(file, f)
     }
 
     template <- first$evaluation$results[1, ]
@@ -3240,7 +3363,7 @@ describe("evaluate() - tuning-settings provenance", {
     again <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = tmpdir)))
 
     expect_setequal(ran, obj$config$configs$config_id)
-    expect_true(all(vapply(again$evaluation$results$settings, `[[`, logical(1), "isolate")))
+    expect_true(all(again$evaluation$scoring$settings$isolate))
 
   })
 
@@ -3251,7 +3374,7 @@ describe("evaluate() - tuning-settings provenance", {
     tmpdir <- ck$dir
     first  <- ck$value$first
 
-    expect_identical(unique(vapply(first$evaluation$results$settings, `[[`, character(1), "tune_ranges")),
+    expect_identical(unique(first$evaluation$scoring$settings$tune_ranges),
                      "committees 1 to 25; num_comp 1 to 30")
 
     changed <- obj
@@ -3270,7 +3393,7 @@ describe("evaluate() - tuning-settings provenance", {
 
     ## The weight budget the same way, though no configuration here is an
     ## mlp: every row records it, as every row records the ranges
-    expect_true(all(vapply(first$evaluation$results$settings, `[[`, numeric(1), "max_weights") == 10000))
+    expect_true(all(first$evaluation$scoring$settings$max_weights == 10000))
 
     budget <- obj
     budget$config$tuning$max_weights <- 20
@@ -3287,9 +3410,9 @@ describe("evaluate() - tuning-settings provenance", {
     ## Rows written before the ranges were recorded are evaluated again, as
     ## a row missing any setting is
     for (f in list.files(file.path(tmpdir, "checkpoints"), full.names = TRUE)) {
-      row <- readRDS(f)
-      row$settings[[1]]$tune_ranges <- NULL
-      saveRDS(row, f)
+      file <- readRDS(f)
+      file$scoring$settings$tune_ranges <- NULL
+      saveRDS(file, f)
     }
 
     template <- first$evaluation$results[1, ]
@@ -3312,7 +3435,7 @@ describe("evaluate() - tuning-settings provenance", {
     tmpdir <- ck$dir
     first  <- ck$value$first
 
-    expect_true(all(vapply(first$evaluation$results$settings, `[[`, numeric(1), "no_improve") == 10))
+    expect_true(all(first$evaluation$scoring$settings$no_improve == 10))
 
     for (other in list(3L, FALSE)) {
 
@@ -3328,9 +3451,9 @@ describe("evaluate() - tuning-settings provenance", {
     }
 
     for (f in list.files(file.path(tmpdir, "checkpoints"), full.names = TRUE)) {
-      row <- readRDS(f)
-      row$settings[[1]]$no_improve <- NULL
-      saveRDS(row, f)
+      file <- readRDS(f)
+      file$scoring$settings$no_improve <- NULL
+      saveRDS(file, f)
     }
 
     template <- first$evaluation$results[1, ]
@@ -3361,7 +3484,7 @@ describe("evaluate() - tuning-settings provenance", {
 
     first <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L,
                                        control = control_horizons(output_dir = tmpdir, isolate = FALSE)))
-    expect_false("isolate" %in% names(first$evaluation$results$settings[[1]]))
+    expect_false("isolate" %in% names(first$evaluation$scoring$settings))
     expect_length(ran, 2L)
 
     resumed <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = tmpdir)))
@@ -3406,19 +3529,21 @@ describe("evaluate() - the Bayesian budget per tuned parameter", {
 ## =========================================================================
 ## The Bayesian search's stopping rule
 ## =========================================================================
-## Each row records its search's stop (bayes_stop); evaluate() counts them,
-## resumed rows included, into one line in the tree and one note on the log.
+## Each configuration's search row records its search's stop (bayes_stop);
+## evaluate() counts them, resumed configurations included, into one line in
+## the tree and one note on the log.
 
 describe("evaluate() - the Bayesian search's stopping rule", {
 
-  ## Rows as evaluate_single_config() returns them, each with the stop given
+  ## Slices as evaluate_single_config() returns them, each with the stop
+  ## given
   stopping_rows <- function(stops) {
     template <- ev60()$evaluation$results[1, ]
     function(config_row, ...) {
-      row <- mock_eval_row(template, config_row$config_id, "success")
-      row$bayes_stop <- unname(stops[config_row$config_id])
-      row$bayes_iter <- if (is.na(row$bayes_stop)) NA_integer_ else 3L
-      row
+      slice <- mock_eval_row(template, config_row$config_id, "success")
+      slice$search$bayes_stop <- unname(stops[config_row$config_id])
+      slice$search$bayes_iter <- if (is.na(slice$search$bayes_stop)) NA_integer_ else 3L
+      slice
     }
   }
 
@@ -3437,7 +3562,7 @@ describe("evaluate() - the Bayesian search's stopping rule", {
     )
 
     expect_true(paste0("\u2502  ", line) %in% out)
-    expect_identical(ev$evaluation$results$bayes_stop, unname(stops))
+    expect_identical(ev$evaluation$search$bayes_stop, unname(stops))
 
     notes <- ev$log[ev$log$verb == "evaluate" & ev$log$type == "note", ]
     expect_identical(sum(grepl("stopped early", notes$message, fixed = TRUE)), 1L)
@@ -3559,18 +3684,18 @@ describe("evaluate() - plsr on PCA scores", {
 
 describe("evaluate() - the configurations' warnings and failures on the log", {
 
-  ## Each row as evaluate_single_config() returns it: its unit's records on
-  ## it, a substitution warning among them, and another package's warning,
-  ## which stays on the row
+  ## Each slice as evaluate_single_config() returns it: its unit's records
+  ## on it, a substitution warning among them, and another package's
+  ## warning, which stays in its notes
   warning_runner <- function(template) {
     function(config_row, ...) {
-      id  <- config_row$config_id
-      row <- mock_eval_row(template, id, "success", warnings = "Kept the grid's choice.")
-      attr(row, "unit_records") <- run_unit({
+      id    <- config_row$config_id
+      slice <- mock_eval_row(template, id, "success", warnings = "Kept the grid's choice.")
+      attr(slice, "unit_records") <- run_unit({
         warn_in_unit("substitution", "Kept the grid's choice.")
         warning("ranger warned")
       }, "configuration", id)$records
-      row
+      slice
     }
   }
 
@@ -3600,9 +3725,11 @@ describe("evaluate() - the configurations' warnings and failures on the log", {
     expect_match(row$message, "Kept the grid's choice. In 2 configurations", fixed = TRUE)
     expect_identical(subs[[1]]$log, row)
 
-    ## Not on the results, and in the checkpoint, for a resumed run to raise
+    ## Not on the tables, and in the checkpoint's slice, for a resumed run
+    ## to raise
     expect_null(attr(ev$evaluation$results, "unit_records"))
-    expect_true("Kept the grid's choice." %in% attr(readRDS(file.path(dir, "checkpoints", "cfg_001.rds")), "unit_records")$message)
+    expect_true("Kept the grid's choice." %in%
+                  attr(readRDS(file.path(dir, "checkpoints", "cfg_001.rds"))$slice, "unit_records")$message)
 
   })
 
@@ -3624,7 +3751,7 @@ describe("evaluate() - the configurations' warnings and failures on the log", {
     expect_match(conditionMessage(subs[[1]]), "Kept the grid's choice.", fixed = TRUE)
 
     expect_identical(topic_rows(again$value, "substitution"), topic_rows(first$value, "substitution"))
-    expect_identical(again$value$evaluation$results$warnings, first$value$evaluation$results$warnings)
+    expect_identical(again$value$evaluation$notes, first$value$evaluation$notes)
 
   })
 
@@ -3639,9 +3766,9 @@ describe("evaluate() - the configurations' warnings and failures on the log", {
 
     ## cfg_002's checkpoint as one written without its records
     path <- file.path(dir, "checkpoints", "cfg_002.rds")
-    row  <- readRDS(path)
-    attr(row, "unit_records") <- NULL
-    saveRDS(row, path)
+    file <- readRDS(path)
+    attr(file$slice, "unit_records") <- NULL
+    saveRDS(file, path)
 
     local_mocked_bindings(evaluate_single_config = function(...) stop("a configuration ran"))
     again <- collect_warnings(evaluate(obj, seed = 42L, control = control_horizons(output_dir = dir)))
@@ -3652,13 +3779,15 @@ describe("evaluate() - the configurations' warnings and failures on the log", {
 
   })
 
-  it("says which configurations failed in one partial_failure warning, with each distinct cause", {
+  it("says which configurations failed in one partial_failure warning, with each distinct cause from their error notes", {
 
     template <- ev60()$evaluation$results[1, ]
 
+    ## A failed configuration's warning is a note of its own, not a cause
     rows <- list(
       cfg_001 = mock_eval_row(template, "cfg_001", "success"),
-      cfg_002 = mock_eval_row(template, "cfg_002", "failed", error = "Grid search failed: mocked {cause}"),
+      cfg_002 = mock_eval_row(template, "cfg_002", "failed", error = "Grid search failed: mocked {cause}",
+                              warnings = "An engine warned before it failed."),
       cfg_003 = mock_eval_row(template, "cfg_003", "failed", error = "Grid search failed: mocked {cause}")
     )
 
@@ -3678,6 +3807,8 @@ describe("evaluate() - the configurations' warnings and failures on the log", {
     expect_match(row$message, "2 of 3 configurations failed, so the evaluation holds the rest.",
                  fixed = TRUE)
     expect_match(row$message, "Grid search failed: mocked {cause} (cfg_002, cfg_003)", fixed = TRUE)
+    expect_no_match(row$message, "An engine warned", fixed = TRUE)
+    expect_true("An engine warned before it failed." %in% ev$evaluation$notes$note)
 
   })
 
@@ -3736,11 +3867,11 @@ describe("evaluate() - the configurations' warnings and failures on the log", {
       ))
     }
 
-    kept <- run(TRUE)
+    kept <- error_note(run(TRUE))
     expect_identical(kept$class, "simpleError")
     expect_type(kept$trace[[1]], "character")
 
-    expect_null(run(FALSE)$trace[[1]])
+    expect_null(error_note(run(FALSE))$trace[[1]])
 
   })
 
@@ -3760,11 +3891,11 @@ describe("evaluate() - the circuit breaker", {
       id <- config_row$config_id
       ran$ids <- c(ran$ids, id)
       if (id %in% succeed) return(mock_eval_row(template, id, "success"))
-      row <- mock_eval_row(template, id, "failed", error = paste0(
+      slice <- mock_eval_row(template, id, "failed", error = paste0(
         if (id %in% differ) "Grid search failed: " else "Recipe building failed: ",
         "no recipe for ", id, " at ", nchar(id) * 7, " rows"))
-      row$class <- "simpleError"
-      row
+      slice$notes$class[slice$notes$type == "error"] <- "simpleError"
+      slice
     }
   }
 
@@ -3783,7 +3914,7 @@ describe("evaluate() - the circuit breaker", {
 
     expect_true(inherits(err, "horizons_error_run"))
     expect_identical(ran$ids, c("cfg_001", "cfg_002", "cfg_003"))
-    expect_identical(err$results$config_id, c("cfg_001", "cfg_002", "cfg_003"))
+    expect_identical(err$results$results$config_id, c("cfg_001", "cfg_002", "cfg_003"))
     expect_match(conditionMessage(err), "The first 3 configurations to run all failed the same way, across 2 models",
                  fixed = TRUE)
     expect_match(conditionMessage(err), "breaker = FALSE", fixed = TRUE)
@@ -3911,17 +4042,17 @@ describe("evaluate() - the circuit breaker", {
 
   })
 
-  it("is disarmed by a success, and its held rows are checkpointed then", {
+  it("is disarmed by a success, and the configurations it held are checkpointed then", {
 
     template <- ev60()$evaluation$results[1, ]
     ran      <- new.env()
     written  <- character(0)
-    real     <- write_checkpoint_row
+    real     <- write_checkpoint
     local_mocked_bindings(
       evaluate_single_config = failing_runner(template, ran, succeed = "cfg_003"),
-      write_checkpoint_row   = function(row, checkpoint_dir) {
-        written <<- c(written, row$config_id)
-        real(row, checkpoint_dir)
+      write_checkpoint       = function(slice, scoring, checkpoint_dir) {
+        written <<- c(written, slice$results$config_id)
+        real(slice, scoring, checkpoint_dir)
       }
     )
 
@@ -3933,7 +4064,7 @@ describe("evaluate() - the circuit breaker", {
     expect_identical(ev$evaluation$best_config, "cfg_003")
     expect_length(list.files(file.path(dir, "checkpoints")), 5L)
 
-    ## Each row is written once, in the order run: the held rows go with the
+    ## Each is written once, in the order run: the held ones go with the
     ## success that disarms the breaker, and not again when the loop ends
     expect_identical(written, sprintf("cfg_%03d", 1:5))
 
@@ -3971,7 +4102,7 @@ describe("evaluate() - the circuit breaker", {
 
     expect_false(inherits(err, "horizons_error_systemic"))
     expect_length(ran$ids, 3L)
-    expect_identical(err$results$config_id, c("cfg_001", "cfg_002", "cfg_003"))
+    expect_identical(err$results$results$config_id, c("cfg_001", "cfg_002", "cfg_003"))
     expect_length(list.files(file.path(dir, "checkpoints")), 3L)
 
   })
@@ -3988,9 +4119,9 @@ describe("evaluate() - the circuit breaker", {
     })
 
     expect_s3_class(caught[[1]], "horizons_error_systemic")
-    expect_identical(caught[[1]]$results$config_id, sprintf("cfg_%03d", 1:3))
+    expect_identical(caught[[1]]$results$results$config_id, sprintf("cfg_%03d", 1:3))
     expect_s3_class(caught[[2]], "horizons_error_all_configs_failed")
-    expect_identical(caught[[2]]$results$config_id, sprintf("cfg_%03d", 1:5))
+    expect_identical(caught[[2]]$results$results$config_id, sprintf("cfg_%03d", 1:5))
 
   })
 
@@ -4004,7 +4135,7 @@ describe("evaluate() - the circuit breaker", {
                                                   control = control_horizons(breaker = 4L))),
                         class = "horizons_error_systemic")
     expect_length(ran$ids, 4L)
-    expect_length(err$results$config_id, 4L)
+    expect_length(err$results$results$config_id, 4L)
 
   })
 
@@ -4071,12 +4202,14 @@ describe("evaluate() - the circuit breaker on a grid of models, preprocessing me
     dir  <- withr::local_tempdir()
     ev   <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L,
                                       control = control_horizons(output_dir = dir, verbose = FALSE)))
-    rows <- ev$evaluation$results
-    cars <- endsWith(rows$config_id, "_cars")
+    rows   <- ev$evaluation$results
+    cars   <- endsWith(rows$config_id, "_cars")
+    errors <- config_errors(ev$evaluation)
 
     expect_identical(rows$status[cars], rep("failed", 6L))
-    expect_length(unique(rows$error_message[cars]), 1L)
-    expect_match(rows$error_message[cars][1], "CARS found no fold to score its subsets on", fixed = TRUE)
+    expect_setequal(errors$config_id, rows$config_id[cars])
+    expect_length(unique(errors$error_message), 1L)
+    expect_match(errors$error_message[1], "CARS found no fold to score its subsets on", fixed = TRUE)
     expect_identical(rows$status[!cars], rep("success", 6L))
     expect_length(list.files(file.path(dir, "checkpoints")), 12L)
 
@@ -4108,7 +4241,7 @@ describe("evaluate() - the circuit breaker on a grid of models, preprocessing me
     ## lightgbm's four, then rf's first, where a rule on two models alone
     ## stops too: the selection varies fastest and the model slowest
     expect_identical(ran, obj$config$configs$config_id[1:5])
-    expect_identical(err$results$config_id, obj$config$configs$config_id[1:5])
+    expect_identical(err$results$results$config_id, obj$config$configs$config_id[1:5])
     expect_match(gsub("\\s+", " ", conditionMessage(err)),
                  "The first 5 configurations to run all failed the same way, across 2 models, 2 preprocessing methods and 2 feature selections, so `evaluate()` stopped rather than run the other 7.",
                  fixed = TRUE)
@@ -4225,8 +4358,7 @@ describe("evaluate() - threads on a run in this session (#114)", {
     ## chose
     expect_fits_nontrivial(one)
 
-    cols <- setdiff(names(one$evaluation$results), "runtime_secs")
-    expect_identical(two$evaluation$results[cols], one$evaluation$results[cols])
+    expect_identical(scored_tables(two), scored_tables(one))
 
   })
 
@@ -4250,12 +4382,11 @@ describe("evaluate() - an isolated fit's process that dies", {
     local_dying_fits(function(i) i == 2L)
 
     before <- connected_daemons()
-    ev     <- with_deadline(suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 2), seed = 42L)), 300)
-    res    <- ev$evaluation$results
+    res    <- with_deadline(suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 2), seed = 42L)), 300)$evaluation
 
-    expect_identical(res$status, c("success", "failed"))
-    expect_identical(res$class[2], "horizons_error_process_died")
-    expect_match(res$error_message[2],
+    expect_identical(res$results$status, c("success", "failed"))
+    expect_identical(error_note(res, res$results$config_id[2])$class, "horizons_error_process_died")
+    expect_match(error_of(res, res$results$config_id[2]),
                  paste("^Grid search failed:", PROCESS_DIED, "a Cubist fit ended without returning its result"))
     expect_identical(connected_daemons(), before)
 
@@ -4279,11 +4410,11 @@ describe("evaluate() - an isolated fit's process that dies", {
     obj <- make_eval_object(n = 60, n_configs = 2)
     obj$config$tuning$bayesian_iter <- 2L
 
-    res <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, prune = FALSE)), 300)$evaluation$results
+    res <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, prune = FALSE)), 300)$evaluation
 
-    expect_identical(res$status, c("success", "failed"))
-    expect_identical(res$class[2], "horizons_error_process_died")
-    expect_match(res$error_message[2], paste("^Bayesian search failed:", PROCESS_DIED))
+    expect_identical(res$results$status, c("success", "failed"))
+    expect_identical(error_note(res, res$results$config_id[2])$class, "horizons_error_process_died")
+    expect_match(error_of(res, res$results$config_id[2]), paste("^Bayesian search failed:", PROCESS_DIED))
 
     ## Under debug, which stops at the first failure, the death is the reason
     ## given, not a candidate dropped with no record of why
@@ -4308,10 +4439,10 @@ describe("evaluate() - an isolated fit's process that dies", {
     obj$config$configs$model <- c("cubist", "rf")
     obj$config$tuning$bayesian_iter <- 2L
 
-    res <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, prune = FALSE)), 300)$evaluation$results
+    res <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, prune = FALSE)), 300)$evaluation
 
-    expect_identical(res$status, c("failed", "success"))
-    expect_identical(res$class[1], "horizons_error_process_died")
+    expect_identical(res$results$status, c("failed", "success"))
+    expect_identical(error_note(res, res$results$config_id[1])$class, "horizons_error_process_died")
 
   })
 
@@ -4351,11 +4482,11 @@ describe("evaluate() - an isolated fit's process that dies", {
 
     res <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, prune = FALSE,
       control = control_horizons(allow_par = TRUE, workers_per_config = 2L)
-    )), 600)$evaluation$results
+    )), 600)$evaluation
 
-    expect_identical(res$status, c("success", "failed"))
-    expect_identical(res$class[2], "horizons_error_process_died")
-    expect_match(res$error_message[2], paste("^Bayesian search failed:", PROCESS_DIED))
+    expect_identical(res$results$status, c("success", "failed"))
+    expect_identical(error_note(res, res$results$config_id[2])$class, "horizons_error_process_died")
+    expect_match(error_of(res, res$results$config_id[2]), paste("^Bayesian search failed:", PROCESS_DIED))
 
   })
 
@@ -4392,7 +4523,7 @@ describe("evaluate() - a worker's death", {
     expect_match(msg, "A mirai daemon stopped while `evaluate()` was running", fixed = TRUE)
     expect_match(msg, "Fewer mirai daemons were connected after the work than before it", fixed = TRUE)
     expect_match(msg, "in this error's results field", fixed = TRUE)
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(err$results$results$config_id, "cfg_001")
     ## No unit error to chain to: the configuration's row came back
     expect_null(err$parent)
     expect_length(gregexpr("A mirai daemon stopped while", msg, fixed = TRUE)[[1]], 1L)
@@ -4432,11 +4563,8 @@ describe("evaluate() - a worker's death", {
     ## Chained to the unit's error
     expect_match(conditionMessage(err$parent), "Argument 1 must be a data frame", fixed = TRUE)
 
-    one <- create_failed_result("cfg_001", "failed")
-
-    expect_identical(nrow(err$results), 0L)
-    expect_identical(names(err$results), names(one))
-    expect_identical(vapply(err$results, typeof, character(1)), vapply(one, typeof, character(1)))
+    ## The tables, every one present and typed, with no configuration in them
+    expect_identical(err$results, empty_tables())
 
   })
 
@@ -4473,7 +4601,7 @@ describe("evaluate() - a worker's death", {
       err <- expect_error(run(left), class = "horizons_error_no_daemons")
 
       expect_s3_class(err, "horizons_error_systemic")
-      expect_identical(err$results$config_id, "cfg_001")
+      expect_identical(err$results$results$config_id, "cfg_001")
       msg <- gsub("\\s+", " ", conditionMessage(err))
       expect_match(msg, "`maxtasks` tasks, or past `idletime` or `walltime`", fixed = TRUE)
       expect_match(msg, "`evaluate()` spends one task on each daemon checking it before the run", fixed = TRUE)
@@ -4526,7 +4654,7 @@ describe("evaluate() - a worker's death", {
     msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(msg, "Fewer mirai daemons were connected after the work than before it", fixed = TRUE)
     expect_length(gregexpr("A mirai daemon stopped while", msg, fixed = TRUE)[[1]], 1L)
-    expect_identical(nrow(err$results), 0L)
+    expect_identical(nrow(err$results$results), 0L)
 
   })
 
@@ -4582,7 +4710,7 @@ describe("evaluate() - a worker's death", {
     expect_match(msg, "A mirai daemon stopped", fixed = TRUE)
     expect_match(msg, "Fewer mirai daemons were connected after the work than before it", fixed = TRUE)
     ## The configuration's row, the search cut short, was never kept
-    expect_identical(nrow(err$results), 0L)
+    expect_identical(nrow(err$results$results), 0L)
     expect_length(list.files(file.path(dir, "checkpoints")), 0L)
 
   })
@@ -4690,8 +4818,8 @@ describe("evaluate() - a package missing where a configuration ran", {
     expect_identical(class(err)[1], "horizons_error_systemic")
     expect_s3_class(err$parent, "horizons_error_missing_package")
     expect_true(rlang::cnd_inherits(err, "packageNotFoundError"))
-    expect_identical(err$results$config_id, "cfg_001")
-    expect_identical(err$results$status, "success")
+    expect_identical(err$results$results$config_id, "cfg_001")
+    expect_identical(err$results$results$status, "success")
 
     msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(msg, "A package `evaluate()` needs is not installed where its work ran", fixed = TRUE)
@@ -4725,9 +4853,9 @@ describe("evaluate() - the ranking report when configurations whose search was s
 
   rows_with <- function(template, statuses, cv_ccc) {
     rows <- Map(function(id, status, ccc) {
-      row <- mock_eval_row(template, id, status)
-      row$cv_ccc <- ccc
-      row
+      slice <- mock_eval_row(template, id, status)
+      slice$metrics$.estimate[slice$metrics$set == "cv" & slice$metrics$.metric == "ccc"] <- ccc
+      slice
     }, sprintf("cfg_%03d", seq_along(statuses)), statuses, cv_ccc)
     stats::setNames(rows, sprintf("cfg_%03d", seq_along(statuses)))
   }
@@ -4750,7 +4878,7 @@ describe("evaluate() - the ranking report when configurations whose search was s
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
     msg <- gsub("\\s+", " ", conditionMessage(skipped[[1]]))
-    expect_match(msg, "1 succeeded, but none has a cv_ccc value.", fixed = TRUE)
+    expect_match(msg, "1 succeeded, but none has a cross-validated CCC.", fixed = TRUE)
     expect_match(msg, "1 configuration whose Bayesian search was skipped has one, but those are ranked only when none succeeded.",
                  fixed = TRUE)
     expect_match(msg, "Rank by a metric the results hold: `fit(metric = )`, or `evaluate(metric = )` to tune by it too, with one of",
@@ -4760,7 +4888,7 @@ describe("evaluate() - the ranking report when configurations whose search was s
 
     ## fit() refuses it the same way, and suggests only a metric that ranks
     err <- expect_error(fit(ev, metric = "ccc", compute_uq = FALSE, compute_ad = FALSE),
-                        "1 succeeded, but none has a cv_ccc value.", fixed = TRUE)
+                        "1 succeeded, but none has a cross-validated CCC.", fixed = TRUE)
     fit_msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(fit_msg, "fit(x, metric = )", fixed = TRUE)
     expect_no_match(fit_msg, "\"ccc\"", fixed = TRUE)
@@ -4770,7 +4898,7 @@ describe("evaluate() - the ranking report when configurations whose search was s
   it("suggests no metric the outcome range refuses: rrmse under a range with a negative lower bound", {
 
     template <- ev60()$evaluation$results[1, ]
-    results  <- dplyr::bind_rows(rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6)))
+    results  <- bind_slices(rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6)))
     how      <- "`fit(x, metric = )`"
 
     expect_identical(
@@ -4797,7 +4925,7 @@ describe("evaluate() - the ranking report when configurations whose search was s
 
     skipped <- Filter(function(w) inherits(w, "horizons_warning_skipped"), got$warnings)
     expect_length(skipped, 1L)
-    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cv_ccc value.",
+    expect_match(conditionMessage(skipped[[1]]), "1 configuration left out of the ranking, with no cross-validated CCC.",
                  fixed = TRUE)
     expect_identical(ev$log$ids[ev$log$topic %in% "skipped"][[1]], "cfg_001")
 
@@ -4869,10 +4997,7 @@ cache_run <- function(obj, dir = NULL, ...) {
 }
 
 ## The configurations' results, without what varies from run to run
-cache_rows <- function(ev) {
-  r <- ev$evaluation$results
-  r[, setdiff(names(r), "runtime_secs")]
-}
+cache_rows <- function(ev) scored_tables(ev)
 
 ## The uninterrupted run into an output_dir, and what it left there
 build_cache_base <- function() {
@@ -4949,12 +5074,10 @@ describe("evaluate() - each fold's prep built once per run", {
     expect_identical(list.files(tempdir(), recursive = TRUE, all.files = TRUE), before)
 
     ## Each configuration that shares a prep, run on its own on the same
-    ## folds, preps its own with the run's code and gives the same row
+    ## folds, preps its own with the run's code and gives the same results
     for (id in paste0("cfg_", c("enet_corr", "plsr_corr", "enet_pca", "enet_plog"))) {
       alone <- do.call(real, utils::modifyList(args[[id]], list(fold_entries = NULL)))
-      kept  <- rows[[id]]
-      alone$runtime_secs <- kept$runtime_secs <- NULL
-      expect_identical(alone, kept, label = id)
+      expect_identical(scored_slice(alone), scored_slice(rows[[id]]), label = id)
     }
 
   })
@@ -5105,7 +5228,7 @@ describe("evaluate() - each fold's prep built once per run", {
     expect_identical(ran, 0L)
     expect_match(cli::ansi_strip(conditionMessage(err)), "could not write to", fixed = TRUE)
     expect_match(cli::ansi_strip(conditionMessage(err)), names[2], fixed = TRUE)
-    expect_identical(nrow(err$results), 0L)
+    expect_identical(nrow(err$results$results), 0L)
 
   })
 

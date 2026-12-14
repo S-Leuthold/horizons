@@ -20,8 +20,8 @@
 #'   `"rrmse"`, `"rsq_trad"`, `"ccc"`, `"rpd"`, `"mae"` (see "Metrics").
 #'   The Bayesian search optimizes it, the candidate best on it is kept, and
 #'   the configurations are ranked by its cross-validated value at those
-#'   hyperparameters (`evaluation$results$cv_<metric>`); the test-set
-#'   columns are reported but never used for selection, so they remain
+#'   hyperparameters (its `"cv"` row in `evaluation$metrics`); the test-set
+#'   values are reported but never used for selection, so they remain
 #'   honest held-out estimates.
 #'   It is recorded as `evaluation$rank_metric`, and [fit()] ranks by it
 #'   unless given another. The prune gate reads RPD whatever it is. Default
@@ -34,8 +34,9 @@
 #'   model's whole search space (always for plsr, whose components share one
 #'   fit, and for any small space of whole numbers). Either way, whether each
 #'   config fell below the threshold is recorded in
-#'   `evaluation$results$below_prune_threshold` (with the threshold in
-#'   `prune_threshold`), and `fit()` warns when every member it fits did.
+#'   `evaluation$search$below_prune_threshold` (with the threshold in
+#'   `evaluation$scoring$settings$prune_threshold`), and `fit()` warns when
+#'   every member it fits did.
 #'   Default TRUE.
 #' @param prune_threshold Numeric. RPD threshold for pruning. Configs with
 #'   grid-search RPD below this value skip Bayesian optimization but still
@@ -65,10 +66,10 @@
 #'
 #' @section Metrics:
 #' Each configuration is scored on six metrics, on the outcome's original
-#' scale: on the test set (`evaluation$results$<metric>`) and as the mean
-#' over the cross-validation folds at its chosen hyperparameters
-#' (`cv_<metric>`). [fit()]'s members and [ensemble()] are scored on the
-#' same six.
+#' scale: on the test set and as the mean over the cross-validation folds at
+#' its chosen hyperparameters, each a row of `evaluation$metrics` (`set`
+#' `"test"` and `"cv"`; see "The results tables"). [fit()]'s members and
+#' [ensemble()] are scored on the same six.
 #'
 #' * `rmse`: the root mean squared error. Lower is better.
 #' * `rrmse`: the RMSE as a percentage of the mean measured value. Lower is
@@ -101,28 +102,80 @@
 #' configurations. The prune gate (`prune_threshold`) and [fit()]'s
 #' CV-above-test check read RPD whatever `metric` is.
 #'
+#' @section The results tables:
+#' `evaluate()` records its results as six tables on the `evaluation` slot,
+#' each keyed by `config_id` and holding `outcome`, the outcome column's
+#' name:
+#'
+#' * `results`: one row per configuration, with its `status` and
+#'   `runtime_secs`. `status` is `"success"` (scored, its search run),
+#'   `"search_skipped"` (scored, its Bayesian search skipped because its best
+#'   grid RPD fell below `prune_threshold`), `"failed"` (see "Failed
+#'   configurations") or, on [fit()]'s cold start, `"not_evaluated"`.
+#' * `metrics`: twelve rows for each scored configuration, a
+#'   cross-validated (`set` `"cv"`) and a test-set (`"test"`) row for each
+#'   metric (`.metric`, `.estimate`), and none for one that was not. A
+#'   cross-validated row is the mean over the folds at the chosen
+#'   hyperparameters, with its standard error (`std_err`); a test-set row is
+#'   one reading, with none. A value that is not defined is a row with
+#'   `.estimate` `NA`. `group` is `NA` on every row: each reading is pooled
+#'   over the rows it was scored on.
+#' * `params`: every tuned hyperparameter of every candidate the search
+#'   scored (`candidate`, `parameter`, and `value`, a double whatever the
+#'   parameter's type), with `chosen` `TRUE` on the candidate whose
+#'   hyperparameters were kept.
+#' * `search`: one row per configuration: `below_prune_threshold` (the
+#'   prune gate's reading, `NA` when it did not run), and `bayes_iter` and
+#'   `bayes_stop` (see "The Bayesian search's stopping rule").
+#' * `notes`: one row per error, distinct warning and explanatory note of a
+#'   configuration: its `type` (`"error"`, `"warning"`, or `"note"` for a
+#'   line horizons writes to explain a value or a count), its root `class`
+#'   (`NA` for a note, and for a warning known only from tune's record of
+#'   it), its text (`note`), how often it arrived (`n`) and, for an error
+#'   under `control_horizons(keep_traces = TRUE)`, its backtrace (`trace`).
+#'   The progress tree shows a configuration's warnings capped at the five
+#'   most frequent; `notes` holds every one.
+#' * `candidates`: every candidate the search scored, six rows each: its
+#'   number within the configuration (`candidate`: the grid's candidates in
+#'   order, then the Bayesian iterations'), its Bayesian iteration (`iter`,
+#'   0 for the grid), each metric's cross-validated `mean` and `std_err` over
+#'   the folds it has a value on (`n`), and `chosen`. A candidate scored on
+#'   fewer folds than were drawn is kept, with its `n`, though it takes no
+#'   part in the choice.
+#'
+#' `evaluation$scoring` records once what every configuration was scored
+#' under: the scoring `schema`, the `settings` (see "Checkpoints") and the
+#' training rows' fingerprint (`data`).
+#'
 #' @section The Bayesian search's stopping rule:
 #' Each configuration's Bayesian search stops once `no_improve` iterations in
 #' a row have not improved on its best (`control_horizons(no_improve = )`,
 #' default 10), tune's own rule. `evaluate()` says how many searches stopped
-#' early, in its tree and as a note on the object's log, and each row records
-#' the iterations its search began (`bayes_iter`) and why it ended
-#' (`bayes_stop`: `"no_improve"`; `"completed"` when every iteration asked
-#' for ran; or `"stopped_on_error"` when an error ended it and the
-#' iterations it finished were kept; both `NA` when no search ran).
+#' early, in its tree and as a note on the object's log, and
+#' `evaluation$search` records for each configuration the iterations its
+#' search began (`bayes_iter`) and why it ended (`bayes_stop`:
+#' `"no_improve"`; `"completed"` when every iteration asked for ran; or
+#' `"stopped_on_error"` when an error ended it and the iterations it
+#' finished were kept; both `NA` when no search ran).
 #' `no_improve = FALSE` runs
 #' every iteration. The limit changes what a run computes, so a checkpoint
 #' searched under another is not resumed.
 #'
 #' @section Checkpoints:
-#' With `control_horizons(output_dir = )`, each config's result is
+#' With `control_horizons(output_dir = )`, each config's results are
 #'   written to `<output_dir>/checkpoints/<config_id>.rds` as it finishes, and
-#'   a rerun into the same directory resumes from those files. It raises
+#'   a rerun into the same directory resumes from those files. A file holds
+#'   its checkpoint format (`CHECKPOINT_FORMAT`, 2 since 0.14.0), the
+#'   configuration's rows of the results tables, and the run's `scoring`
+#'   record. The format is read first: a file written by horizons 0.13.0 or
+#'   earlier (format 1, one result row with no format marker), or by a later
+#'   version in a later format, is dropped and its configuration evaluated
+#'   again, with a line in the progress tree. It raises
 #'   again the warnings the resumed configs raised when they ran, and
 #'   records them and their notes on the `log`, as a run from the start
-#'   would; another package's warnings stay on each row's `warnings`. A
-#'   parallel run needs none, but without one it checkpoints nothing (see
-#'   "Parallelism" for the files its daemons read). A resumed row must have been scored on
+#'   would; another package's warnings stay in each configuration's `notes`.
+#'   A parallel run needs none, but without one it checkpoints nothing (see
+#'   "Parallelism" for the files its daemons read). A resumed configuration must have been scored on
 #'   this run's training data (the outcome, the sample ids, which columns hold
 #'   the `id`, `outcome` and `predictor` roles, and the outcome and predictor
 #'   values) and tuned with this run's settings
@@ -134,8 +187,8 @@
 #'   (`response_threshold`, `NA` when none was requested) and, when the grid
 #'   has a `cubist` configuration, `control_horizons(isolate = )`, which
 #'   decides its scores (see "Isolated fits"); either mismatch aborts,
-#'   naming what differs. A row that does not record a setting this run
-#'   records, written by an earlier version, is evaluated again. A run left
+#'   naming what differs. A checkpoint that does not record a setting this
+#'   run records, written by an earlier version, is evaluated again. A run left
 #'   to draw its seed from the session draws another in a new session, so
 #'   its split moves: the refusal then names the seed the checkpoints were
 #'   tuned with, to pass as `seed =`.
@@ -161,16 +214,16 @@
 #'   write to
 #'   `output_dir` that fails (the directory, the manifest, a checkpoint, the
 #'   configs' data or a fold's preparation) stops the run with
-#'   `horizons_error_systemic`, naming the directory, the rows finished so
-#'   far as its `results`, at any width: this session writes every
-#'   checkpoint, as each configuration's row comes back from its daemon. The
-#'   ranking `metric` is not checked, since
-#'   every row carries all six cross-validated metrics. A row scored under an
+#'   `horizons_error_systemic`, naming the directory, the tables of the
+#'   configurations finished so far as its `results`, at any width: this
+#'   session writes every checkpoint, as each configuration comes back from
+#'   its daemon. A checkpoint scored under an
 #'   earlier scoring schema, or recording less of the training data and
 #'   settings than this run does, was written by an earlier version: it is
-#'   dropped and its config re-evaluated. Rows for configs no longer in the
-#'   grid are dropped; a file that cannot be used is a note in the object's
-#'   `log` and a line in the progress tree, and its config is re-evaluated.
+#'   dropped and its config re-evaluated. Checkpoints for configs no longer
+#'   in the grid are dropped; a file that cannot be used is a note in the
+#'   object's `log` and a line in the progress tree, and its config is
+#'   re-evaluated.
 #'
 #' @section Parallelism:
 #' With `control_horizons(allow_par = TRUE)`, `evaluate()` runs on the
@@ -274,8 +327,8 @@
 #' session gives them, so they must share its file system: true of local
 #' daemons, and daemons on another machine need an `output_dir` on a file
 #' system shared at that path. A daemon that cannot read a file stops the
-#' run with `horizons_error_systemic`, the rows finished so far as its
-#' `results`. The data file is removed when `evaluate()` returns or stops.
+#' run with `horizons_error_systemic`, the tables of the configurations
+#' finished so far as its `results`. The data file is removed when `evaluate()` returns or stops.
 #' At the full width each fold preparation's task carries its rows, and no
 #' file is written but those `output_dir` keeps. Without an `output_dir`
 #' and with no configuration sent to the daemons the preparations are held
@@ -335,8 +388,9 @@
 #' tune's folds run on the daemons, two more for each Bayesian search of a
 #' model whose fits are isolated, one before the search and one after.
 #'
-#' A daemon that dies stops the run with `horizons_error_systemic`, the rows
-#' finished so far as its `results` (and in `output_dir`): when its
+#' A daemon that dies stops the run with `horizons_error_systemic`, the
+#' tables of the configurations finished so far as its `results` (and in
+#' `output_dir`): when its
 #' configuration's task comes back as mirai's `errorValue` 19, and at the
 #' full width when fewer daemons are connected after a configuration than
 #' before it, since tune reads a death as a failure of its own. That count
@@ -345,8 +399,8 @@
 #' it, it narrows the dispatch. When work remains and no daemon is
 #' connected, or at the full width fewer than two as a configuration starts
 #' (tune would run it sequentially), the run stops with
-#' `horizons_error_no_daemons` (also `horizons_error_systemic`), the rows so
-#' far as its `results`: mirai does not start again a daemon that exits
+#' `horizons_error_no_daemons` (also `horizons_error_systemic`), the tables
+#' so far as its `results`: mirai does not start again a daemon that exits
 #' under those settings, so set daemons without them for a long run, or
 #' launch more with `mirai::launch_local()`. Two waits are tune's, not
 #' `evaluate()`'s: a pool whose daemons all exit during one of tune's calls
@@ -356,17 +410,17 @@
 #' does not name the package (below the full width it stops the run as
 #' systemic). An inner daemon that stops while its configuration runs
 #' (killed for memory, say) does not stop the run: the configuration runs
-#' again on its own daemon, without inner daemons, once, which gives the row
-#' the group would have given; its `w` daemons stay held until it ends, the
+#' again on its own daemon, without inner daemons, once, which gives the
+#' results the group would have given; its `w` daemons stay held until it ends, the
 #' `log` notes it, with what the system counted of the cause (below), the
 #' progress tree's summary says how many ran again, and
 #' `evaluation$layout$reruns` counts them.
 #'
 #' When configurations on the daemons stop, by an error, an interrupt or a
 #' stop of `evaluate()`'s own, it cancels the configurations still running.
-#' Each configuration's checkpoint is written in this session as its row
-#' comes back, so one the stop cancels writes nothing, and one whose row had
-#' not come back yet is evaluated again by a resumed run; a checkpoint is
+#' Each configuration's checkpoint is written in this session as the
+#' configuration comes back, so one the stop cancels writes nothing, and one
+#' that had not come back yet is evaluated again by a resumed run; a checkpoint is
 #' written whole or not at all, so one an interrupt reaches mid-write is
 #' either complete or absent. A run stopped while its fold preparations run
 #' cancels those still running the same way, at any width; a canceled one
@@ -381,7 +435,7 @@
 #' mirai's dispatcher, which mirai keeps unless `dispatcher = FALSE` is set.
 #' On daemons set that way the run goes as asked, but each configuration
 #' goes to the next daemon in turn as it is sent, free or not, and those
-#' running when the run stops go on to their end, their rows not kept (no
+#' running when the run stops go on to their end, their results not kept (no
 #' checkpoint is written for them, so a resumed run evaluates them again),
 #' while those queued behind them end as they start, since the configs'
 #' data are gone. `evaluate()` warns of it once, with class
@@ -394,8 +448,8 @@
 #' mirai relays no warning, message or output from a task. What a
 #' configuration's unit records on a daemon reaches the `log` as on the
 #' sequential path, and a warning raised in its task before the unit runs
-#' (while the configuration's packages load, say) is kept on the
-#' configuration's `warnings`, with the unit's. Messages and printed output
+#' (while the configuration's packages load, say) is kept in the
+#' configuration's `notes`, with the unit's. Messages and printed output
 #' are not relayed, and a warning raised while a daemon loads horizons
 #' itself is dropped.
 #'
@@ -435,8 +489,8 @@
 #' in the process that asked, with their classes, so a configuration records
 #' them as it would. A fit's process that ends without its result (killed,
 #' most often for memory) fails its configuration, whatever fold or stage it
-#' was, with `error_message` saying so, and that memory ran out when the
-#' system counted it (see "Parallelism"), and `class`
+#' was, its `error` note saying so, and that memory ran out when the
+#' system counted it (see "Parallelism"), with `class`
 #' `horizons_error_process_died`, and the run goes on, since no daemon died.
 #' `control_horizons(isolate = FALSE)`, or `options(horizons.isolate =
 #' FALSE)`, fits them in the process that runs the configuration instead;
@@ -467,10 +521,11 @@
 #' engine or feature-selection step needs a package that is not installed,
 #' naming each package and what needs it (`horizons_error_missing_package`).
 #' Each configuration runs as one unit. A failure in any of its steps fails
-#' that configuration alone: its row has `status` `"failed"`, an
-#' `error_message` naming the step and the cause ("Grid search failed:
-#' ..."), the root `class` of the failure, and, with
-#' `control_horizons(keep_traces = TRUE)`, the backtrace as text in `trace`.
+#' that configuration alone: its `results` row has `status` `"failed"`, and
+#' its `error` row in `notes` names the step and the cause ("Grid search
+#' failed: ...") with the root `class` of the failure and, with
+#' `control_horizons(keep_traces = TRUE)`, the backtrace as text in `trace`;
+#' it has no `metrics`, `params` or `candidates` rows.
 #' Each fold's recipe is prepped once, before any configuration runs, for
 #' every configuration that reads it, so a recipe step (a feature
 #' selection's, say) that fails while a fold is prepped fails every
@@ -486,8 +541,8 @@
 #' values average 0) takes no part in the choice of hyperparameters, nor one without RPD on
 #' every fold in the prune gate, and a configuration with no grid candidate
 #' that has `metric` on every fold fails, its message naming the metric; a
-#' `cv_*` mean is kept only when it covers every fold, so every ranked value
-#' is on the same folds (#101). A
+#' cross-validated mean is kept only when it covers every fold, so every
+#' ranked value is on the same folds (#101). A
 #' configuration whose final fit on the training part fails is failed too
 #' (#102). An error that is not the
 #' configuration's own (an input or dependency error, or a bug in horizons)
@@ -497,7 +552,7 @@
 #' between them span two of the models, the transformations, the
 #' preprocessing methods and the feature selections, each of these the grid
 #' has more than one of, `evaluate()` stops with `horizons_error_systemic`,
-#' the rows so far as its `results`, and their failures are not
+#' the tables so far as its `results`, and their failures are not
 #' checkpointed. A failure that belongs to one model, one transformation,
 #' one preprocessing method or one feature selection (one selection's fold
 #' preparation, say) never stops the run, whatever order the configurations
@@ -516,7 +571,7 @@
 #' with each distinct cause. A configuration whose Bayesian search stopped
 #' early keeps the iterations it finished; one whose search failed before any
 #' iteration, or added nothing to the grid, keeps the grid's choice. Either
-#' says so in its `warnings` and is named in one
+#' says so in its `notes` and is named in one
 #' `horizons_warning_substitution`. A configuration whose feature-selection
 #' step kept every band (`horizons_warning_substitution`), confirmed nothing
 #' (`horizons_warning_quality`) or had too few bands to select from
@@ -540,15 +595,16 @@
 #' message lists the distinct error messages (the first three, each with the
 #' configs that raised it) and names any configs that were loaded from
 #' checkpoints in `output_dir` rather than run, since calling `evaluate()`
-#' again resumes them instead of re-running them. The per-config results,
-#' `error_message` included, travel on the condition as `results`, because
-#' `evaluate()` aborts before it assigns `x$evaluation`; after an uncaught
-#' abort, `rlang::last_error()$results` recovers them without re-running.
+#' again resumes them instead of re-running them. The results tables, each
+#' failure's `error` row in `notes` included, travel on the condition as
+#' `results`, because `evaluate()` aborts before it assigns `x$evaluation`;
+#' after an uncaught abort, `rlang::last_error()$results` recovers them
+#' without re-running.
 #'
 #' A failure the first configurations share across the grid (see "Failed
 #' configurations") stops the call earlier, with `horizons_error_systemic`
-#' (also `horizons_error_run`) and the rows finished so far as its
-#' `results`; with
+#' (also `horizons_error_run`) and the tables of the configurations
+#' finished so far as its `results`; with
 #' `control_horizons(breaker = FALSE)` every configuration runs and the call
 #' ends in the all-failed abort instead. Both carry `results`, so a loop over
 #' subsets can catch `horizons_error_run`, tolerate a subset that fails
@@ -562,13 +618,14 @@
 #'   )
 #' })
 #'
-#' # A horizons_eval for each subset that ranked, and the results table so
+#' # A horizons_eval for each subset that ranked, and the results tables so
 #' # far for each subset that failed.
 #' failed <- runs[!vapply(runs, inherits, logical(1), "horizons_eval")]
 #' ```
 #'
-#' @return A `horizons_eval` object (inherits from `horizons_data`) with
-#'   `evaluation$results`, `evaluation$best_config`, `evaluation$split`, and
+#' @return A `horizons_eval` object (inherits from `horizons_data`) with the
+#'   results tables (see "The results tables"), `evaluation$scoring`,
+#'   `evaluation$best_config`, `evaluation$split`, and
 #'   associated metadata populated, including `evaluation$layout` (how the
 #'   run was laid out across the daemons, `NULL` when sequential or every
 #'   configuration was resumed; see
@@ -785,7 +842,7 @@ evaluate <- function(x,
   ## anything is drawn.
   if (axis$axis != "sequential") {
     check_parallel_workers("evaluate", needed_packages(configs$model, configs$feature_selection), collector,
-                           results = results_so_far(list()))
+                           results = bind_slices(list()))
   }
 
   ## Without mirai's dispatcher the configs axis runs as asked, but loses the
@@ -906,7 +963,7 @@ evaluate <- function(x,
   data_fp <- eval_data_fingerprint(train_data, role_map)
 
   ## -----------------------------------------------------------------------
-  ## Step 5c: Record the settings a result row depends on
+  ## Step 5c: Record the settings the results depend on
   ## -----------------------------------------------------------------------
   ## The data fingerprint says which rows a checkpoint was scored on, not how
   ## it was tuned: the same rows re-run with another grid_size into the same
@@ -921,32 +978,32 @@ evaluate <- function(x,
     grid_size       = tuning$grid_size,
     bayesian_iter   = tuning$bayesian_iter,
     ## The ranges searched, in one text (format_ranges()), recorded for every
-    ## row, as pca_threshold is: a row whose model tunes none of them re-runs
-    ## rather than resumes when only a range changed
+    ## configuration, as pca_threshold is: one whose model tunes none of them
+    ## re-runs rather than resumes when only a range changed
     tune_ranges     = format_ranges(tune_ranges),
     ## The weight budget mlp's hidden_units range is capped by, recorded for
-    ## every row as the ranges are
+    ## every configuration as the ranges are
     max_weights     = max_weights,
     ## How far each Bayesian search goes (control_horizons(no_improve = )):
-    ## a row stopped under another limit is another row. The budget rule
-    ## (search_budget()) is the package's, not a setting: a change to it
-    ## bumps SCORING_SCHEMA, so older rows are re-evaluated
+    ## a search stopped under another limit is another search. The budget
+    ## rule (search_budget()) is the package's, not a setting: a change to it
+    ## bumps SCORING_SCHEMA, so older checkpoints are re-evaluated
     no_improve      = control$no_improve,
-    ## The metric that chose each row's hyperparameters: a row tuned by
-    ## another holds hyperparameters chosen by it, so a resume under one
+    ## The metric that chose each configuration's hyperparameters: one tuned
+    ## by another holds hyperparameters chosen by it, so a resume under one
     ## refuses, as under every setting here
     metric          = metric,
     prune           = prune,
-    ## Read only when pruning, so it cannot have changed a row otherwise.
+    ## Read only when pruning, so it cannot have changed a result otherwise.
     prune_threshold = if (isTRUE(prune)) prune_threshold else NA_real_,
     seed            = seed,
-    ## The rule that turns the seed into each unit's draws: a row drawn
-    ## under another rule, or before there was one, is dropped and
-    ## re-evaluated (checkpoint_row_verdict()).
+    ## The rule that turns the seed into each unit's draws: a checkpoint
+    ## drawn under another rule, or before there was one, is dropped and
+    ## re-evaluated (checkpoint_verdict()).
     seed_rule       = SEED_RULE,
     ## configure()'s recipe settings (#62). pca_threshold is recorded for
-    ## every row, PCA or not: conservative, since a row that never ran PCA
-    ## re-runs rather than resumes when only the threshold changed.
+    ## every configuration, PCA or not: conservative, since one that never
+    ## ran PCA re-runs rather than resumes when only the threshold changed.
     sg_window       = recipe_cfg$sg_window,
     pca_threshold   = recipe_cfg$pca_threshold,
     ## The range every scored prediction is clamped to (#76): the same fit
@@ -961,21 +1018,26 @@ evaluate <- function(x,
 
   ## Whether the models MODEL_SPECS marks `isolate` were fitted each in a
   ## process of its own (control_horizons(isolate = )): for cubist that
-  ## decides its neighbor step's cutoff, and so its scores, so a row fitted
-  ## under the other setting is refused, and one written before the setting
-  ## was recorded is re-evaluated. Recorded only when the grid fits such a
+  ## decides its neighbor step's cutoff, and so its scores, so a checkpoint
+  ## fitted under the other setting is refused, and one written before the
+  ## setting was recorded is re-evaluated. Recorded only when the grid fits such a
   ## model, so another grid's checkpoints resume as before.
   if (length(isolated_models(configs$model)) > 0) settings$isolate <- control$isolate
+
+  ## The run's record: the scoring schema, the settings and the training
+  ## rows' fingerprint. Stored once on the evaluation, and with each
+  ## checkpoint, which a resumed run holds to its own (checkpoint_verdict()).
+  scoring <- list(schema = SCORING_SCHEMA, settings = settings, data = data_fp)
 
   ## -----------------------------------------------------------------------
   ## Step 6: Load checkpoints (if any)
   ## -----------------------------------------------------------------------
-  ## One store: a file per config under checkpoints/. Every row passes the
+  ## One store: a file per config under checkpoints/. Every file passes the
   ## same gates in the same order (see load_eval_checkpoints()).
 
-  checkpoint_dir     <- NULL
-  checkpoint_results <- list()
-  checkpoint_notes   <- character(0)
+  checkpoint_dir    <- NULL
+  checkpoint_slices <- list()
+  checkpoint_notes  <- character(0)
 
   if (!is.null(output_dir)) {
 
@@ -987,27 +1049,26 @@ evaluate <- function(x,
     not_created    <- create_output_dir(checkpoint_dir)
 
     if (!is.null(not_created)) {
-      abort_output_write(checkpoint_dir, not_created, results_so_far(list()))
+      abort_output_write(checkpoint_dir, not_created, bind_slices(list()))
     }
 
     loaded <- load_eval_checkpoints(
       output_dir = output_dir,
       config_ids = configs$config_id,
-      data_fp    = data_fp,
-      settings   = settings,
+      scoring    = scoring,
       collector  = collector
     )
 
-    ## The count of loaded results is the Configs line's "from checkpoint",
-    ## and the notes on dropped rows print under it: both used to print
-    ## here, above the tree's header (#91).
-    checkpoint_results <- loaded$rows
-    checkpoint_notes   <- loaded$notes
+    ## The count of loaded configurations is the Configs line's "from
+    ## checkpoint", and the notes on dropped files print under it: both used
+    ## to print here, above the tree's header (#91).
+    checkpoint_slices <- loaded$slices
+    checkpoint_notes  <- loaded$notes
 
   }
 
   ## Determine which configs still need evaluation
-  completed_ids   <- names(checkpoint_results)
+  completed_ids   <- names(checkpoint_slices)
   pending_ids     <- setdiff(configs$config_id, completed_ids)
   pending_configs <- configs[configs$config_id %in% pending_ids, ]
   n_total         <- nrow(configs)
@@ -1138,10 +1199,10 @@ evaluate <- function(x,
   ## Written on EVERY run with an output_dir, whichever axis, and refreshed
   ## each time, so the monitor can watch a resamples-axis or sequential run
   ## and never reports a stale layout from an earlier run in the same
-  ## directory. It records the user's daemons and the layout, and the
-  ## training-data fingerprint, so the monitor can say which rows the run in
-  ## this directory is scoring, with the data fields and the tuning settings.
-  ## The monitor gates checkpoint rows against them, as evaluate() does, and
+  ## directory. It records the user's daemons and the layout, and the run's
+  ## scoring record, so the monitor can say which rows the run in this
+  ## directory is scoring, with the data fields and the tuning settings.
+  ## The monitor gates checkpoints against it, as evaluate() does, and
   ## re-reads the manifest on every poll, so it is written atomically. Each
   ## configuration's expected cost weights the monitor's ETA, and the ids
   ## this run sets out to evaluate keep the ones it resumed out of its rate.
@@ -1161,20 +1222,15 @@ evaluate <- function(x,
       workers                      = plan_workers,
       layout                       = layout,
       no_dispatcher                = no_dispatcher,
-      scoring_schema               = SCORING_SCHEMA,
-      data_hash                    = data_fp$data_hash,
-      data_n_rows                  = data_fp$data_n_rows,
-      data_fields                  = data_fp$data_fields,
-      settings                     = settings
+      scoring                      = scoring
     )
     manifest_path <- file.path(output_dir, "eval_manifest.rds")
     not_written   <- write_output_file(manifest, manifest_path)
 
-    ## Before any configuration runs, so the rows so far are the ones
-    ## resumed from the store
+    ## Before any configuration runs, so the tables so far are the
+    ## configurations resumed from the store
     if (!is.null(not_written)) {
-      abort_output_write(manifest_path, not_written,
-                         results_so_far(unname(checkpoint_results)))
+      abort_output_write(manifest_path, not_written, bind_slices(unname(checkpoint_slices)))
     }
 
     ## The call that writes the manifest owns output_dir, so, its checkpoint
@@ -1229,19 +1285,19 @@ evaluate <- function(x,
     ## in, not this session's, so the directory it is sent, the run files'
     ## (where the payload and the fold preps are), is absolute, as the
     ## payload's path is below. It writes nothing: this session writes each
-    ## configuration's checkpoint as it collects the row. This session's own
+    ## configuration's checkpoint as it collects the slice. This session's own
     ## paths, and the messages about its writes, keep the directory as given.
 
-    ## The rows resumed and those finished in this call, which any stop
-    ## carries; the window appends each as it finishes.
-    finished      <- new.env(parent = emptyenv())
-    finished$rows <- lapply(completed_ids, function(id) checkpoint_results[[id]])
+    ## The configurations resumed and those finished in this call, whose
+    ## tables any stop carries; the window appends each slice as it finishes.
+    finished        <- new.env(parent = emptyenv())
+    finished$slices <- lapply(completed_ids, function(id) checkpoint_slices[[id]])
 
-    rows_so_far <- function() results_so_far(in_config_order(finished$rows, configs$config_id))
+    tables_so_far <- function() bind_slices(in_config_order(finished$slices, configs$config_id))
 
     not_created <- create_output_dir(run_dir)
 
-    if (!is.null(not_created)) abort_output_write(run_dir, not_created, rows_so_far())
+    if (!is.null(not_created)) abort_output_write(run_dir, not_created, tables_so_far())
 
     abs_run_dir <- normalizePath(run_dir, winslash = "/", mustWork = TRUE)
 
@@ -1263,7 +1319,6 @@ evaluate <- function(x,
       outcome_range   = outcome_range,
       metric          = metric,
       data_fp         = data_fp,
-      settings        = settings,
       fold_cache_dir  = abs_run_dir,
       keep_traces     = control$keep_traces,
       isolate         = control$isolate,
@@ -1297,7 +1352,7 @@ evaluate <- function(x,
     not_written <- write_output_file(shared_args, payload_path)
 
     if (!is.null(not_written)) {
-      abort_output_write(file.path(run_dir, basename(payload_path)), not_written, rows_so_far())
+      abort_output_write(file.path(run_dir, basename(payload_path)), not_written, tables_so_far())
     }
 
   }
@@ -1322,7 +1377,7 @@ evaluate <- function(x,
 
   if (length(fold_units) > 0) {
 
-    fold_store <- open_fold_store(run_dir, results_so_far(unname(checkpoint_results)))
+    fold_store <- open_fold_store(run_dir, bind_slices(unname(checkpoint_slices)))
 
     if (!is.null(output_dir)) {
       on.exit(if (isTRUE(run_completed)) clear_run_files(output_dir), add = TRUE)
@@ -1337,7 +1392,7 @@ evaluate <- function(x,
       keep_traces   = control$keep_traces,
       collector     = collector,
       output_dir    = output_dir,
-      results       = results_so_far(unname(checkpoint_results)),
+      results       = bind_slices(unname(checkpoint_slices)),
       ## On a parallel run the preps are built on the daemons, one task each
       daemons       = if (axis$axis != "sequential") {
         list(payload = payload_path, n_left = n_pending, verb = "evaluate")
@@ -1370,10 +1425,10 @@ evaluate <- function(x,
     ## tune runs each one's folds on the daemons
     ## -------------------------------------------------------------------
 
-    ## Each row in its configuration's place, whatever order they run in, so
-    ## a stop carries the rows so far in configuration order
-    results_list <- vector("list", nrow(configs))
-    collected    <- function() Filter(Negate(is.null), results_list)
+    ## Each slice in its configuration's place, whatever order they run in,
+    ## so a stop carries the tables so far in configuration order
+    slices    <- vector("list", nrow(configs))
+    collected <- function() Filter(Negate(is.null), slices)
 
     ## The circuit breaker watches the first configurations to run, so a
     ## failure every configuration would share stops the call early
@@ -1383,7 +1438,7 @@ evaluate <- function(x,
     ## When tune runs the folds on the daemons, the configurations run in
     ## the order every width starts them in (dispatch_order(),
     ## control_horizons(optimize_order = )); in this session alone, in grid
-    ## order. Each keeps its place in the grid in the tree and in the rows.
+    ## order. Each keeps its place in the grid in the tree and in the tables.
     loop_order <- if (axis$axis == "resamples") {
       dispatch_order(config_costs(configs, n_train), control$optimize_order)
     } else {
@@ -1417,7 +1472,7 @@ evaluate <- function(x,
 
         }
 
-        results_list[[i]] <- checkpoint_results[[ cfg$config_id ]]
+        slices[[i]] <- checkpoint_slices[[cfg$config_id]]
         next
 
       }
@@ -1437,13 +1492,13 @@ evaluate <- function(x,
         config_fold_entries(fold_store, cfg, cv_fold_obj, role_map, verb = "evaluate",
                             data = data_fp$data_fields, seed = seed,
                             sg_window = recipe_cfg$sg_window, pca_threshold = recipe_cfg$pca_threshold,
-                            results = results_so_far(collected()))
+                            results = bind_slices(collected()))
       }
 
       ## Evaluate this config. On the resamples axis tune runs its folds on
       ## the daemons, and a daemon that dies or leaves stops the run, with the
-      ## rows so far.
-      result_row <- stop_on_worker_death(evaluate_single_config(
+      ## tables so far.
+      slice <- stop_on_worker_death(evaluate_single_config(
         config_row      = cfg,
         split           = split,
         cv_folds        = cv_fold_obj,
@@ -1466,78 +1521,70 @@ evaluate <- function(x,
         isolate         = control$isolate,
         threads         = if (axis$axis == "sequential") control$threads else ENGINE_THREADS,
         fold_entries    = fold_entries
-      ), results_so_far(collected()), output_dir, daemons = axis$tune_allow_par)
+      ), bind_slices(collected()), output_dir, daemons = axis$tune_allow_par)
 
-      ## Stamp before anything else sees the row, so the in-memory results and
-      ## the checkpointed copy carry the same provenance.
-      result_row        <- stamp_data_fingerprint(result_row, data_fp)
-      result_row        <- stamp_eval_settings(result_row, settings)
-      results_list[[i]] <- result_row
+      slices[[i]] <- slice
 
       ## Render result
       if (verbose) {
 
-        if (result_row$status == "success") {
+        status  <- slice$results$status
+        failure <- slice_failure(slice)
+        test    <- function(metric) unname(metric_values(slice, "test", metric))
 
-          cat(paste0(
-            "\u2502  ", cont, "\u251C\u2500 Test metrics: ",
-            "RPD = ", round(result_row$rpd, 2),
-            ", R\u00B2 = ", round(result_row$rsq_trad, 2),
-            ", RMSE = ", round(result_row$rmse, 3), "\n"
-          ))
-
-        } else if (result_row$status == "search_skipped") {
+        if (status == "search_skipped") {
 
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 ",
             cli::col_yellow("Search skipped (grid RPD below the prune threshold)"), "\n"
           ))
+
+        }
+
+        if (is.null(failure)) {
+
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 Test metrics: ",
-            "RPD = ", round(result_row$rpd, 2),
-            ", R\u00B2 = ", round(result_row$rsq_trad, 2),
-            ", RMSE = ", round(result_row$rmse, 3), "\n"
+            "RPD = ", round(test("rpd"), 2),
+            ", R\u00B2 = ", round(test("rsq_trad"), 2),
+            ", RMSE = ", round(test("rmse"), 3), "\n"
           ))
 
         } else {
 
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 ",
-            cli::col_red("FAILED: ", result_row$error_message), "\n"
+            cli::col_red("FAILED: ", failure$message), "\n"
           ))
 
         }
 
-        ## Render warnings (yellow, one per line)
-        if (!is.null(result_row$warnings[[1]])) {
-
-          for (w in result_row$warnings[[1]]) {
-            cat(paste0(
-              "\u2502  ", cont, "\u251C\u2500 ",
-              cli::col_yellow(w), "\n"
-            ))
-          }
-
+        ## Render warnings and the package's notes (yellow, one per line)
+        for (w in render_notes(slice$notes)) {
+          cat(paste0(
+            "\u2502  ", cont, "\u251C\u2500 ",
+            cli::col_yellow(w), "\n"
+          ))
         }
 
         ## Render runtime
         cat(paste0(
           "\u2502  ", cont, "\u2514\u2500 ",
-          if (result_row$status == "failed") {
-            cli::col_red("\u2717")
-          } else {
+          if (is.null(failure)) {
             cli::col_green("\u2713")
+          } else {
+            cli::col_red("\u2717")
           },
-          " ", round(result_row$runtime_secs, 1), "s\n"
+          " ", round(slice$results$runtime_secs, 1), "s\n"
         ))
 
       }
 
       ## The breaker, then the checkpoint (#42: the per-config file is the
-      ## only store), as the configs axis finishes each row
+      ## only store), as the configs axis finishes each configuration
       not_run <- setdiff(configs$config_id[loop_order[-seq_len(step)]], completed_ids)
 
-      finish_row(result_row, cfg, breaker, length(not_run), checkpoint_dir, collected())
+      finish_config(slice, cfg, breaker, length(not_run), checkpoint_dir, scoring, collected())
 
       ## Memory cleanup
       gc(verbose = FALSE)
@@ -1579,39 +1626,40 @@ evaluate <- function(x,
 
     }
 
-    ## Each row is finished here as the window collects it, as the
+    ## Each slice is finished here as the window collects it, as the
     ## sequential loop finishes it: the circuit breaker watches the first
     ## configurations to finish, this session writes the checkpoints it
     ## releases, and a trip or a write that fails stops the run with the
-    ## rows so far, the configurations in flight canceled. The
+    ## tables so far, the configurations in flight canceled. The
     ## configurations still to run are those not yet collected, in flight or
-    ## waiting; the window collects every row that came in together before
+    ## waiting; the window collects every slice that came in together before
     ## it finishes any, those that did not fail first (dispatch_configs()).
     breaker  <- new_breaker(control$breaker, pending_configs)
     eval_env <- rlang::current_env()
 
-    finish <- function(i, row) {
-      finish_row(row, pending_configs[i, ], breaker,
-                 n_left         = n_pending - (length(finished$rows) - length(completed_ids)),
-                 checkpoint_dir = checkpoint_dir,
-                 finished       = in_config_order(finished$rows, configs$config_id),
-                 call           = eval_env)
+    finish <- function(i, slice) {
+      finish_config(slice, pending_configs[i, ], breaker,
+                    n_left         = n_pending - (length(finished$slices) - length(completed_ids)),
+                    checkpoint_dir = checkpoint_dir,
+                    scoring        = scoring,
+                    finished       = in_config_order(finished$slices, configs$config_id),
+                    call           = eval_env)
     }
 
     ## A daemon that dies, a pool left with none, or a daemon that cannot
-    ## read the payload stops the run in the window, with the rows so far,
+    ## read the payload stops the run in the window, with the tables so far,
     ## which are checkpointed; a configuration whose inner daemon dies runs
-    ## again on its own daemon in its task, and its row comes back as any
+    ## again on its own daemon in its task, and its slice comes back as any
     ## other; a package missing on a daemon comes back as the worker's
     ## error, and is systemic here.
     stop_on_worker_death(
       dispatch_configs(configs = pending_configs, order = dispatch_order(pending_costs, control$optimize_order),
-                       payload_path = payload_path, finished = finished, rows_so_far = rows_so_far,
+                       payload_path = payload_path, finished = finished, rows_so_far = tables_so_far,
                        finish = finish, output_dir = output_dir, inner = inner_plan, call = eval_env),
-      rows_so_far(), output_dir
+      tables_so_far(), output_dir
     )
 
-    results_list <- in_config_order(finished$rows, configs$config_id)
+    slices <- in_config_order(finished$slices, configs$config_id)
 
     ## What the inner daemons did, from what each task says; one whose
     ## inner daemons did not connect ran its folds on its own daemon, which
@@ -1626,21 +1674,22 @@ evaluate <- function(x,
 
   }
 
-  ## Every configuration has its row, so the run is complete: its fold preps
-  ## go as the call exits, after the all-failed abort below too, whose rows
-  ## are all checkpointed
+  ## Every configuration has its slice, so the run is complete: its fold
+  ## preps go as the call exits, after the all-failed abort below too, whose
+  ## configurations are all checkpointed
   run_completed <- TRUE
 
   ## -----------------------------------------------------------------------
   ## Step 9: Aggregate results
   ## -----------------------------------------------------------------------
 
-  results_list <- lift_unit_records(results_list, collector)
-  all_results  <- dplyr::bind_rows(results_list)
+  slices <- lift_unit_records(slices, collector)
+  tables <- bind_slices(slices)
 
-  ## How many Bayesian searches the stopping rule ended, resumed rows'
-  ## included: a note on the log here, and a line in the footer
-  stop_line <- early_stop_line(all_results$bayes_stop, control$no_improve,
+  ## How many Bayesian searches the stopping rule ended, resumed
+  ## configurations' included: a note on the log here, and a line in the
+  ## footer
+  stop_line <- early_stop_line(tables$search$bayes_stop, control$no_improve,
                                "The Bayesian search", "configuration")
 
   if (!is.null(stop_line)) log_note(collector, "{stop_line}")
@@ -1649,22 +1698,20 @@ evaluate <- function(x,
   ## Step 10: Determine best config
   ## -----------------------------------------------------------------------
   ## Ranking uses the cross-validated metric at each config's selected
-  ## hyperparameters (cv_<metric>), not the test-set metric. Selecting on the
-  ## test set would make the reported test metric of the winner a maximum
-  ## over N configs on the same rows rather than a held-out estimate (#50).
-  ## `metric` and `rank_metric` keep the bare name; the column is derived.
+  ## hyperparameters (its `cv` row in `metrics`), not the test-set metric.
+  ## Selecting on the test set would make the reported test metric of the
+  ## winner a maximum over N configs on the same rows rather than a held-out
+  ## estimate (#50).
 
-  rank_column <- paste0("cv_", metric)
-
-  ## Nothing usable: every configuration failed. Rows resumed from
+  ## Nothing usable: every configuration failed. Configurations resumed from
   ## checkpoints are named, since re-running evaluate() does not re-run them.
-  evaluated <- all_results$config_id[all_results$status %in% c("success", "search_skipped")]
+  evaluated <- tables$results$config_id[tables$results$status %in% c("success", "search_skipped")]
 
   if (length(evaluated) == 0) {
 
     abort_all_configs_failed(
-      all_results,
-      checkpoint_ids = intersect(all_results$config_id, completed_ids),
+      tables,
+      checkpoint_ids = intersect(tables$results$config_id, completed_ids),
       output_dir     = output_dir
     )
 
@@ -1672,11 +1719,11 @@ evaluate <- function(x,
 
   ## The successes, or the configs whose search was skipped when none
   ## succeeded: the rule
-  ## fit() applies to the same table. A configuration without a value of the
+  ## fit() applies to the same tables. A configuration without a value of the
   ## ranking metric is left out of the ranking, and said so once; when none
   ## has one, the evaluation is returned without a best_config, since the
   ## configurations were scored, and fit() asks for another metric.
-  candidates <- ranking_candidates(all_results, metric)
+  candidates <- ranking_candidates(ranking_frame(tables, metric))
   ranked     <- rank_configs_by_cv(candidates$rows, metric)
 
   best_config_id <- if (nrow(ranked) > 0) ranked$config_id[1] else NA_character_
@@ -1684,7 +1731,7 @@ evaluate <- function(x,
   if (is.na(best_config_id)) {
 
     ## The lines are rendered already, so each is substituted as text
-    reason <- unranked_reason(all_results, metric, "`fit(metric = )`, or `evaluate(metric = )` to tune by it too,",
+    reason <- unranked_reason(tables, metric, "`fit(metric = )`, or `evaluate(metric = )` to tune by it too,",
                               outcome_range)
 
     log_warning(collector, "skipped", c(
@@ -1700,16 +1747,16 @@ evaluate <- function(x,
 
   ## Some configurations failed and the rest are returned: one summary, with
   ## each distinct cause and the configurations it failed
-  failed_rows <- all_results[all_results$status == "failed", , drop = FALSE]
+  failed_ids <- tables$results$config_id[tables$results$status %in% "failed"]
 
-  if (nrow(failed_rows) > 0) {
+  if (length(failed_ids) > 0) {
 
-    n_failed <- nrow(failed_rows)
+    n_failed <- length(failed_ids)
 
     log_warning(collector, "partial_failure", c(
-      "{n_failed} of {nrow(all_results)} configuration{?s} failed, so the evaluation holds the rest.",
-      distinct_config_errors(failed_rows)
-    ), ids = failed_rows$config_id)
+      "{n_failed} of {nrow(tables$results)} configuration{?s} failed, so the evaluation holds the rest.",
+      distinct_config_errors(config_errors(tables))
+    ), ids = failed_ids)
 
   }
 
@@ -1723,8 +1770,9 @@ evaluate <- function(x,
   ## models were selected from, so the models and the ensemble go with it.
   x <- reset_slots(x, c("models", "ensemble"))
 
-  x$evaluation <- list(
-    results          = all_results,
+  ## The results tables, and the run's scoring record once beside them
+  x$evaluation <- c(tables, list(
+    scoring          = scoring,
     best_config      = best_config_id,
     rank_metric      = metric,
     screened         = TRUE,
@@ -1749,7 +1797,7 @@ evaluate <- function(x,
     control          = control,
     runtime_secs     = total_runtime,
     timestamp        = Sys.time()
-  )
+  ))
 
   ## -----------------------------------------------------------------------
   ## Step 12: Promote class
@@ -1762,7 +1810,7 @@ evaluate <- function(x,
 
   ## Certify the contract before returning: structural checks only (see
   ## validate_horizons_eval), so every evaluate() return matches invariant I5
-  ## (results complete; best_config names a real config).
+  ## (the tables complete; best_config names a real config).
   x <- validate_horizons_eval(x)
 
   ## -----------------------------------------------------------------------
@@ -1771,9 +1819,9 @@ evaluate <- function(x,
 
   if (verbose) {
 
-    n_success <- sum(all_results$status == "success")
-    n_skipped <- sum(all_results$status == "search_skipped")
-    n_failed  <- sum(all_results$status == "failed")
+    n_success <- sum(tables$results$status == "success")
+    n_skipped <- sum(tables$results$status == "search_skipped")
+    n_failed  <- sum(tables$results$status == "failed")
 
     cat("\u2502\n")
     cat(paste0(
@@ -1788,7 +1836,7 @@ evaluate <- function(x,
 
       ## The successes, or the configurations whose search was skipped when
       ## none succeeded
-      candidates_were <- if (identical(ranking_candidates(all_results, metric)$what, "succeeded")) {
+      candidates_were <- if (identical(candidates$what, "succeeded")) {
         "configuration that succeeded"
       } else {
         "configuration whose Bayesian search was skipped"
@@ -1802,13 +1850,13 @@ evaluate <- function(x,
       ## Best config description
       best_cfg   <- configs[configs$config_id == best_config_id, ]
       best_model <- model_label(best_cfg$model)
-      best_row   <- all_results[all_results$config_id == best_config_id, ]
 
       cat(paste0(
         "\u2514\u2500 Best: ", best_config_id, " (", best_model, ")",
         " \u2014 CV ", metric_label(metric), " = ",
-        round(best_row[[rank_column]], 3),
-        " (test ", metric_label(metric), " = ", round(best_row[[metric]], 3), ")\n"
+        round(metric_values(tables, "cv", metric)[[best_config_id]], 3),
+        " (test ", metric_label(metric), " = ", round(metric_values(tables, "test", metric)[[best_config_id]], 3),
+        ")\n"
       ))
 
     }
@@ -1829,51 +1877,88 @@ evaluate <- function(x,
 ## Checkpoint store
 ## ---------------------------------------------------------------------------
 ## One file per config under <output_dir>/checkpoints/ is the store (#42),
-## written by the sequential path and the workers alike. Every row passes one
-## gate order: training-data fingerprint, then tuning settings, then scoring
-## schema. evaluate() and monitor_evaluate() both read through these helpers,
-## so the monitor never counts or ranks a row evaluate() would reject.
+## written by this session on either path. Every file passes one gate order:
+## its format, then the training-data fingerprint, then the tuning settings,
+## then the scoring schema. evaluate() and monitor_evaluate() both read
+## through these helpers, so the monitor never counts or ranks a
+## configuration evaluate() would reject.
 
 #' Read one per-config checkpoint file
 #'
+#' @description
+#' The format marker is read first (`CHECKPOINT_FORMAT`), so a file of
+#' another format is named as one, not read as a file of this format. A
+#' one-row data frame with a `config_id` is format 1, the result row 0.10.0
+#' to 0.13.0 wrote with no marker. A list marked with another format is that
+#' format. A list marked with this format holds the configuration's slice
+#' of the results tables and the run's scoring record.
+#'
 #' @param path Path to the file.
-#' @return List with `row` (the one-row result, or `NULL`) and `error` (why
-#'   the file is not a usable checkpoint, or `NULL`).
+#' @return List with `file` (the file as read, when it is of this format, or
+#'   `NULL`), `format` (its format, an integer, or `NA`), `id` (the
+#'   configuration it holds, `NA` when a file of another format does not
+#'   say) and `error` (why the file is not a usable checkpoint, or `NULL`).
 #' @keywords internal
 #' @noRd
 read_checkpoint_file <- function(path) {
 
-  row <- tryCatch(readRDS(path), error = function(e) e)
+  got <- function(file = NULL, format = NA_integer_, id = NA_character_, error = NULL) {
+    list(file = file, format = format, id = id, error = error)
+  }
 
-  if (inherits(row, "error")) {
+  file <- tryCatch(readRDS(path), error = function(e) e)
 
-    return(list(row = NULL, error = condition_summary(row)))
+  if (inherits(file, "error")) return(got(error = condition_summary(file)))
+
+  ## The one-row result of 0.13.0 and earlier, which carried no marker
+  if (is.data.frame(file)) {
+
+    if (nrow(file) == 1L && "config_id" %in% names(file)) {
+      return(got(format = 1L, id = as.character(file$config_id)))
+    }
+
+    return(got(error = "not a checkpoint: it has no format marker"))
 
   }
 
-  if (!is.data.frame(row) || nrow(row) != 1L || !"config_id" %in% names(row)) {
+  format <- if (is.list(file)) file$format
 
-    return(list(row = NULL, error = "not a one-row result with a config_id"))
-
+  if (!is.numeric(format) || length(format) != 1L || is.na(format) || format != round(format)) {
+    return(got(error = "not a checkpoint: it has no format marker"))
   }
 
-  list(row = row, error = NULL)
+  if (format != CHECKPOINT_FORMAT) return(got(format = as.integer(format)))
+
+  slice <- file$slice
+
+  whole <- is.list(slice) && all(EVALUATION_TABLES %in% names(slice)) && is.data.frame(slice$results) &&
+    nrow(slice$results) == 1L && is.character(slice$results$config_id) && is.list(file$scoring)
+
+  if (!whole) {
+    return(got(error = paste0("marked as checkpoint format ", CHECKPOINT_FORMAT,
+                              ", but it holds no configuration's tables and scoring record")))
+  }
+
+  got(file = file, format = CHECKPOINT_FORMAT, id = slice$results$config_id)
 
 }
 
-#' Read every checkpoint row in an output directory
+#' Read every checkpoint file in an output directory
 #'
 #' Reads the per-config files. A file counts only for the config its name
-#' says: `<config_id>.rds` holding that config's row. Anything else is
+#' says: `<config_id>.rds` holding that config's slice. Anything else is
 #' reported, never read as a checkpoint, so a stray or copied file cannot
-#' stand in for a config's own; the config is re-evaluated instead. Nothing
-#' is gated here; see [gate_checkpoint_rows()].
+#' stand in for a config's own; the config is re-evaluated instead. A file
+#' of another format that does not say which configuration it holds is
+#' taken under its name, since nothing in it is read. Nothing is gated
+#' here; see [gate_checkpoints()].
 #'
 #' @param output_dir The directory passed to `evaluate(output_dir = )`.
-#' @return List with `rows`, a list of candidates, each a list of `row` (the
-#'   one-row result), `source` (the file, relative to `output_dir`) and `path`
-#'   (the file); and `unreadable`, the reason each unusable file was refused,
-#'   named by the file relative to `output_dir`.
+#' @return List with `files`, a list of candidates, each a list of `file`
+#'   (the file as read, `NULL` for one of another format), `format`, `id`
+#'   (its configuration), `source` (the file, relative to `output_dir`) and
+#'   `path` (the file); and `unreadable`, the reason each unusable file was
+#'   refused, named by the file relative to `output_dir`.
 #' @keywords internal
 #' @noRd
 read_checkpoint_store <- function(output_dir) {
@@ -1890,7 +1975,7 @@ read_checkpoint_store <- function(output_dir) {
   ## of files, and growing a list per file is quadratic.
   named   <- sub("\\.rds$", "", basename(files))
   sources <- file.path("checkpoints", basename(files))
-  rows    <- vector("list", length(files))
+  found   <- vector("list", length(files))
   reasons <- rep(NA_character_, length(files))
 
   for (i in seq_along(files)) {
@@ -1904,70 +1989,72 @@ read_checkpoint_store <- function(output_dir) {
 
     }
 
-    id <- as.character(got$row$config_id)
+    if (!is.na(got$id) && !identical(got$id, named[i])) {
 
-    if (!identical(id, named[i])) {
-
-      reasons[i] <- paste0("holds config ", id, "; not a checkpoint name")
+      reasons[i] <- paste0("holds config ", got$id, "; not a checkpoint name")
       next
 
     }
 
-    rows[[i]] <- list(row = got$row, source = sources[i], path = files[i])
+    found[[i]] <- list(file = got$file, format = got$format, id = named[i], source = sources[i], path = files[i])
 
   }
 
   refused <- !is.na(reasons)
 
-  list(rows       = rows[!refused],
+  list(files      = found[!refused],
        unreadable = stats::setNames(reasons[refused], sources[refused]))
 
 }
 
-#' Judge one checkpoint row against the run that would resume it
+#' Judge one checkpoint against the run that would resume it
 #'
-#' A row that does not record everything this run records (the fingerprint,
-#' every data field and every setting) was written by another version of
-#' horizons and cannot be checked against this run, so it is dropped and its
-#' config re-evaluated; so is every row when the run has no fingerprint of its
-#' own (no sample id column), and every row drawn under another seeding rule
-#' than the run's (`seed_rule`, `SEED_RULE`), whose split and folds are
-#' others, so that a bump of the rule re-evaluates rather than refuses. Every
-#' other row passes a fixed gate order: the
-#' training-data fingerprint, then the tuning settings, then the scoring
-#' schema. The fingerprint is compared field by field: the fields carry
-#' everything `data_hash` does, and the hash sorts the ids in the session's
-#' collation, so the same rows can hash differently under another locale. A recorded value that differs is refused whatever the row's
-#' scoring schema, because it means another run's results are in the
-#' directory; a row scored under another `SCORING_SCHEMA` is dropped and
-#' re-evaluated.
+#' A checkpoint whose scoring record does not hold everything this run's
+#' does (the fingerprint, every data field and every setting) was written by
+#' another version of horizons and cannot be checked against this run, so it
+#' is dropped and its config re-evaluated; so is every checkpoint when the
+#' run has no fingerprint of its own (no sample id column), and every one
+#' drawn under another seeding rule than the run's (`seed_rule`,
+#' `SEED_RULE`), whose split and folds are others, so that a bump of the
+#' rule re-evaluates rather than refuses. Every other checkpoint passes a
+#' fixed gate order: the training-data fingerprint, then the tuning
+#' settings, then the scoring schema. The fingerprint is compared field by
+#' field: the fields carry everything `data_hash` does, and the hash sorts
+#' the ids in the session's collation, so the same rows can hash differently
+#' under another locale. A recorded value that differs is refused whatever
+#' the checkpoint's scoring schema, because it means another run's results
+#' are in the directory; a checkpoint scored under another scoring schema is
+#' dropped and re-evaluated.
 #'
-#' @param row One-row result.
-#' @param data_fp This run's fingerprint from [eval_data_fingerprint()].
-#' @param settings This run's [eval_settings()].
+#' @param file A checkpoint file of this format ([read_checkpoint_file()]).
+#' @param scoring This run's scoring record: `schema`, `settings`
+#'   ([eval_settings()]) and `data` ([eval_data_fingerprint()]).
 #' @return List with `verdict` (`"keep"`, `"data_mismatch"`,
 #'   `"settings_mismatch"` or `"foreign_schema"`, the last for either kind of
-#'   dropped row), `fingerprint` (the row's, from
-#'   [checkpoint_row_fingerprint()]), `data_differ` (names of data fields
-#'   recorded with another value), `stored_settings` (the row's, or `NULL`)
-#'   and `settings_differ` (names of settings recorded with another value).
+#'   dropped checkpoint), `fingerprint` (the checkpoint's `data_hash` and
+#'   `data_fields`), `data_differ` (names of data fields recorded with
+#'   another value), `stored_settings` (the checkpoint's, or `NULL`) and
+#'   `settings_differ` (names of settings recorded with another value).
 #' @keywords internal
 #' @noRd
-checkpoint_row_verdict <- function(row, data_fp, settings) {
+checkpoint_verdict <- function(file, scoring) {
 
-  row_fp   <- checkpoint_row_fingerprint(row)
-  data_cmp <- compare_record(row_fp$data_fields, data_fp$data_fields)
-  stored   <- checkpoint_row_settings(row)
-  cmp      <- compare_record(stored, settings[names(settings) != "seed_rule"])
+  stored    <- file$scoring
+  stored_fp <- recorded_fingerprint(stored$data)
+  run_fp    <- recorded_fingerprint(scoring$data)
+  data_cmp  <- compare_record(stored_fp$data_fields, run_fp$data_fields)
+  settings  <- scoring$settings
+  kept      <- if (is.list(stored$settings)) normalize_eval_settings(stored$settings)
+  cmp       <- compare_record(kept, settings[names(settings) != "seed_rule"])
 
-  ## The seeding rule is a schema, not a setting: a row drawn under another
-  ## rule, or before there was one, was scored on another split, so it is
-  ## dropped before its data are compared rather than refused as written on
-  ## other rows
+  ## The seeding rule is a schema, not a setting: a checkpoint drawn under
+  ## another rule, or before there was one, was scored on another split, so
+  ## it is dropped before its data are compared rather than refused as
+  ## written on other rows
   same_rule <- is.null(settings[["seed_rule"]]) ||
-    identical(stored[["seed_rule"]], settings[["seed_rule"]])
+    identical(kept[["seed_rule"]], settings[["seed_rule"]])
 
-  checkable <- !is.na(row_fp$data_hash) && !is.na(data_fp$data_hash) &&
+  checkable <- !is.na(stored_fp$data_hash) && !is.na(run_fp$data_hash) &&
     length(data_cmp$missing) == 0 && length(cmp$missing) == 0
 
   verdict <- if (!checkable || !same_rule) {
@@ -1976,7 +2063,7 @@ checkpoint_row_verdict <- function(row, data_fp, settings) {
     "data_mismatch"
   } else if (length(cmp$differ) > 0) {
     "settings_mismatch"
-  } else if (!isTRUE(row[["scoring_schema"]] == SCORING_SCHEMA)) {
+  } else if (!isTRUE(stored$schema == scoring$schema)) {
     "foreign_schema"
   } else {
     "keep"
@@ -1984,37 +2071,42 @@ checkpoint_row_verdict <- function(row, data_fp, settings) {
 
   list(
     verdict         = verdict,
-    fingerprint     = row_fp,
+    fingerprint     = stored_fp,
     data_differ     = data_cmp$differ,
-    stored_settings = stored,
+    stored_settings = kept,
     settings_differ = cmp$differ
   )
 
 }
 
-#' Gate checkpoint rows and keep the ones a run may resume
+#' Gate checkpoints and keep the ones a run may resume
 #'
-#' @param candidates `rows` from [read_checkpoint_store()].
-#' @param data_fp,settings This run's fingerprint and settings; see
-#'   [checkpoint_row_verdict()].
+#' @description
+#' A file of another format is dropped before anything in it is read, and
+#' counted as from an earlier or a later version; each file of this format
+#' is judged by [checkpoint_verdict()].
+#'
+#' @param candidates `files` from [read_checkpoint_store()].
+#' @param scoring This run's scoring record; see [checkpoint_verdict()].
 #' @param config_ids The configs in this run's grid, or `NULL` to keep every
 #'   id.
 #' @return List with `kept` (surviving candidates named by config id),
 #'   `refused` (candidates that failed a fingerprint, each with its verdict
-#'   fields added), and the counts `n_foreign` (another schema) and
-#'   `n_stale` (config not in the grid).
+#'   fields added), and the counts `n_earlier_format` and `n_later_format`
+#'   (another checkpoint format), `n_foreign` (another scoring schema, or a
+#'   record holding less than the run's) and `n_not_in_grid` (config not in
+#'   the grid).
 #' @keywords internal
 #' @noRd
-gate_checkpoint_rows <- function(candidates, data_fp, settings, config_ids = NULL) {
+gate_checkpoints <- function(candidates, scoring, config_ids = NULL) {
 
+  formats  <- vapply(candidates, `[[`, integer(1), "format")
   verdicts <- lapply(candidates, function(cand) {
-    checkpoint_row_verdict(cand$row, data_fp, settings)
+    if (identical(cand$format, CHECKPOINT_FORMAT)) checkpoint_verdict(cand$file, scoring) else list(verdict = "other_format")
   })
 
   verdict <- vapply(verdicts, `[[`, character(1), "verdict")
-  ids     <- vapply(candidates, function(cand) {
-    as.character(cand$row$config_id)
-  }, character(1))
+  ids     <- vapply(candidates, `[[`, character(1), "id")
 
   in_grid <- if (is.null(config_ids)) rep(TRUE, length(ids)) else ids %in% config_ids
   passed  <- verdict == "keep"
@@ -2025,40 +2117,43 @@ gate_checkpoint_rows <- function(candidates, data_fp, settings, config_ids = NUL
   refused <- which(verdict %in% c("data_mismatch", "settings_mismatch"))
 
   list(
-    kept      = stats::setNames(candidates[keep], ids[keep]),
-    refused   = Map(c, candidates[refused], verdicts[refused]),
-    n_foreign = sum(verdict == "foreign_schema"),
-    n_stale   = sum(passed & !in_grid)
+    kept             = stats::setNames(candidates[keep], ids[keep]),
+    refused          = Map(c, candidates[refused], verdicts[refused]),
+    n_earlier_format = sum(formats < CHECKPOINT_FORMAT),
+    n_later_format   = sum(formats > CHECKPOINT_FORMAT),
+    n_foreign        = sum(verdict == "foreign_schema"),
+    n_not_in_grid    = sum(passed & !in_grid)
   )
 
 }
 
-#' Load the checkpoint rows evaluate() may resume
+#' Load the checkpoints evaluate() may resume
 #'
-#' Reads the store, gates every row, and reports: aborts on the first row
-#' written on other training data or under other settings, and returns the
-#' drops, and the files it could not use, as notes for `evaluate()` to print
-#' inside its tree (they used to print here, above the tree's header; #91).
-#' A file it could not use costs only time, since its configuration is
-#' evaluated again, so it is a note in the log, not a warning.
+#' Reads the store, gates every file, and reports: aborts on the first
+#' checkpoint written on other training data or under other settings, and
+#' returns the drops, and the files it could not use, as notes for
+#' `evaluate()` to print inside its tree (they used to print here, above the
+#' tree's header; #91). A file it could not use costs only time, since its
+#' configuration is evaluated again, so it is a note in the log, not a
+#' warning.
 #'
 #' @param output_dir The run's output directory.
 #' @param config_ids The configs in this run's grid.
-#' @param data_fp,settings This run's fingerprint and settings.
+#' @param scoring This run's scoring record.
 #' @param call The frame to report a refusal from; the default is the
 #'   caller's, so the error reads as `evaluate()`'s.
 #' @param collector The verb's collector, from `log_open()`, which records
 #'   the files it could not use.
-#' @return List with `rows` (one-row results named by config id) and `notes`
-#'   (character, one tree line per kind of dropped row and per file it could
-#'   not use; empty when there were none).
+#' @return List with `slices` (each kept configuration's slice, its unit's
+#'   records on it, named by config id) and `notes` (character, one tree
+#'   line per kind of dropped checkpoint and per file it could not use;
+#'   empty when there were none).
 #' @keywords internal
 #' @noRd
-load_eval_checkpoints <- function(output_dir, config_ids, data_fp, settings,
-                                  collector, call = rlang::caller_env()) {
+load_eval_checkpoints <- function(output_dir, config_ids, scoring, collector, call = rlang::caller_env()) {
 
   store <- read_checkpoint_store(output_dir)
-  gated <- gate_checkpoint_rows(store$rows, data_fp, settings, config_ids)
+  gated <- gate_checkpoints(store$files, scoring, config_ids)
 
   ## -------------------------------------------------------------------------
   ## Refuse a directory holding another run's results
@@ -2067,14 +2162,14 @@ load_eval_checkpoints <- function(output_dir, config_ids, data_fp, settings,
   if (length(gated$refused) > 0) {
 
     first <- gated$refused[[1]]
-    diffs <- describe_settings_diff(first$stored_settings, settings,
+    diffs <- describe_settings_diff(first$stored_settings, scoring$settings,
                                     first$settings_differ)
 
     if (first$verdict == "data_mismatch") {
 
       abort_checkpoint_data_mismatch(
         stored        = first$fingerprint,
-        current       = data_fp,
+        current       = scoring$data,
         output_dir    = output_dir,
         source        = first$source,
         differ        = first$data_differ,
@@ -2094,28 +2189,24 @@ load_eval_checkpoints <- function(output_dir, config_ids, data_fp, settings,
   ## Report what was dropped, and what could not be read
   ## -------------------------------------------------------------------------
 
-  notes <- character(0)
-
-  if (gated$n_stale > 0) {
-
-    notes <- c(notes, paste0("Dropped ", gated$n_stale,
-                             " stale checkpoint entries"))
-
+  dropped <- function(n, what) {
+    if (n > 0) paste0("Dropped ", n, " checkpoint", if (n > 1) "s", " ", what)
   }
 
-  ## Rows scored under a different regime (SCORING_SCHEMA) are not comparable
-  ## to what this run produces, and ranking them together would make
-  ## best_config an artifact of which regime scored each config. Rows that
-  ## record less than this run cannot be checked against it.
-  if (gated$n_foreign > 0) {
-
-    notes <- c(notes, paste0(
-      "Dropped ", gated$n_foreign, " checkpoint row",
-      if (gated$n_foreign > 1) "s" else "",
-      " written under an earlier schema (will be re-evaluated)"
-    ))
-
-  }
+  ## A file of another format is named as one before anything in it is
+  ## read. Checkpoints scored under a different regime (SCORING_SCHEMA) are
+  ## not comparable to what this run produces, and ranking them together
+  ## would make best_config an artifact of which regime scored each config;
+  ## those that record less than this run cannot be checked against it.
+  notes <- c(
+    dropped(gated$n_earlier_format,
+            "written in an earlier checkpoint format, by horizons 0.13.0 or earlier (will be re-evaluated)"),
+    dropped(gated$n_later_format,
+            "written in a later checkpoint format, by a later version of horizons (will be re-evaluated)"),
+    dropped(gated$n_not_in_grid,
+            if (gated$n_not_in_grid > 1) "for configurations not in this grid" else "for a configuration not in this grid"),
+    dropped(gated$n_foreign, "written under an earlier schema (will be re-evaluated)")
+  )
 
   if (length(store$unreadable) > 0) {
 
@@ -2127,26 +2218,30 @@ load_eval_checkpoints <- function(output_dir, config_ids, data_fp, settings,
   }
 
   list(
-    rows  = lapply(gated$kept, `[[`, "row"),
-    notes = notes
+    slices = lapply(gated$kept, function(cand) cand$file$slice),
+    notes  = notes %||% character(0)
   )
 
 }
 
-#' Write one result row to the per-config store
+#' Write one configuration's slice to the per-config store
 #'
-#' @param row One-row result, its unit's records on it as the attribute
-#'   `"unit_records"`, which the checkpoint keeps.
+#' @param slice The configuration's slice, its unit's records on it as the
+#'   attribute `"unit_records"`, which the checkpoint keeps.
+#' @param scoring The run's scoring record, which each file carries for the
+#'   gate of a run that resumes it ([checkpoint_verdict()]).
 #' @param checkpoint_dir The `checkpoints/` directory.
-#' @return `NULL` when the row was written; otherwise why it could not be,
+#' @return `NULL` when the file was written; otherwise why it could not be,
 #'   as [write_output_file()] reports it.
 #' @keywords internal
 #' @noRd
-write_checkpoint_row <- function(row, checkpoint_dir) {
+write_checkpoint <- function(slice, scoring, checkpoint_dir) {
 
-  ## With its unit's records, so a run that resumes the row raises its
-  ## warnings again, as the run that evaluated it did (lift_unit_records())
-  write_output_file(row, checkpoint_path(checkpoint_dir, row$config_id))
+  ## With its unit's records, so a run that resumes the configuration raises
+  ## its warnings again, as the run that evaluated it did
+  ## (lift_unit_records())
+  write_output_file(list(format = CHECKPOINT_FORMAT, slice = slice, scoring = scoring),
+                    checkpoint_path(checkpoint_dir, slice$results$config_id))
 
 }
 
@@ -2338,22 +2433,23 @@ remove_empty_dir <- function(dir) {
 
 }
 
-#' Finish a configuration's row: the circuit breaker, then its checkpoint
+#' Finish a configuration: the circuit breaker, then its checkpoint
 #'
 #' @description
-#' What `evaluate()` does with each row as it finishes, on either path: the
-#' sequential loop as each configuration returns, and the configs axis as
-#' its window collects each one ([dispatch_configs()]), so this session
-#' writes every checkpoint. The row feeds the breaker ([breaker_feed()]),
-#' which holds back a run of identical failures until it disarms; when it
-#' trips with configurations still to run the run stops
-#' ([abort_breaker_trip()]), the held rows not checkpointed. Once nothing is
-#' left to run it releases what it holds, ordinary failures after all,
-#' tripped or not, so the call ends as any other whose configurations all
-#' failed. The rows released are written to the store, and a write that
-#' fails stops the run with the rows so far ([checkpoint_rows()]).
+#' What `evaluate()` does with each configuration's slice as it finishes, on
+#' either path: the sequential loop as each configuration returns, and the
+#' configs axis as its window collects each one ([dispatch_configs()]), so
+#' this session writes every checkpoint. The slice feeds the breaker
+#' ([breaker_feed()]), with its failure ([slice_failure()]), which holds back
+#' a run of identical failures until it disarms; when it trips with
+#' configurations still to run the run stops ([abort_breaker_trip()]), the
+#' held configurations not checkpointed. Once nothing is left to run it
+#' releases what it holds, ordinary failures after all, tripped or not, so
+#' the call ends as any other whose configurations all failed. The slices
+#' released are written to the store, and a write that fails stops the run
+#' with the tables so far ([write_checkpoints()]).
 #'
-#' @param row The configuration's row, stamped.
+#' @param slice The configuration's slice.
 #' @param config The configuration, a one-row data frame: the breaker reads
 #'   its model, transformation, preprocessing and feature selection.
 #' @param breaker From [new_breaker()].
@@ -2362,45 +2458,48 @@ remove_empty_dir <- function(dir) {
 #'   not yet collected, in flight or waiting.
 #' @param checkpoint_dir The `checkpoints/` directory, or `NULL` without an
 #'   `output_dir`.
-#' @param finished List of the rows finished so far, this one among them,
-#'   which a stop carries as its `results`.
+#' @param scoring The run's scoring record, which each checkpoint carries.
+#' @param finished List of the slices finished so far, this one among them,
+#'   whose tables a stop carries as its `results`.
 #' @param call The frame a stop reports: `evaluate()`'s.
 #' @return `NULL`, invisibly; or does not return, when the run stops.
 #' @keywords internal
 #' @noRd
-finish_row <- function(row, config, breaker, n_left, checkpoint_dir, finished, call = rlang::caller_env()) {
+finish_config <- function(slice, config, breaker, n_left, checkpoint_dir, scoring, finished,
+                          call = rlang::caller_env()) {
 
-  released <- breaker_feed(breaker, row, config, member_failure(row))
+  released <- breaker_feed(breaker, slice, config, slice_failure(slice))
 
-  if (breaker$tripped && n_left > 0) abort_breaker_trip(breaker, results_so_far(finished), n_left, call = call)
+  if (breaker$tripped && n_left > 0) abort_breaker_trip(breaker, bind_slices(finished), n_left, call = call)
 
   if (n_left == 0) released <- c(released, breaker_release(breaker))
 
-  if (!is.null(checkpoint_dir)) checkpoint_rows(released, checkpoint_dir, finished, call = call)
+  if (!is.null(checkpoint_dir)) write_checkpoints(released, scoring, checkpoint_dir, finished, call = call)
 
   invisible(NULL)
 
 }
 
-#' Write rows to the checkpoint store, stopping on the first that fails
+#' Write slices to the checkpoint store, stopping on the first that fails
 #'
-#' @param rows List of result rows.
+#' @param slices List of configurations' slices.
+#' @param scoring The run's scoring record.
 #' @param checkpoint_dir The `checkpoints/` directory.
-#' @param finished List of the rows finished so far, carried as `results`
-#'   when a write fails.
+#' @param finished List of the slices finished so far, whose tables are
+#'   carried as `results` when a write fails.
 #' @param call The frame the error reports: `evaluate()`'s.
 #' @return `NULL`, invisibly; aborts through [abort_output_write()].
 #' @keywords internal
 #' @noRd
-checkpoint_rows <- function(rows, checkpoint_dir, finished, call = rlang::caller_env()) {
+write_checkpoints <- function(slices, scoring, checkpoint_dir, finished, call = rlang::caller_env()) {
 
-  for (row in rows) {
+  for (slice in slices) {
 
-    failed <- write_checkpoint_row(row, checkpoint_dir)
+    failed <- write_checkpoint(slice, scoring, checkpoint_dir)
 
     if (!is.null(failed)) {
-      abort_output_write(checkpoint_path(checkpoint_dir, row$config_id), failed,
-                         results_so_far(finished), call = call)
+      abort_output_write(checkpoint_path(checkpoint_dir, slice$results$config_id), failed,
+                         bind_slices(finished), call = call)
     }
 
   }
@@ -2413,12 +2512,14 @@ checkpoint_rows <- function(rows, checkpoint_dir, finished, call = rlang::caller
 #'
 #' @description
 #' A write that fails once will fail for every configuration after it, so the
-#' run stops at once, as systemic, with the rows finished so far.
+#' run stops at once, as systemic, with the tables of the configurations
+#' finished so far.
 #'
 #' @param path The file or directory that could not be written.
 #' @param reason Character(1). Why, from [write_output_file()] or
 #'   [create_output_dir()].
-#' @param results The results table so far, carried as `results`.
+#' @param results The results tables so far ([bind_slices()]), carried as
+#'   `results`.
 #' @param call The frame the error reports.
 #' @return Does not return; aborts with class `horizons_error_systemic`
 #'   (kind `run`).
@@ -2432,7 +2533,7 @@ abort_output_write <- function(path, reason, results, call = rlang::caller_env()
   abort_horizons(c(
     "{.fn evaluate} could not write to {.path {dir}}, so the run cannot go on.",
     "x" = "{name}: {reason}",
-    "i" = "The rows finished so far are in this error's {.field results} field.",
+    "i" = "The tables of the configurations finished so far are in this error's {.field results} field.",
     "i" = "Make {.path {dir}} writable, or set another {.code control_horizons(output_dir = )}."
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 
@@ -2442,7 +2543,8 @@ abort_output_write <- function(path, reason, results, call = rlang::caller_env()
 #'
 #' @param collector The verb's collector, from `log_open()`.
 #' @param unreadable Reasons, named by file relative to `output_dir`: a read
-#'   error, not a result row, or a row under a name other than its config's.
+#'   error, a file that is not a checkpoint, or a checkpoint under a name
+#'   other than its config's.
 #' @param output_dir The run's output directory.
 #' @return `NULL`, invisibly; adds one note to the collector, its ids the
 #'   files.
@@ -2467,61 +2569,41 @@ log_unreadable_checkpoints <- function(collector, unreadable, output_dir) {
 #' Lift what the configurations reported onto the call's log
 #'
 #' @description
-#' [evaluate_single_config()] returns its unit's records on the row, as the
-#' attribute `"unit_records"`, since records are data and cross from a worker
-#' with the row. The horizons warnings among them go to the call's collector
-#' in one pass, with their notes ([log_unit_records()]), so a message several
-#' configurations raised is one event naming them all, and the attribute is
-#' dropped from the results. A row resumed from a checkpoint carries the
-#' records its checkpoint kept ([write_checkpoint_row()]), so a resumed run
-#' raises its earlier configurations' warnings again, every topic alike, as
-#' one event with the warnings of those it ran; a checkpoint with none lifts
-#' nothing.
+#' [evaluate_single_config()] returns its unit's records on its slice, as
+#' the attribute `"unit_records"`, since records are data and cross from a
+#' worker with the slice. The horizons warnings among them go to the call's
+#' collector in one pass, with their notes ([log_unit_records()]), so a
+#' message several configurations raised is one event naming them all, and
+#' the attribute is dropped from the slices. A slice resumed from a
+#' checkpoint carries the records its checkpoint kept ([write_checkpoint()]),
+#' so a resumed run raises its earlier configurations' warnings again, every
+#' topic alike, as one event with the warnings of those it ran; a checkpoint
+#' with none lifts nothing.
 #'
-#' @param rows List of result rows.
+#' @param slices List of configurations' slices.
 #' @param collector The call's collector, from [log_open()].
-#' @return `rows`, without the attribute.
+#' @return `slices`, without the attribute.
 #' @keywords internal
 #' @noRd
-lift_unit_records <- function(rows, collector) {
+lift_unit_records <- function(slices, collector) {
 
-  log_unit_records(collector, dplyr::bind_rows(lapply(rows, attr, "unit_records")))
+  log_unit_records(collector, dplyr::bind_rows(lapply(slices, attr, "unit_records")))
 
-  drop_unit_records(rows)
+  drop_unit_records(slices)
 
 }
 
-#' The results table so far, for a stop to carry
+#' Slices without their units' records
 #'
-#' @description
-#' The rows finished before a stop, bound into a table without their units'
-#' records. With none finished it is a table with every column of a results
-#' row ([create_failed_result()]) and no rows, so a stop before the first
-#' configuration carries the same shape as one after it.
-#'
-#' @param rows List of result rows.
-#' @return Tibble.
+#' @param slices List of configurations' slices.
+#' @return `slices`, each without the attribute `"unit_records"`.
 #' @keywords internal
 #' @noRd
-results_so_far <- function(rows) {
+drop_unit_records <- function(slices) {
 
-  if (length(rows) == 0) return(create_failed_result(NA_character_)[0, ])
-
-  dplyr::bind_rows(drop_unit_records(rows))
-
-}
-
-#' Result rows without their units' records
-#'
-#' @param rows List of result rows.
-#' @return `rows`, each without the attribute `"unit_records"`.
-#' @keywords internal
-#' @noRd
-drop_unit_records <- function(rows) {
-
-  lapply(rows, function(row) {
-    attr(row, "unit_records") <- NULL
-    row
+  lapply(slices, function(slice) {
+    attr(slice, "unit_records") <- NULL
+    slice
   })
 
 }
@@ -2828,10 +2910,11 @@ abort_worker_death <- function(cause, missing, results, output_dir, verb, call, 
 ## ---------------------------------------------------------------------------
 ## The data fingerprint identifies the rows a checkpoint was scored on; this
 ## records how it was tuned. Settings are compared by name rather than hashed
-## whole, so a refusal can name what changed, and a row that records no value
-## for a setting added to the list later is re-evaluated rather than refused.
+## whole, so a refusal can name what changed, and a checkpoint that records
+## no value for a setting added to the list later is re-evaluated rather than
+## refused.
 
-#' Record the settings a result row depends on
+#' Record the settings a run's results depend on
 #'
 #' @param ... Named settings. Numbers are stored as doubles, so `10L` and `10`
 #'   record the same value.
@@ -2852,46 +2935,14 @@ normalize_eval_settings <- function(settings) {
 
 }
 
-#' Attach the settings record to a result row
-#'
-#' @param row One-row result.
-#' @param settings Record from [eval_settings()].
-#' @return `row` with a `settings` list-column.
-#' @keywords internal
-#' @noRd
-stamp_eval_settings <- function(row, settings) {
-
-  row$settings <- list(settings)
-  row
-
-}
-
-#' Settings record carried by one checkpoint row
-#'
-#' @param row One-row result read back from a checkpoint.
-#' @return Named list, or `NULL` when the row carries none.
-#' @keywords internal
-#' @noRd
-checkpoint_row_settings <- function(row) {
-
-  if (!"settings" %in% names(row)) return(NULL)
-
-  s <- row[["settings"]][[1]]
-
-  if (!is.list(s)) return(NULL)
-
-  normalize_eval_settings(s)
-
-}
-
-#' Compare a row's record with this run's, field by field
+#' Compare a checkpoint's record with this run's, field by field
 #'
 #' Used for the tuning settings and for the training-data fields alike.
 #'
-#' @param stored The row's record, or `NULL`.
+#' @param stored The checkpoint's record, or `NULL`.
 #' @param current This run's record, or `NULL` when unknown.
 #' @return List with `differ` (fields both record, with different values)
-#'   and `missing` (fields this run records and the row does not).
+#'   and `missing` (fields this run records and the checkpoint does not).
 #' @keywords internal
 #' @noRd
 compare_record <- function(stored, current) {
@@ -2900,7 +2951,7 @@ compare_record <- function(stored, current) {
   current <- normalize_eval_settings(current %||% list())
 
   ## `%in%` rather than intersect()/setdiff(): this runs once per checkpoint
-  ## row on every monitor poll, and the set functions cost a tryCatch each.
+  ## on every monitor poll, and the set functions cost a tryCatch each.
   wanted  <- as.character(names(current))
   present <- wanted %in% names(stored)
   shared  <- wanted[present]
@@ -2963,7 +3014,7 @@ abort_checkpoint_settings_mismatch <- function(diffs, output_dir, source,
     "Checkpoints in {.path {output_dir}} were tuned under different settings.",
     "x" = "{.file {source}} was tuned with {diffs}.",
     "i" = "Resuming would rank results tuned under two sets of settings together, and warm-start {.fn fit} from them.",
-    "i" = "Use a different {.arg output_dir}, or delete the stale checkpoints in {.path {output_dir}}."
+    "i" = "Use a different {.arg output_dir}, or delete the checkpoints in {.path {output_dir}}."
   ), kind = "input", call = call)
 
 }
@@ -2972,8 +3023,9 @@ abort_checkpoint_settings_mismatch <- function(diffs, output_dir, source,
 ## Checkpoint data provenance
 ## ---------------------------------------------------------------------------
 ## A checkpoint is keyed by config_id, which identifies the pipeline but not
-## the rows it was scored on. These helpers attach the identity of the
-## training rows to every checkpoint write and check it on every read.
+## the rows it was scored on. The run's scoring record carries the identity
+## of the training rows to every checkpoint write, and the gate checks it on
+## every read.
 
 #' Fingerprint the training data a run is scoring
 #'
@@ -3125,43 +3177,21 @@ hash_columns <- function(data, cols, ord) {
 
 }
 
-#' Attach a fingerprint to a result row
+#' The fingerprint a scoring record holds
 #'
-#' @param row One-row result tibble.
-#' @param fp Fingerprint from [eval_data_fingerprint()].
-#' @return `row` with `data_hash` and `data_n_rows` columns and a
-#'   `data_fields` list-column.
+#' @param data A scoring record's `data` ([eval_data_fingerprint()]'s), or
+#'   anything else a file from another version may hold there.
+#' @return List with `data_hash`, `NA` when the record holds none, and
+#'   `data_fields`, `NULL` when it holds none.
 #' @keywords internal
 #' @noRd
-stamp_data_fingerprint <- function(row, fp) {
+recorded_fingerprint <- function(data) {
 
-  row$data_hash   <- fp$data_hash
-  row$data_n_rows <- fp$data_n_rows
-  row$data_fields <- list(fp$data_fields)
-  row
-
-}
-
-#' Fingerprint carried by one checkpoint row
-#'
-#' @param row One-row result tibble read back from a checkpoint.
-#' @return List with `data_hash`, `NA` when the row carries none, and
-#'   `data_fields`, `NULL` when the row carries none.
-#' @keywords internal
-#' @noRd
-checkpoint_row_fingerprint <- function(row) {
-
-  ## `[[` rather than `$`: tibble's `$` warns on a missing column, and a row
-  ## from another version may lack these.
-  h <- if ("data_hash" %in% names(row)) row[["data_hash"]] else NULL
-  f <- if ("data_fields" %in% names(row)) row[["data_fields"]][[1]] else NULL
+  h <- if (is.list(data)) data[["data_hash"]]
+  f <- if (is.list(data)) data[["data_fields"]]
 
   list(
-    data_hash   = if (is.null(h) || length(h) != 1 || is.na(h)) {
-      NA_character_
-    } else {
-      as.character(h)
-    },
+    data_hash   = if (is.null(h) || length(h) != 1 || is.na(h)) NA_character_ else as.character(h),
     data_fields = if (is.list(f)) f else NULL
   )
 
@@ -3169,7 +3199,7 @@ checkpoint_row_fingerprint <- function(row) {
 
 #' Abort on a checkpoint written against different training data
 #'
-#' @param stored,current Fingerprints from [checkpoint_row_fingerprint()] and
+#' @param stored,current Fingerprints from [recorded_fingerprint()] and
 #'   [eval_data_fingerprint()].
 #' @param output_dir The checkpoint directory being resumed.
 #' @param source Which file carried the mismatching fingerprint.
@@ -3208,7 +3238,7 @@ abort_checkpoint_data_mismatch <- function(stored, current, output_dir, source,
     if (!is.null(stored_seed)) c("i" = "Pass {.code seed = {stored_seed}} to resume it."),
     "i" = "Resuming would reuse cross-validated results, and warm-start {.fn fit}, from hyperparameters tuned on the wrong rows.",
     if ("outcome" %in% differ) c("i" = "Keep one {.arg output_dir} per outcome."),
-    "i" = "Use a different {.arg output_dir}, or delete the stale checkpoints in {.path {output_dir}}."
+    "i" = "Use a different {.arg output_dir}, or delete the checkpoints in {.path {output_dir}}."
   ), kind = "input", call = call)
 
 }
@@ -3253,20 +3283,20 @@ describe_data_diff <- function(stored, current, differ) {
 #' Raised by `evaluate()` when nothing usable came out: every configuration
 #' failed (#41). A configuration that was evaluated but has no value of the
 #' ranking metric is usable, so `evaluate()` returns instead. `evaluate()`
-#' aborts before it assigns `x$evaluation`, so the results table travels on
+#' aborts before it assigns `x$evaluation`, so the results tables travel on
 #' the condition as `results`, and the message lists the distinct error
-#' messages (the first three, each with the configs that raised it, and a
-#' count of the rest). A caller looping over subsets can catch the class and
-#' keep the per-config errors; see `evaluate()`'s "When every configuration
-#' fails" section.
+#' messages from their `notes` (the first three, each with the configs that
+#' raised it, and a count of the rest). A caller looping over subsets can
+#' catch the class and keep the per-config errors; see `evaluate()`'s "When
+#' every configuration fails" section.
 #'
-#' Rows resumed from checkpoints are not re-run by calling `evaluate()`
-#' again, so the message names them and the files to delete. They are
-#' identified by `evaluate()` from the ids its loader returned, without
-#' reading the checkpoint files again. Each lives in
+#' Configurations resumed from checkpoints are not re-run by calling
+#' `evaluate()` again, so the message names them and the files to delete.
+#' They are identified by `evaluate()` from the ids its loader returned,
+#' without reading the checkpoint files again. Each lives in
 #' `checkpoints/<config_id>.rds`.
 #'
-#' @param results The aggregated result rows (`evaluation$results` shape).
+#' @param results The results tables ([bind_slices()]).
 #' @param checkpoint_ids Character. Config ids among `results` that were
 #'   loaded from checkpoints rather than run. Default none.
 #' @param output_dir The checkpoint directory, or `NULL`.
@@ -3281,11 +3311,11 @@ abort_all_configs_failed <- function(results,
                                      output_dir     = NULL,
                                      call           = rlang::caller_env()) {
 
-  n_total <- nrow(results)
+  n_total <- nrow(results$results)
 
-  ## Resumed rows are not re-run by calling evaluate() again, so a failure
-  ## loaded from a checkpoint persists until its files are deleted. Built as
-  ## plain text (the directory is the caller's), escaped for cli.
+  ## Resumed configurations are not re-run by calling evaluate() again, so a
+  ## failure loaded from a checkpoint persists until its files are deleted.
+  ## Built as plain text (the directory is the caller's), escaped for cli.
   checkpoint_note <- NULL
 
   if (length(checkpoint_ids) > 0 && !is.null(output_dir)) {
@@ -3313,7 +3343,7 @@ abort_all_configs_failed <- function(results,
   abort_horizons(c(
     "All configurations failed, so none can be ranked.",
     "i" = "{n_total} configuration{?s} failed.",
-    distinct_config_errors(results),
+    distinct_config_errors(config_errors(results)),
     checkpoint_note,
     "i" = "The per-config results, error messages included, are on this condition as {.field results}. Recover them without re-running with {.code rlang::last_error()$results}, or catch the class: {.code tryCatch(evaluate(x), horizons_error_all_configs_failed = function(e) e$results)}."
   ), kind = "run", class = "horizons_error_all_configs_failed", results = results,
@@ -3325,34 +3355,33 @@ abort_all_configs_failed <- function(results,
 ## ranking_candidates \u2014 the one candidate rule evaluate() and fit() share
 ## ---------------------------------------------------------------------------
 
-#' The result rows eligible for ranking
+#' The configurations eligible for ranking
 #'
 #' @description
-#' Returns the rows `evaluate()` picks `best_config` from and `fit()` picks
-#' its members from: the configurations that succeeded, or, when none did,
+#' Returns the configurations `evaluate()` picks `best_config` from and
+#' `fit()` picks its members from: those that succeeded, or, when none did,
 #' those whose Bayesian search was skipped. [rank_configs_by_cv()] then
 #' orders those with a cross-validated value of the ranking metric, and the
 #' rest are the ones the verb says it left out. `fit()` used to keep
 #' successes only, so it refused an evaluation whose `best_config` was a
 #' configuration whose search was skipped (#38).
 #'
-#' @param results Tibble of evaluation result rows (`evaluation$results`
-#'   shape).
-#' @param metric Bare metric name, e.g. `"rpd"`.
-#' @return List with `rows` (the candidate rows, unranked, with or without a
-#'   value of the metric; zero rows when nothing succeeded or had its search
+#' @param frame The configurations as the ranking reads them
+#'   ([ranking_frame()]): `config_id`, `status` and `value`.
+#' @return List with `rows` (the candidates' rows of `frame`, unranked, with
+#'   or without a value; zero rows when nothing succeeded or had its search
 #'   skipped), `fallback` (`TRUE` when the rows are configurations whose
 #'   search was skipped, because none succeeded) and `what` (`"succeeded"`
 #'   or `"search_skipped"`, for the messages).
 #' @keywords internal
 #' @noRd
-ranking_candidates <- function(results, metric) {
+ranking_candidates <- function(frame) {
 
-  successes <- results[results$status %in% "success", , drop = FALSE]
+  successes <- frame[frame$status %in% "success", , drop = FALSE]
 
   if (nrow(successes) > 0) return(list(rows = successes, fallback = FALSE, what = "succeeded"))
 
-  skipped <- results[results$status %in% "search_skipped", , drop = FALSE]
+  skipped <- frame[frame$status %in% "search_skipped", , drop = FALSE]
 
   list(rows = skipped, fallback = nrow(skipped) > 0, what = "search_skipped")
 
@@ -3361,62 +3390,62 @@ ranking_candidates <- function(results, metric) {
 #' The metrics an evaluation can be ranked by
 #'
 #' @description
-#' The ranking metrics for which [ranking_candidates()] holds a row with a
-#' cross-validated value: what `evaluate()` and `fit()` suggest when the one
-#' asked for ranks nothing, so neither suggests a metric that would be
-#' refused the same way, nor one the outcome range refuses
-#' ([rank_metrics_under()]).
+#' The ranking metrics for which [ranking_candidates()] holds a
+#' configuration with a cross-validated value: what `evaluate()` and `fit()`
+#' suggest when the one asked for ranks nothing, so neither suggests a
+#' metric that would be refused the same way, nor one the outcome range
+#' refuses ([rank_metrics_under()]).
 #'
-#' @param results Tibble of evaluation result rows.
+#' @param tables The results tables.
 #' @param outcome_range `numeric(2)`. The outcome's range, from
 #'   [outcome_range_setting()].
 #' @return Character, a subset of `names(METRICS)`.
 #' @keywords internal
 #' @noRd
-rankable_metrics <- function(results, outcome_range) {
+rankable_metrics <- function(tables, outcome_range) {
 
   metrics <- rank_metrics_under(outcome_range)
 
   metrics[vapply(metrics, function(m) {
-    rows <- ranking_candidates(results, m)$rows
-    any(!is.na(rows[[paste0("cv_", m)]]))
+    any(!is.na(ranking_candidates(ranking_frame(tables, m))$rows$value))
   }, logical(1))]
 
 }
 
 #' Why nothing could be ranked, for the warning and the error that say so
 #'
-#' @param results Tibble of evaluation result rows.
+#' @param tables The results tables.
 #' @param metric Bare metric name, which ranks nothing.
 #' @param how Character(1). How to rank by another metric, as rendered text,
 #'   e.g. ``"`fit(x, metric = )`"``.
 #' @param outcome_range `numeric(2)`. The outcome's range, which can refuse
 #'   a metric ([rankable_metrics()]).
 #' @return Character, rendered: the reason, then, as `"i"` bullets, where
-#'   rows whose search was skipped hold the metric and what to rank by
-#'   instead.
+#'   configurations whose search was skipped hold the metric and what to
+#'   rank by instead.
 #' @keywords internal
 #' @noRd
-unranked_reason <- function(results, metric, how, outcome_range) {
+unranked_reason <- function(tables, metric, how, outcome_range) {
 
-  candidates  <- ranking_candidates(results, metric)
-  rank_column <- paste0("cv_", metric)
-  n           <- nrow(candidates$rows)
-  held        <- rankable_metrics(results, outcome_range)
+  frame      <- ranking_frame(tables, metric)
+  candidates <- ranking_candidates(frame)
+  label      <- metric_label(metric)
+  n          <- nrow(candidates$rows)
+  held       <- rankable_metrics(tables, outcome_range)
 
-  ## Rows whose search was skipped are ranked only when nothing succeeded,
-  ## so a value they hold is not one this ranking could use
+  ## Configurations whose search was skipped are ranked only when nothing
+  ## succeeded, so a value they hold is not one this ranking could use
   skipped_with <- if (identical(candidates$what, "succeeded")) {
-    sum(results$status %in% "search_skipped" & !is.na(results[[rank_column]]))
+    sum(frame$status %in% "search_skipped" & !is.na(frame$value))
   } else 0L
 
   c(
     if (n == 0) {
       cli::format_inline("None succeeded, and no configuration's Bayesian search was skipped.")
     } else if (identical(candidates$what, "succeeded")) {
-      cli::format_inline("{n} succeeded, but none has a {.field {rank_column}} value.")
+      cli::format_inline("{n} succeeded, but none has a cross-validated {label}.")
     } else {
-      cli::format_inline("None succeeded, and none of the {n} configuration{?s} whose Bayesian search was skipped has a {.field {rank_column}} value.")
+      cli::format_inline("None succeeded, and none of the {n} configuration{?s} whose Bayesian search was skipped has a cross-validated {label}.")
     },
     if (skipped_with > 0) {
       c("i" = cli::format_inline("{skipped_with} configuration{?s} whose Bayesian search was skipped {?has/have} one, but those are ranked only when none succeeded."))
@@ -3434,50 +3463,50 @@ unranked_reason <- function(results, metric, how, outcome_range) {
 ## rank_configs_by_cv \u2014 the one ranking rule evaluate() and fit() share
 ## ---------------------------------------------------------------------------
 
-#' Rank evaluation result rows on the cross-validated metric
+#' Rank configurations on the cross-validated metric
 #'
 #' @description
-#' Orders result rows best-first by `cv_<metric>`, the cross-validated mean at
-#' each config's selected hyperparameters. This is the single ranking rule for
-#' `evaluate()`'s `best_config` and `fit()`'s member selection, so the two can
-#' never disagree, and neither touches a test-set column (#50). A tie goes to
-#' the first `config_id` in radix order, whatever the session's locale.
+#' Orders configurations best-first by their cross-validated value of the
+#' metric, the mean at each config's selected hyperparameters. This is the
+#' single ranking rule for `evaluate()`'s `best_config` and `fit()`'s member
+#' selection, so the two can never disagree, and neither touches a test-set
+#' value (#50). A tie goes to the first `config_id` in radix order, whatever
+#' the session's locale.
 #'
-#' Rows whose `cv_<metric>` is `NA` cannot be ranked and are left out,
+#' A configuration without a value cannot be ranked and is left out,
 #' silently: the verbs that rank say so once, with the ids, and the monitor
-#' only displays the ranking. When no row has a value the result has no rows.
+#' only displays the ranking. When none has a value the result has no rows.
 #'
-#' @param results Tibble of evaluation result rows (`evaluation$results`
-#'   shape).
+#' @param frame The configurations as the ranking reads them
+#'   (`ranking_frame()`), or its rows `ranking_candidates()` kept:
+#'   `config_id`, `status` and `value`, the cross-validated value of
+#'   `metric`.
 #' @param metric Bare metric name, e.g. `"rpd"`. Direction comes from
 #'   `METRICS`.
-#' @return `results` with unrankable rows removed, ordered best-first.
+#' @return `frame` with unrankable rows removed, ordered best-first.
 #' @keywords internal
-rank_configs_by_cv <- function(results, metric) {
+rank_configs_by_cv <- function(frame, metric) {
 
-  ### The eval validator at fit()'s door requires the cv_ columns.
-  rank_column <- paste0("cv_", metric)
+  frame <- frame[!is.na(frame$value), , drop = FALSE]
+  vals  <- frame$value
 
-  results <- results[!is.na(results[[rank_column]]), , drop = FALSE]
-  vals    <- results[[rank_column]]
-
-  ## Explicit tie-break on config_id so a fresh run, a resumed run (whose row
+  ## Explicit tie-break on config_id so a fresh run, a resumed run (whose
   ## order follows the checkpoint directory) and monitor_evaluate() all name
   ## the same winner when two configs tie. In radix order, as the package
   ## sorts ids everywhere, since the default is the locale's collation and a
   ## monitor may run in another locale.
   key <- if (METRICS[[metric]] == "maximize") -vals else vals
 
-  results[order(key, results$config_id, method = "radix"), , drop = FALSE]
+  frame[order(key, frame$config_id, method = "radix"), , drop = FALSE]
 
 }
 
 #' Record the configurations a ranking left out
 #'
 #' @description
-#' The one record of [rank_configs_by_cv()]'s left-out rows, which
-#' `evaluate()` and `fit()` both write: a `skipped` warning naming them, raised
-#' at the verb's end.
+#' The one record of [rank_configs_by_cv()]'s left-out configurations, which
+#' `evaluate()` and `fit()` both write: a `skipped` warning naming them,
+#' raised at the verb's end.
 #'
 #' @param collector The verb's collector, from `log_open()`.
 #' @param candidates The rows that were ranked.
@@ -3488,13 +3517,13 @@ rank_configs_by_cv <- function(results, metric) {
 #' @noRd
 log_unranked <- function(collector, candidates, ranked, metric) {
 
-  rank_column <- paste0("cv_", metric)
-  unranked    <- setdiff(candidates$config_id, ranked$config_id)
+  label    <- metric_label(metric)
+  unranked <- setdiff(candidates$config_id, ranked$config_id)
 
   if (length(unranked) > 0) {
 
     log_warning(collector, "skipped", c(
-      "{length(unranked)} configuration{?s} left out of the ranking, with no {.field {rank_column}} value.",
+      "{length(unranked)} configuration{?s} left out of the ranking, with no cross-validated {label}.",
       "i" = "Left out: {.val {unranked}}."
     ), ids = unranked)
 
@@ -4555,14 +4584,15 @@ prepare_worker <- function(models, selections) {
 #'   `prune`, `prune_threshold`, `seed`,
 #'   `sg_window`, `pca_threshold` (the object's recipe settings),
 #'   `outcome_range` (the range scored predictions are clamped to), `data_fp`
-#'   and `settings` (the parent's [eval_data_fingerprint()] and
-#'   [eval_settings()] records, stamped on the row as-is),
-#'   `fold_cache_dir` (the run files' directory, absolute, where the fold
+#'   (the parent's [eval_data_fingerprint()], which keys the fold
+#'   preparations), `fold_cache_dir` (the run files' directory, absolute,
+#'   where the fold
 #'   preparations are), `keep_traces`, `isolate` and `pkg_version`. There is
 #'   no `allow_par`: whether tune runs the folds on daemons is `inner`'s.
-#'   There is no `debug` either, since a debug run never dispatches, and no
-#'   checkpoint directory, since the session writes each row's checkpoint as
-#'   it collects the row ([finish_row()]).
+#'   There is no `debug` either, since a debug run never dispatches, no
+#'   checkpoint directory, since the session writes each configuration's
+#'   checkpoint as it collects the slice ([finish_config()]), and no
+#'   settings, since the session writes the run's scoring record into each.
 #' @param inner Integer(1). The daemons the configuration's folds run on
 #'   (the run's width). With 1, tune runs them sequentially in this task.
 #'   With more, the task starts that many inner daemons on its own daemon
@@ -4571,14 +4601,14 @@ prepare_worker <- function(models, selections) {
 #'   ([run_on_inner_daemons()], the bracket both verbs' workers share). A
 #'   pool that does not come up runs the folds here, and the row says so.
 #'
-#' @return A one-row result tibble from [evaluate_single_config()], its unit's
-#'   records still on it for the parent to lift, any warning raised in the
-#'   worker's own steps before the unit rendered in its `warnings` with the
-#'   unit's, and its inner daemons as the attribute
+#' @return The configuration's slice from [evaluate_single_config()], its
+#'   unit's records still on it for the parent to lift, any warning raised in
+#'   the worker's own steps before the unit in its `notes` with the unit's,
+#'   and its inner daemons as the attribute
 #'   `"inner_daemons"` ([run_on_inner_daemons()]'s record: `daemons`,
 #'   `started`, `completed`, `died` and `oom_kills`). A configuration whose
-#'   inner daemons stopped ran again here without them, and its row is that
-#'   run's. When the file at
+#'   inner daemons stopped ran again here without them, and its slice is
+#'   that run's. When the file at
 #'   `payload_path`, or one of its fold preparations, cannot be read,
 #'   instead, a list of class `horizons_run_file_unread` holding the `path`,
 #'   the `reason` (what base R said, any warning before the error, or that
@@ -4658,10 +4688,10 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
 
   ## mirai relays no condition from a task, so a warning raised in the
   ## worker's own steps before the configuration's unit runs (a package's
-  ## while it loads, say) is caught here and rendered with the row's own
-  ## warnings, as another package's warning inside the unit is, rather than
+  ## while it loads, say) is caught here and kept in the configuration's
+  ## notes, as another package's warning inside the unit is, rather than
   ## lost. The unit records and muffles its own; the code around it in
-  ## evaluate_single_config() and the stamps below raise none.
+  ## evaluate_single_config() raises none.
   outside <- new_warning_log()
 
   resamples <- withCallingHandlers({
@@ -4698,13 +4728,8 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
   ## The inner daemons are this daemon's own profile, which tune reads, and
   ## are reset as the bracket returns (run_on_inner_daemons()). A pool that
   ## does not come up runs the folds here.
-  ##
-  ## Both provenance records are sent rather than rebuilt. The data
-  ## fingerprint hashes the whole predictor matrix, which is a once-per-run
-  ## cost, not a per-config one; and a setting added to the list in
-  ## evaluate() reaches the worker's rows with no change here.
   run <- function(on_inner) {
-    result_row <- evaluate_single_config(
+    evaluate_single_config(
       config_row       = cfg,
       split            = resamples$split,
       cv_folds         = resamples$cv_folds,
@@ -4727,12 +4752,10 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
       outside_warnings = outside,
       fold_entries     = resamples$fold_entries
     )
-    result_row <- stamp_data_fingerprint(result_row, shared$data_fp)
-    stamp_eval_settings(result_row, shared$settings)
   }
 
-  ## The row, and what its inner daemons did, told the session, which keeps
-  ## it apart from the row
+  ## The slice, and what its inner daemons did, told the session, which
+  ## keeps it apart from the slice
   run_on_inner_daemons(run, inner, cfg)
 
 }

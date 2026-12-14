@@ -166,17 +166,19 @@ expect_fits_nontrivial <- function(x) {
       own <- oof[oof$config_id == id, ]
       nrow(own) > 0 && isTRUE(all(tapply(own$.pred, own$.fold, stats::sd) > 0))
     }, logical(1))
-    cv_rmse <- res$cv_rmse_mean
+    cv_rmse  <- res$cv_rmse_mean
+    test_ccc <- res$ccc
 
   } else {
 
-    res     <- x$evaluation$results
-    folds   <- !is.na(res$cv_ccc)
-    cv_rmse <- res$cv_rmse
+    res      <- x$evaluation$results
+    folds    <- !is.na(metric_values(x$evaluation, "cv", "ccc"))
+    cv_rmse  <- unname(metric_values(x$evaluation, "cv", "rmse"))
+    test_ccc <- unname(metric_values(x$evaluation, "test", "ccc"))
 
   }
 
-  ok      <- !is.na(res$ccc) & folds & !is.na(cv_rmse) & cv_rmse < NONTRIVIAL_RMSE_SHARE * sd_train
+  ok      <- !is.na(test_ccc) & folds & !is.na(cv_rmse) & cv_rmse < NONTRIVIAL_RMSE_SHARE * sd_train
   success <- res$status == "success"
   trivial <- res$config_id[success & !ok]
 

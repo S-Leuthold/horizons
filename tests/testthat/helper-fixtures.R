@@ -424,29 +424,177 @@ make_fit_object <- function(n = 60, n_wn = 10, n_configs = 2, seed = 42,
 #' `obj` (an evaluated object) with its configurations ranked in the order of
 #' `ids`, which names every one of them, best first, for a test of fit()
 #' whose point is the order its members run or print in, whatever the
-#' fixture's fits scored. Only the cross-validated column of the
+#' fixture's fits scored. Only the cross-validated value of the
 #' evaluation's rank metric changes, set to 1 to `length(ids)` in the
 #' metric's direction, and best_config with it.
 rank_configs_as <- function(obj, ids) {
 
-  res    <- obj$evaluation$results
-  metric <- obj$evaluation$rank_metric
-  score  <- seq_along(ids)
+  metrics <- obj$evaluation$metrics
+  metric  <- obj$evaluation$rank_metric
+  score   <- seq_along(ids)
 
   ## A configuration left out would keep its own score and could rank ahead
   ## of best_config
-  stopifnot(setequal(ids, res$config_id), !anyDuplicated(ids))
+  stopifnot(setequal(ids, obj$evaluation$results$config_id), !anyDuplicated(ids))
 
   if (METRICS[[metric]] == "maximize") score <- rev(score)
 
-  res[[paste0("cv_", metric)]][match(ids, res$config_id)] <- score
+  at <- which(metrics$set == "cv" & metrics$.metric == metric & is.na(metrics$group))
 
-  obj$evaluation$results     <- res
+  metrics$.estimate[at] <- score[match(metrics$config_id[at], ids)]
+
+  obj$evaluation$metrics     <- metrics
   obj$evaluation$best_config <- ids[1]
   obj
 
 }
 
+
+## ---------------------------------------------------------------------------
+## Reading a configuration's slice, or the results tables
+## ---------------------------------------------------------------------------
+
+#' A scored configuration's slice built by hand: its test-set and
+#' cross-validated value of each metric of METRICS, in that order, and one
+#' chosen candidate holding `params`.
+hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry = 2)) {
+
+  candidates <- list(
+    candidates = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, iter = 0L,
+                                group = NA_character_, .metric = names(METRICS), mean = cv, std_err = 0.05,
+                                n = 5L, chosen = TRUE),
+    params     = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, parameter = names(params),
+                                value = as.double(unlist(params)), chosen = TRUE)
+  )
+
+  new_slice(config_id, outcome, "success",
+            cv         = tibble::tibble(.metric = names(METRICS), .estimate = cv, std_err = 0.05),
+            test       = tibble::tibble(.metric = names(METRICS), .estimate = test),
+            candidates = candidates,
+            ## the prune gate's reading as prune = FALSE writes it, and no
+            ## Bayesian search
+            search     = list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
+            runtime_secs = 1)
+
+}
+
+#' One configuration's value of a metric in a set of the `metrics` table,
+#' from a slice or the tables, unnamed; `NA` when it has none.
+metric_of <- function(tables, metric, set = "test", config_id = tables$results$config_id[1]) {
+
+  unname(metric_values(tables, set, metric)[config_id])
+
+}
+
+#' A configuration's error note, as its flat row's `error_message` was:
+#' `NA` when it has none.
+error_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  errors <- config_errors(tables)
+
+  if (!config_id %in% errors$config_id) return(NA_character_)
+
+  errors$error_message[match(config_id, errors$config_id)]
+
+}
+
+#' A configuration's error note's row of `notes` (`class`, `trace`).
+error_note <- function(tables, config_id = tables$results$config_id[1]) {
+
+  tables$notes[tables$notes$type %in% "error" & tables$notes$config_id %in% config_id, , drop = FALSE]
+
+}
+
+#' A configuration's warnings and notes as the tree shows them, as its flat
+#' row's `warnings` cell was: `NULL` when it has none.
+warnings_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  render_notes(tables$notes[tables$notes$config_id %in% config_id, , drop = FALSE])
+
+}
+
+#' An evaluation's readings as one row per configuration, for the tests that
+#' compare runs value by value: its status, the test-set value of each metric
+#' of METRICS and its cross-validated value (`cv_<metric>`), and the chosen
+#' hyperparameters (`best_params`, as doubles).
+flat_results <- function(evaluation) {
+
+  res <- evaluation$results
+  out <- tibble::tibble(config_id = res$config_id, status = res$status)
+
+  for (m in names(METRICS)) out[[m]] <- unname(metric_values(evaluation, "test", m))
+  for (m in names(METRICS)) out[[paste0("cv_", m)]] <- unname(metric_values(evaluation, "cv", m))
+
+  out$best_params <- lapply(res$config_id, function(id) params_point(evaluation$params, id))
+  out
+
+}
+
+#' The hyperparameters a configuration's search chose, as doubles.
+chosen_params <- function(tables, config_id = tables$results$config_id[1]) {
+
+  params_point(tables$params, config_id)
+
+}
+
+#' A configuration's row of `search`.
+search_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  tables$search[tables$search$config_id %in% config_id, , drop = FALSE]
+
+}
+
+#' A configuration's status.
+status_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  tables$results$status[match(config_id, tables$results$config_id)]
+
+}
+
+#' `x` with the cross-validated value of `metric` set to `value` for the
+#' configurations `ids` (every one by default), as an evaluation edited by
+#' hand: `value` is recycled over `ids`, in their order.
+with_cv_value <- function(x, metric, value, ids = x$evaluation$results$config_id) {
+
+  m  <- x$evaluation$metrics
+  at <- which(m$set == "cv" & m$.metric == metric & is.na(m$group) & m$config_id %in% ids)
+
+  m$.estimate[at] <- rep_len(value, length(ids))[match(m$config_id[at], ids)]
+
+  x$evaluation$metrics <- m
+  x
+
+}
+
+#' A configuration's slice made from the first configuration of an
+#' evaluation's tables under another id: a stand-in for what
+#' evaluate_single_config() returns.
+template_slice <- function(tables, config_id) {
+
+  relabel_configs(tables[EVALUATION_TABLES], tables$results$config_id[1], config_id)
+
+}
+
+#' An evaluation's tables with configurations `to`, each holding the rows of
+#' the configuration of `from` beside it, and no other.
+relabel_configs <- function(evaluation, from, to) {
+
+  for (name in EVALUATION_TABLES) {
+
+    x     <- evaluation[[name]]
+    parts <- lapply(seq_along(to), function(k) {
+      rows <- x[x$config_id == from[k], , drop = FALSE]
+      rows$config_id <- rep(to[k], nrow(rows))
+      rows
+    })
+
+    evaluation[[name]] <- dplyr::bind_rows(c(list(x[0, ]), parts))
+
+  }
+
+  evaluation
+
+}
 
 ## ---------------------------------------------------------------------------
 ## The model table with some rows' fields replaced

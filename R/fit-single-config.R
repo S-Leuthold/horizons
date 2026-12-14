@@ -42,9 +42,11 @@
 #'   `training(split_F)`. Pass `train_Fit` when `compute_uq = TRUE` to avoid
 #'   calibration leakage.
 #' @param role_map Tibble with `variable` and `role` columns.
-#' @param best_params_eval Single-row tibble of best params from evaluate(),
-#'   or NULL (`fit()`'s cold start), in which case the re-tune starts from a
-#'   space-filling grid.
+#' @param best_params_eval Single-row tibble of the hyperparameters
+#'   `evaluate()` chose, each a double as `evaluation$params` stores it
+#'   (`params_point()`), re-typed here from the member's parameter set
+#'   (`retype_params()`); or NULL (`fit()`'s cold start), in which case the
+#'   re-tune starts from a space-filling grid.
 #' @param final_bayesian_iter Integer. Bayesian iterations for re-tuning, at
 #'   least: `fit()` passes `configure()`'s `final_bayesian_iter` on the
 #'   `evaluate()` path and `bayesian_iter` on a cold start, which tunes as
@@ -378,14 +380,17 @@ fit_single_config <- function(config_row,
     ## evaluate()'s parameters to keep, the whole space included, as
     ## tune::fit_best() refits a choice; a cold start still grids.
 
-    warm_start <- usable_best_params(best_params_eval, param_set)
+    ## evaluate()'s values are stored as doubles; each parameter dials types
+    ## as an integer is made one again, so the member is fitted at the value
+    ## it was scored at
+    best_params_eval <- retype_params(best_params_eval, param_set)
+    warm_start       <- usable_best_params(best_params_eval, param_set)
 
     if (warm_start && final_bayesian_iter == 0) {
 
       ## The re-tune off: evaluate()'s parameters, clamped, scored by the
       ## out-of-fold pass alone, with no starting grid and no search, so
-      ## start_grid_size, bayes_iter and bayes_stop stay NA. Their .config is
-      ## evaluate()'s, a record of where they came from.
+      ## start_grid_size, bayes_iter and bayes_stop stay NA.
       point        <- clamp_best_params(best_params_eval, param_set)
       best_params  <- dplyr::bind_cols(point, best_params_eval[setdiff(names(best_params_eval), names(point))])
       retune_moved <- FALSE

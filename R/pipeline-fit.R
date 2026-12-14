@@ -13,7 +13,7 @@
 #'
 #' The train/test partition (Split F) is `evaluate()`'s split, reused. Its
 #' test rows are the only rows nothing was selected on: `evaluate()`'s
-#' training rows chose the members (on `cv_<metric>`) and tuned the
+#' training rows chose the members (on their cross-validated metric) and tuned the
 #' warm-start parameters, so a partition drawn afresh would score the final
 #' models partly on those rows. `fit()` checks that the split still indexes
 #' the rows this object models: after dropping the rows whose outcome is `NA`
@@ -54,7 +54,7 @@
 #' when none did, those whose Bayesian search was skipped that carry a
 #' cross-validated value of
 #' `metric`. When every member fell below `evaluate()`'s `prune_threshold`
-#' (`evaluation$results$below_prune_threshold`), `fit()` warns with class
+#' (`evaluation$search$below_prune_threshold`), `fit()` warns with class
 #' `horizons_warning_quality`, naming the threshold and the members'
 #' cross-validated RPD, and saying so when the members are configurations
 #' whose search was skipped; that includes `bayesian_iter = 0`, where no
@@ -219,8 +219,9 @@
 #'
 #' The fit carries an unscreened evaluation record in place of
 #' `evaluate()`'s: `evaluation$screened` is `FALSE`, the one configuration is
-#' `best_config` with status `"not_evaluated"`, its metric and `cv_*` columns
-#' are `NA`, and `runtime_secs` is 0. `evaluation$recipe` records the recipe
+#' `best_config` with status `"not_evaluated"` in `evaluation$results` and a
+#' `search` row of `NA`s, the other results tables are empty, `scoring` is
+#' `NULL`, and `runtime_secs` is 0. `evaluation$recipe` records the recipe
 #' settings as `evaluate()` does, and `fit()` applies `evaluate()`'s checks
 #' first: an outcome that is not constant, a Savitzky-Golay window narrower
 #' than the spectrum, no window method on an axis with a gap in it, and more
@@ -246,8 +247,9 @@
 #'   the members by it at hyperparameters `evaluate()` chose by its own, and
 #'   `fit()` says so once, in the tree and as a note on the object's `log`.
 #'   Ranking reads the cross-validated value at each config's selected
-#'   hyperparameters (`evaluation$results$cv_<metric>`), never the test-set
-#'   column, so the test set stays held out from selection. Default NULL.
+#'   hyperparameters (its `cv` row in `evaluation$metrics`), never the
+#'   test-set value, so the test set stays held out from selection. Default
+#'   NULL.
 #' @param compute_uq Logical. Train UQ components (quantile model +
 #'   conformal calibration). Default TRUE.
 #' @param compute_ad Logical. Compute applicability-domain metadata (centroid +
@@ -518,10 +520,10 @@ fit <- function(x,
   check_rank_metric_range(metric %||% x$evaluation$rank_metric, outcome_range,
                           verb = "fit")
 
-  ## evaluate() scored and ranked the configurations under the range it
-  ## stamped on each row; members chosen and warm-started under another range
-  ## would carry that range's scoring into this fit. A cold start has no
-  ## evaluate() rows to compare.
+  ## evaluate() scored and ranked the configurations under the range its
+  ## scoring record holds; members chosen and warm-started under another
+  ## range would carry that range's scoring into this fit. A cold start has
+  ## no scoring record to compare.
   if (!cold_start) check_evaluated_outcome_range(x, outcome_range)
 
   ## evaluate() trimmed by the request validate() had recorded then, and
@@ -544,10 +546,8 @@ fit <- function(x,
   ## The door validation above has refused a malformed table (a column added
   ## after configure() without a role_map entry would otherwise reach
   ## build_recipe()'s `outcome ~ .` as an unregistered predictor, #24), and,
-  ## on the evaluate() path, results with no rows; a cold start builds its
-  ## one row.
-
-  eval_results <- x$evaluation$results
+  ## on the evaluate() path, results tables with no configuration; a cold
+  ## start builds its one.
 
   ## -----------------------------------------------------------------------
   ## Step 0b: Parallel backend
@@ -587,39 +587,36 @@ fit <- function(x,
   }
 
   ## Determine ranking metric, which the re-tune also chooses by. The name
-  ## stays bare ("rmse"); ranking reads the cross-validated column cv_rmse,
-  ## so members are chosen without touching the test set (#50). The test-set
-  ## metrics on the leaderboard remain reported, and are honest precisely
-  ## because they are not used here.
+  ## stays bare ("rmse"); ranking reads its cross-validated value, so members
+  ## are chosen without touching the test set (#50). The test-set metrics on
+  ## the leaderboard remain reported, and are honest precisely because they
+  ## are not used here.
   rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
 
   ## The candidates are evaluate()'s best_config candidates: the successes
   ## or, when none succeeded, the configs whose search was skipped, and one
-  ## without a cv_<metric> is left out of the ranking. fit() used to keep
-  ## successes only, so it refused an evaluation whose best_config was a
-  ## config whose search was skipped (#38). A cold start's one configuration is the member as it stands:
-  ## not_evaluated, with nothing to rank on.
-  candidates  <- if (cold_start) {
-    list(rows = eval_results, fallback = FALSE)
-  } else {
-    ranking_candidates(eval_results, rank_metric)
-  }
-  rank_column <- paste0("cv_", rank_metric)
+  ## without a cross-validated value of the metric is left out of the
+  ## ranking. fit() used to keep successes only, so it refused an evaluation
+  ## whose best_config was a config whose search was skipped (#38). A cold
+  ## start's one configuration is the member as it stands: not_evaluated,
+  ## with nothing to rank on.
+  frame      <- ranking_frame(x$evaluation, rank_metric)
+  candidates <- if (cold_start) list(rows = frame, fallback = FALSE) else ranking_candidates(frame)
 
   ## Nothing to fit: no candidates, or candidates none of which has a
-  ## cv_<metric> value, which rank_configs_by_cv() would refuse unclassed.
+  ## cross-validated value of the metric, which rank_configs_by_cv() would
+  ## refuse unclassed.
   n_candidates <- nrow(candidates$rows)
 
-  if (!cold_start &&
-      (n_candidates == 0 || all(is.na(candidates$rows[[rank_column]])))) {
+  if (!cold_start && (n_candidates == 0 || all(is.na(candidates$rows$value)))) {
 
     ## evaluate() returns such an evaluation, so re-running it would not help;
     ## a metric the same candidates hold would. The lines are rendered
     ## already, so each is substituted as text.
-    reason <- unranked_reason(eval_results, rank_metric, "`fit(x, metric = )`", outcome_range)
+    reason <- unranked_reason(x$evaluation, rank_metric, "`fit(x, metric = )`", outcome_range)
 
     abort_horizons(c(
-      "No configuration in {.field evaluation$results} can be fitted.",
+      "No configuration in the evaluation can be fitted.",
       "x" = "{reason[1]}",
       stats::setNames(sprintf("{reason[%d]}", seq_along(reason)[-1]), names(reason)[-1])
     ), kind = "input")
@@ -643,7 +640,7 @@ fit <- function(x,
   ## skipped-search fallback is one case; the other is bayesian_iter = 0, where the
   ## gate skips nothing, so below-threshold configs are successes and nothing
   ## else would say that none cleared the bar (#38).
-  log_members_below_threshold(collector, top_configs, fallback = candidates$fallback,
+  log_members_below_threshold(collector, x$evaluation, top_configs$config_id, fallback = candidates$fallback,
                               bayesian_iter = x$config$tuning$bayesian_iter)
 
   ## Extract references
@@ -747,7 +744,7 @@ fit <- function(x,
   ## -----------------------------------------------------------------------
   ## fit() used to draw its own Split F, at seed + 1 since #50. Measured over
   ## 200 seeds at n = 250, that draw took a median 79 % of its test rows from
-  ## evaluate()'s training rows, which chose the members (cv_<metric>) and
+  ## evaluate()'s training rows, which chose the members (cross-validated) and
   ## tuned the warm-start parameters, so fit()'s test metrics were optimistic
   ## through selection. evaluate()'s test rows are the only rows nothing was
   ## selected on, so fit() is scored on them.
@@ -950,7 +947,7 @@ fit <- function(x,
 
       cat(paste0(
         "\u2502  Fitting top ", n_best, " of ",
-        nrow(eval_results), " configurations\n"
+        nrow(x$evaluation$results), " configurations\n"
       ))
 
       if (!is.null(metric_line)) cat(paste0("\u2502  ", cli::col_yellow(metric_line), "\n"))
@@ -1196,9 +1193,10 @@ fit <- function(x,
       ## Render config start
       if (verbose) render_member_start(i, n_best, cfg, last = step == n_best)
 
-      ## Extract best_params from evaluate. NULL on a cold start, so the
-      ## re-tune starts from build_warmstart_grid()'s space-filling fallback.
-      best_params_eval <- top_configs$best_params[[i]]
+      ## The hyperparameters evaluate() chose, from its params table. NULL
+      ## on a cold start, so the re-tune starts from build_warmstart_grid()'s
+      ## space-filling fallback.
+      best_params_eval <- params_point(x$evaluation$params, cfg$config_id)
 
       ## The member's fold preps, from the call's stage
       fold_entries <- fold_entries_of(cfg, member_results(collected()))
@@ -1268,7 +1266,7 @@ fit <- function(x,
         cfg <- member_rows[i, ]
         list(call = task_call,
              args = list(worker  = fit_member_worker,
-                         payload = member_task_payload(shared, cfg, top_configs$best_params[[i]],
+                         payload = member_task_payload(shared, cfg, params_point(x$evaluation$params, cfg$config_id),
                                                        fold_entries_of(cfg, rows_so_far())),
                          inner   = inner_plan[[i]]))
       },
@@ -2356,10 +2354,12 @@ metric_change_line <- function(tuned_by, ranked_by, retune) {
 #' requires, with `screened = FALSE`, and `recipe` and `response_trim` as
 #' `evaluate()` records them (the split is trimmed by the same helper, #77);
 #' it leaves out the run provenance (`workers`, `layout`),
-#' since no `evaluate()` ran. Its one
-#' results row has status `"not_evaluated"`, `NA` metrics and `cv_*`
-#' columns, and `NULL` `best_params`, which sends the re-tune to
-#' [build_warmstart_grid()]'s space-filling fallback.
+#' since no `evaluate()` ran. Its results tables hold the configuration's
+#' one `results` row, with status `"not_evaluated"`, and one `search` row of
+#' `NA`s ([unevaluated_slice()]); with no `metrics` or `params` rows there is
+#' nothing to rank on, and no hyperparameters, which sends the re-tune to
+#' [build_warmstart_grid()]'s space-filling fallback. Its `scoring` is
+#' `NULL`, since nothing was scored.
 #'
 #' @param x A configured `horizons_data`, or a fit that started cold.
 #' @param metric The `metric` passed to `fit()`, already checked. `NULL`
@@ -2443,15 +2443,13 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
   ## One modeled row, which leaves the split no training row, the draw
   ## above refuses by the same rule.
 
-  ## The shape of an evaluate() results row: create_failed_result()'s
-  ## columns less scoring_schema, since nothing was scored, all unmeasured
-  results <- create_failed_result(configs$config_id)
-  results$status         <- "not_evaluated"
-  results$scoring_schema <- NULL
+  ## The results tables evaluate() writes, the configuration in them not
+  ## evaluated, and no scoring record, since nothing was scored
+  tables <- bind_slices(list(unevaluated_slice(configs$config_id, outcome_col)))
 
   list(
-    evaluation = list(
-      results       = results,
+    evaluation = c(tables, list(
+      scoring       = NULL,
       best_config   = configs$config_id,
       rank_metric   = rank_metric,
       screened      = FALSE,
@@ -2469,7 +2467,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
       control       = NULL,
       runtime_secs  = 0,
       timestamp     = Sys.time()
-    ),
+    )),
     stratified      = drawn$stratified,
     strata_failed   = drawn$strata_failed,
     strata_error    = drawn$strata_error,
@@ -2485,12 +2483,12 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
 #' Refuse a fit whose evaluation was scored under another outcome range
 #'
 #' @description
-#' `evaluate()` stamps the range it clamped with on every results row, in the
-#' `settings` record (#76). `fit()` takes its members and their warm-start
-#' parameters from those rows, so a range changed since `evaluate()` would
-#' carry the old range's scoring into the new fit. A recorded range must
-#' equal this object's, and a row that records none is refused under every
-#' range.
+#' `evaluate()` records the range it clamped with in its scoring record's
+#' `settings` (`evaluation$scoring`, #76). `fit()` takes its members and
+#' their warm-start parameters from that evaluation, so a range changed since
+#' `evaluate()` would carry the old range's scoring into the new fit. The
+#' recorded range must equal this object's, and a record that holds none is
+#' refused under every range.
 #'
 #' @param x A `horizons_eval` that was screened by `evaluate()`.
 #' @param outcome_range `numeric(2)`. The object's range, from
@@ -2503,27 +2501,23 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
 check_evaluated_outcome_range <- function(x, outcome_range,
                                           call = rlang::caller_env()) {
 
-  ### The eval validator at fit()'s door requires results with rows and,
-  ### since fit() calls this only on a screened evaluation, their settings.
-  results <- x$evaluation$results
+  ### The eval validator at fit()'s door requires a scoring record with its
+  ### settings, since fit() calls this only on a screened evaluation.
+  settings <- normalize_eval_settings(x$evaluation$scoring$settings)
 
-  stamps <- lapply(results$settings, function(s) if (is.list(s)) normalize_eval_settings(s) else NULL)
+  if (identical(settings$outcome_range, as.double(outcome_range))) return(invisible(NULL))
 
-  differs <- !vapply(stamps, function(s) {
-    identical(s$outcome_range, as.double(outcome_range))
-  }, logical(1))
-
-  if (!any(differs)) return(invisible(NULL))
-
-  recorded <- unique(vapply(stamps[differs], function(s) {
-    if (is.null(s$outcome_range)) "no outcome range" else format_outcome_range(s$outcome_range)
-  }, character(1)))
+  recorded <- if (is.null(settings$outcome_range)) {
+    "no outcome range"
+  } else {
+    format_outcome_range(settings$outcome_range)
+  }
 
   range_text <- format_outcome_range(outcome_range)
 
   abort_horizons(c(
     "{.fn evaluate} scored these configurations under another {.arg outcome_range}.",
-    "x" = "{.fn evaluate} recorded {recorded} on {sum(differs)} results row{?s}; this object's range is {range_text}.",
+    "x" = "{.fn evaluate} recorded {recorded}; this object's range is {range_text}.",
     "i" = "The members and their warm-start parameters were chosen on predictions clamped to that range.",
     "i" = "Re-run {.fn evaluate} on the object as it is now."
   ), kind = "input", call = call)
@@ -2679,9 +2673,9 @@ abort_all_members_failed <- function(results, call = rlang::caller_env()) {
 #' Record that every member fell below evaluate()'s prune threshold
 #'
 #' @description
-#' `evaluate()` records the prune gate's reading on every row as
-#' `below_prune_threshold` whenever `prune = TRUE`, apart from the status,
-#' which says only whether Bayesian refinement was skipped (#38). `fit()`
+#' `evaluate()` records the prune gate's reading for every configuration as
+#' `search$below_prune_threshold` whenever `prune = TRUE`, apart from the
+#' status, which says only whether Bayesian refinement was skipped (#38). `fit()`
 #' warns, `quality`, when every member it is about to fit fell below the
 #' threshold, naming the threshold and each member's cross-validated RPD:
 #' everything ran as documented, and the result is weaker than it looks.
@@ -2691,13 +2685,17 @@ abort_all_members_failed <- function(results, call = rlang::caller_env()) {
 #' none succeeded) the
 #' warning says so.
 #'
-#' A row whose search was skipped counts as below the threshold whatever its
-#' reading, since the
-#' gate put it there. A row with no reading (`NA`, as `prune = FALSE` writes
-#' it) does not, so one such member keeps the warning from firing.
+#' A configuration whose search was skipped counts as below the threshold
+#' whatever its reading, since the gate put it there. One with no reading
+#' (`NA`, as `prune = FALSE` writes it) does not, so one such member keeps
+#' the warning from firing.
 #'
 #' @param collector `fit()`'s collector, from `log_open()`.
-#' @param members The member rows (`evaluation$results` shape).
+#' @param evaluation The `evaluation` slot: its `results`, `search`,
+#'   `metrics` and `scoring` (whose `settings$prune_threshold` is the
+#'   threshold the gate read, `NA` when it did not run; `scoring` is `NULL`
+#'   on a cold start).
+#' @param ids Character. The members' configuration ids.
 #' @param fallback Logical. Whether the members are configurations whose
 #'   search was skipped, because none succeeded.
 #' @param bayesian_iter The configured `bayesian_iter`
@@ -2706,25 +2704,26 @@ abort_all_members_failed <- function(results, call = rlang::caller_env()) {
 #' @return `collector`, invisibly.
 #' @keywords internal
 #' @noRd
-log_members_below_threshold <- function(collector, members, fallback, bayesian_iter = NULL) {
+log_members_below_threshold <- function(collector, evaluation, ids, fallback, bayesian_iter = NULL) {
 
-  ### The eval validator requires the reading and the cross-validated RPD on
-  ### every row, and the cold start writes them.
-  n_members <- nrow(members)
-  below     <- members$below_prune_threshold | members$status %in% "search_skipped"
+  ### The eval validator requires a search row for every configuration, and
+  ### the cold start writes them.
+  search <- evaluation$search[match(ids, evaluation$search$config_id), , drop = FALSE]
+  status <- evaluation$results$status[match(ids, evaluation$results$config_id)]
+  below  <- search$below_prune_threshold | status %in% "search_skipped"
 
-  if (n_members == 0 || !isTRUE(all(below))) return(invisible(collector))
+  if (length(ids) == 0 || !isTRUE(all(below))) return(invisible(collector))
 
-  thresholds <- unique(stats::na.omit(members$prune_threshold))
+  threshold <- evaluation$scoring$settings$prune_threshold
 
-  threshold_text <- if (length(thresholds) == 0) {
-    "the prune threshold (not recorded on these rows)"
+  threshold_text <- if (is.null(threshold) || is.na(threshold)) {
+    "the prune threshold (not recorded)"
   } else {
-    paste0("the prune threshold of ", paste(format(thresholds), collapse = " and "))
+    paste0("the prune threshold of ", format(threshold))
   }
 
-  cv_rpd  <- members$cv_rpd
-  cv_text <- paste0(members$config_id, " ",
+  cv_rpd  <- unname(metric_values(evaluation, "cv", "rpd")[ids])
+  cv_text <- paste0(ids, " ",
                     ifelse(is.na(cv_rpd), "NA", formatC(cv_rpd, digits = 2, format = "f")),
                     collapse = ", ")
 
@@ -2759,7 +2758,7 @@ log_members_below_threshold <- function(collector, members, fallback, bayesian_i
     )),
     "i" = why,
     "i" = "Check their metrics before relying on the fit."
-  ), ids = members$config_id)
+  ), ids = ids)
 
   invisible(collector)
 
