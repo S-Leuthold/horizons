@@ -463,11 +463,8 @@ fit_single_config <- function(config_row,
       ## took no part (#101)
       if (isTRUE(retune_moved) && is.na(retune_gain)) {
 
-        words <- fold_rule_words(metric)
-
-        pin(paste0("evaluate()'s hyperparameters were not ", words$scored, " in fit()'s re-tune",
-                   if (!is.null(words$why)) paste0(" (", words$why, ")"),
-                   ", so the re-tune's best candidate was taken."))
+        pin(unit_step("select_best", retune_left_out_line(retune$tune_results,
+                                                          clamp_best_params(best_params_eval, param_set), metric)))
 
       }
 

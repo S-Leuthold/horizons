@@ -1903,6 +1903,19 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
   })
 
+  it("names the overflow when evaluate()'s point was left out for an infinite rmse on a fold", {
+
+    result <- run_whole(5L, 5L, c(LEAD_BASE[1:2], Inf))
+
+    expect_identical(result$status, "success")
+    expect_identical(result$best_params$num_comp, 3L)
+    expect_true(result$retune_moved)
+    expect_true(paste0("evaluate()'s hyperparameters were not scored on every fold by rmse in fit()'s ",
+                       "re-tune (rmse is not finite on a fold where a back-transformed prediction overflowed), ",
+                       "so the re-tune's best candidate was taken.") %in% result$warnings)
+
+  })
+
 })
 
 

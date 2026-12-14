@@ -247,6 +247,32 @@ describe("the fold rule on a fold whose rmse is not finite", {
 
   })
 
+  it("names the overflow in fit()'s note when the re-tune leaves out evaluate()'s point for it, under rmse and rrmse", {
+
+    ## evaluate()'s point is the candidate best by rmse
+    incumbent <- tune_fold[tune_fold$.config == by_rmse[1], "mtry"][1, ]
+    line      <- function(m, why = NULL) {
+      paste0("evaluate()'s hyperparameters were not scored on every fold by ", m, " in fit()'s re-tune",
+             if (!is.null(why)) paste0(" (", why, ")"), ", so the re-tune's best candidate was taken.")
+    }
+
+    local_fold_values(by_rmse[1], overflow, Inf)
+    for (m in c("rmse", "rrmse")) {
+      expect_identical(retune_left_out_line(tr, incumbent, m),
+                       line(m, paste(m, "is not finite on a fold where a back-transformed prediction overflowed")),
+                       info = m)
+    }
+
+    ## A fold with no predictions is not an overflow
+    local_fold_values(by_rmse[1], overflow, NA_real_)
+    expect_identical(retune_left_out_line(tr, incumbent, "rmse"), line("rmse"))
+
+    ## Another candidate's overflow is not the point's
+    local_fold_values(by_rmse[2], overflow, Inf)
+    expect_identical(retune_left_out_line(tr, incumbent, "rmse"), line("rmse"))
+
+  })
+
   it("under debug, leaves out a candidate whose rmse is infinite on a fold and goes on, and stops for one with no rmse there", {
 
     local_fold_values(by_rmse[1], overflow, Inf)
