@@ -436,7 +436,8 @@ describe("evaluate() - success path", {
     expect_identical(ev$scoring$settings$seed, 42)
     expect_identical(ev$scoring$settings$prune, TRUE)
     expect_identical(ev$scoring$data$data_n_rows, ev$n_train)
-    expect_identical(names(ev$scoring$data), c("data_hash", "data_n_rows", "data_fields"))
+    expect_identical(ev$scoring$data$test_n_rows, ev$n_test)
+    expect_identical(names(ev$scoring$data), c("data_hash", "data_n_rows", "data_fields", "test_n_rows", "test_fields"))
 
     ## RMSE by default, which the help page shows and fit() falls back to
     expect_identical(result$evaluation$rank_metric, "rmse")
@@ -2168,7 +2169,8 @@ describe("checkpoint scoring schema", {
   it("drops checkpoints of another schema, or recording less than the run, and keeps the rest", {
 
     run_fp   <- list(data_hash = "h", data_n_rows = 10L,
-                     data_fields = list(ids = "i", outcome = "SOC"))
+                     data_fields = list(ids = "i", outcome = "SOC"),
+                     test_n_rows = 3L, test_fields = list(ids = "t", outcome_values = "v", predictors = "p"))
     settings <- eval_settings(cv_folds = 3L, seed = 42L, seed_rule = SEED_RULE)
     scoring  <- list(schema = SCORING_SCHEMA, settings = settings, data = run_fp)
 
@@ -2204,6 +2206,9 @@ describe("checkpoint scoring schema", {
       variant("no_hash",     function(f) { f$scoring$data$data_hash <- NULL; f }),
       variant("no_fields",   function(f) { f$scoring$data$data_fields <- NULL; f }),
       variant("one_field",   function(f) { f$scoring$data$data_fields <- run_fp$data_fields["ids"]; f }),
+      ## Written before the test rows had a record
+      variant("no_test_fields", function(f) { f$scoring$data$test_fields <- NULL; f }),
+      variant("one_test_field", function(f) { f$scoring$data$test_fields <- run_fp$test_fields["ids"]; f }),
       variant("no_settings", function(f) { f$scoring$settings <- NULL; f }),
       variant("one_setting", function(f) { f$scoring$settings <- settings["seed"]; f }),
       ## Written before the seed rule: no seed_rule, and a split drawn
@@ -2227,7 +2232,7 @@ describe("checkpoint scoring schema", {
     gated <- gate_checkpoints(candidates, scoring)
 
     expect_named(gated$kept, "keep")
-    expect_equal(gated$n_foreign, 14L)
+    expect_equal(gated$n_foreign, 16L)
     expect_length(gated$refused, 0)
 
     ## Under the rule's own version the verdict is the schema's, before the
@@ -2269,6 +2274,31 @@ describe("checkpoint scoring schema", {
     same$scoring$data$data_fields <- run_fp$data_fields
 
     expect_identical(checkpoint_verdict(same, run)$verdict, "keep")
+
+  })
+
+  it("compares the test rows' fields after the training fields, under names of their own", {
+
+    test_fields <- list(ids = "t", outcome_values = "v", predictors = "p")
+    run_fp <- list(data_hash = "this", data_n_rows = 10L, data_fields = list(ids = "i", outcome = "SOC"),
+                   test_n_rows = 3L, test_fields = test_fields)
+    run    <- list(schema = SCORING_SCHEMA, settings = NULL, data = run_fp)
+    file   <- list(format = CHECKPOINT_FORMAT, slice = NULL, scoring = run)
+
+    expect_identical(checkpoint_verdict(file, run)$verdict, "keep")
+
+    ## A test row's spectrum moved: refused as a changed training row is
+    moved <- file
+    moved$scoring$data$test_fields$predictors <- "q"
+
+    v <- checkpoint_verdict(moved, run)
+    expect_identical(v$verdict, "data_mismatch")
+    expect_identical(v$data_differ, "test_predictors")
+
+    ## Both parts moved: the training fields first
+    both <- moved
+    both$scoring$data$data_fields$ids <- "j"
+    expect_identical(checkpoint_verdict(both, run)$data_differ, c("ids", "test_predictors"))
 
   })
 
@@ -2566,6 +2596,25 @@ describe("eval_data_fingerprint()", {
 
   })
 
+  it("hashes the test rows by the training rows' rule, leaving the training fields as they were", {
+
+    fp   <- eval_data_fingerprint(df_xy, roles_xy)
+    test <- test_rows_fingerprint(df_xy, roles_xy)
+
+    ## The training fields as they were before the test rows had a record
+    value_fields <- list(ids = "44d916ee3f07c5bb", outcome_values = "b6f20ea623194e83",
+                         predictors = "753447db92c5cbbb")
+    expect_identical(fp$data_fields[names(value_fields)], value_fields)
+
+    ## The same rows as test rows hash to the same values, in any row order
+    expect_identical(test, list(test_n_rows = 3L, test_fields = value_fields))
+    expect_identical(test_rows_fingerprint(df_xy[c(2, 3, 1), ], roles_xy), test)
+
+    ## No identifier column: nothing to compare
+    expect_null(test_rows_fingerprint(tibble::tibble(x = 1:3), NULL)$test_fields)
+
+  })
+
   it("reads a masked column's values and role, which reach the model through the windows beside it", {
 
     masked_xy <- roles_xy
@@ -2696,7 +2745,7 @@ describe("evaluate() - checkpoint data provenance", {
 
     msg <- flat_message(err)
 
-    expect_match(msg, "different training data")
+    expect_match(msg, "different data")
     expect_match(msg, basename(tmpdir), fixed = TRUE)
     expect_match(msg, "different set of training samples")
     expect_match(msg, "output_dir")
@@ -2728,7 +2777,7 @@ describe("evaluate() - checkpoint data provenance", {
 
     msg <- flat_message(err)
 
-    expect_match(msg, "different training data")
+    expect_match(msg, "different data")
     expect_match(msg, "Pass `seed = 42` to resume it.", fixed = TRUE)
 
   })
@@ -2847,6 +2896,144 @@ describe("evaluate() - checkpoint data provenance", {
     expect_identical(nrow(store_notes(caught$value$log)), 0L)
     expect_equal(caught$value$evaluation$results$runtime_secs,
                  first$evaluation$results$runtime_secs)
+
+  })
+
+})
+
+## =========================================================================
+## The test rows' record
+## =========================================================================
+## A configuration's test metrics are computed on the test rows, which no
+## fold reads, so the training fingerprint alone let a changed test row
+## resume with the test metrics of the old one.
+
+describe("evaluate() - the test rows' record", {
+
+  ## CK-A's object with one test row's value of `column` moved by `by`. The
+  ## split is drawn on the outcome's strata and the folds on the training
+  ## rows, so a small move keeps both.
+  move_row <- function(obj, first, column, by, part = rsample::testing) {
+    id <- part(first$evaluation$split)$sample_id[1]
+    at <- obj$data$analysis$sample_id == id
+    obj$data$analysis[[column]][at] <- obj$data$analysis[[column]][at] + by
+    obj
+  }
+
+  ## The refusal's message on one line, or "" when the run went on
+  refusal_of <- function(expr) {
+    tryCatch({
+      expr
+      ""
+    }, horizons_error_input = function(e) flat_message(e))
+  }
+
+  first_predictor <- function(obj) obj$data$role_map$variable[obj$data$role_map$role == "predictor"][1]
+
+  it("refuses a resume after a test row's spectrum changes, naming the test samples, and runs nothing", {
+
+    ck    <- ck_a()
+    obj   <- ck$value$obj
+    first <- ck$value$first
+
+    moved <- move_row(obj, first, first_predictor(obj), 0.01)
+
+    ran <- 0L
+    local_mocked_bindings(evaluate_single_config = function(...) {
+      ran <<- ran + 1L
+      rlang::abort("a configuration ran", class = "ran_a_configuration")
+    })
+
+    msg <- refusal_of(suppressWarnings(evaluate(moved, prune = FALSE, seed = 42L,
+                                                control = control_horizons(output_dir = ck$dir))))
+
+    expect_match(msg, "were written on different data", fixed = TRUE)
+    expect_match(msg, "different predictor values for the same test samples", fixed = TRUE)
+    expect_match(msg, "would report test-set metrics computed on other test rows", fixed = TRUE)
+
+    ## The training rows and the split are as they were
+    expect_no_match(msg, "training samples", fixed = TRUE)
+    expect_no_match(msg, "different set of test samples", fixed = TRUE)
+    expect_no_match(msg, "tuned on the wrong rows", fixed = TRUE)
+
+    expect_identical(ran, 0L)
+
+  })
+
+  it("refuses a resume after a test row's outcome value changes without moving the split, naming the test samples' outcome values", {
+
+    ck    <- ck_a()
+    obj   <- ck$value$obj
+    first <- ck$value$first
+
+    msg <- refusal_of(suppressWarnings(evaluate(move_row(obj, first, "SOC", 1e-6), prune = FALSE, seed = 42L,
+                                                control = control_horizons(output_dir = ck$dir))))
+
+    expect_match(msg, "different outcome values for the same test samples", fixed = TRUE)
+    expect_no_match(msg, "different predictor values", fixed = TRUE)
+    expect_no_match(msg, "different set of", fixed = TRUE)
+
+  })
+
+  it("evaluates again a checkpoint written without the test rows' record, rather than refusing it", {
+
+    ck     <- ck_a()
+    obj    <- ck$value$obj
+    first  <- ck$value$first
+    path   <- file.path(ck$dir, "checkpoints", "cfg_001.rds")
+
+    file <- readRDS(path)
+    file$scoring$data$test_n_rows <- NULL
+    file$scoring$data$test_fields <- NULL
+    saveRDS(file, path)
+
+    template <- first$evaluation$results[1, ]
+    ran      <- character(0)
+    local_mocked_bindings(evaluate_single_config = function(config_row, ...) {
+      ran <<- c(ran, config_row$config_id)
+      mock_eval_row(template, config_row$config_id, "success")
+    })
+
+    again <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L,
+                                       control = control_horizons(output_dir = ck$dir)))
+
+    expect_identical(ran, "cfg_001")
+    expect_identical(readRDS(path)$scoring, again$evaluation$scoring)
+
+  })
+
+  it("keys the fold preparations by the training rows alone, so a changed test row moves none", {
+
+    ck    <- ck_a()
+    first <- ck$value$first
+
+    ## A feature selection, so each fold has a preparation to key
+    obj <- ck$value$obj
+    obj$config$configs$feature_selection <- "correlation"
+
+    real  <- fold_prep_units
+    files <- list()
+    local_mocked_bindings(fold_prep_units = function(...) {
+      files[[length(files) + 1L]] <<- fold_unit_files(real(...))
+      rlang::abort("listed", class = "fold_units_listed")
+    })
+
+    list_units <- function(o) {
+      tryCatch(suppressWarnings(evaluate(o, prune = FALSE, seed = 42L, control = control_horizons(verbose = FALSE))),
+               fold_units_listed = function(e) NULL)
+    }
+
+    predictor <- first_predictor(obj)
+    list_units(obj)
+    list_units(move_row(obj, first, predictor, 0.01))
+    list_units(move_row(obj, first, predictor, 0.01, part = rsample::training))
+
+    expect_length(files, 3L)
+    expect_gt(length(files[[1]]), 0L)
+    expect_identical(files[[2]], files[[1]])
+
+    ## A training row's value does move them
+    expect_false(identical(files[[3]], files[[1]]))
 
   })
 

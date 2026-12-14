@@ -76,7 +76,8 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
       outcome_range = DEFAULT_OUTCOME_RANGE,
       response_threshold = NA_real_
     ),
-    data     = list(data_hash = "h", data_n_rows = as.integer(round(n * 0.8)), data_fields = list(outcome = "SOC"))
+    data     = list(data_hash = "h", data_n_rows = as.integer(round(n * 0.8)), data_fields = list(outcome = "SOC"),
+                    test_n_rows = as.integer(n - round(n * 0.8)), test_fields = list(ids = "t"))
   )
 
   evaluation <- c(tables, list(

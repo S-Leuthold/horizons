@@ -378,7 +378,8 @@ describe("table_findings()", {
       screened    = TRUE,
       scoring     = list(schema = SCORING_SCHEMA,
                          settings = list(metric = "rmse", seed_rule = SEED_RULE),
-                         data = list(data_hash = "abc", data_n_rows = 40L, data_fields = list()))
+                         data = list(data_hash = "abc", data_n_rows = 40L, data_fields = list(),
+                                     test_n_rows = 10L, test_fields = list()))
     ))
   }
 
@@ -472,6 +473,11 @@ describe("table_findings()", {
 
     ev <- valid()
     ev$scoring$data <- NULL
+    expect_true(finds(ev, "scoring must record the scoring schema"))
+
+    ## The test rows' record is part of the data
+    ev <- valid()
+    ev$scoring$data$test_fields <- NULL
     expect_true(finds(ev, "scoring must record the scoring schema"))
 
     ev <- valid()

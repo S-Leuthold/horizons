@@ -1629,7 +1629,8 @@ make_valid_eval <- function() {
       sg_window = DEFAULT_SG_WINDOW, pca_threshold = DEFAULT_PCA_THRESHOLD,
       outcome_range = DEFAULT_OUTCOME_RANGE, response_threshold = NA_real_
     ),
-    data     = list(data_hash = "h", data_n_rows = 80L, data_fields = list(outcome = "SOC", ids = "i"))
+    data     = list(data_hash = "h", data_n_rows = 80L, data_fields = list(outcome = "SOC", ids = "i"),
+                    test_n_rows = 20L, test_fields = list(ids = "t"))
   )
 
   obj <- list(

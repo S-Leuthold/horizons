@@ -283,7 +283,7 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
   data     <- manifest$scoring$data
   settings <- manifest$scoring$settings
 
-  cat(paste0("  Data:      ", data$data_n_rows, " training rows of ",
+  cat(paste0("  Data:      ", data$data_n_rows, " training and ", data$test_n_rows, " test rows of ",
              data$data_fields$outcome, ", hash ",
              substr(data$data_hash, 1, 12), "\n"))
 
@@ -305,7 +305,7 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
 
     reasons <- c(earlier_format = "earlier checkpoint format",
                  later_format   = "later checkpoint format",
-                 other_data     = "other training data",
+                 other_data     = "other data",
                  other_settings = "other tuning settings",
                  earlier_schema = "earlier schema",
                  not_in_grid    = "config not in this grid")

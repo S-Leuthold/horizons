@@ -1370,7 +1370,7 @@ describe("evaluate() - the configs axis on mirai", {
     saveRDS(file, file.path(dir, "checkpoints", "cfg_001.rds"))
 
     err <- expect_error(run(dir), class = "horizons_error_input")
-    expect_match(gsub("\\s+", " ", conditionMessage(err)), "different training data", fixed = TRUE)
+    expect_match(gsub("\\s+", " ", conditionMessage(err)), "different data", fixed = TRUE)
     expect_setequal(list.files(tmp), left)
 
     ## A sequential run owns output_dir as well, and removes them too; it is
@@ -3111,7 +3111,7 @@ describe("monitor_evaluate()", {
       scoring = list(schema = SCORING_SCHEMA,
                      settings = list(grid_size = 10L, outcome_range = c(-Inf, Inf)),
                      data = list(data_hash = "0123456789abcdef0123", data_n_rows = 120,
-                                 data_fields = list(outcome = "SOC"))),
+                                 data_fields = list(outcome = "SOC"), test_n_rows = 30L)),
       metric = "rpd"
     )
     stats <- list(
@@ -3179,7 +3179,8 @@ describe("monitor_evaluate()", {
                           output, fixed = TRUE)))
 
     ## Two runs sharing one output_dir are otherwise indistinguishable here.
-    expect_true(any(grepl(paste0(manifest$scoring$data$data_n_rows, " training rows of SOC"),
+    expect_true(any(grepl(paste0(manifest$scoring$data$data_n_rows, " training and ",
+                                 manifest$scoring$data$test_n_rows, " test rows of SOC"),
                           output, fixed = TRUE)))
     expect_true(any(grepl(substr(manifest$scoring$data$data_hash, 1, 12), output, fixed = TRUE)))
 

@@ -538,7 +538,8 @@ slice_failure <- function(slice) {
 #' * `scoring`, when the evaluation was screened, is a list of a whole
 #'   `schema`, a named `settings` list whose `metric` is the slot's (when the
 #'   slot's is a metric, which the validator checks), and a
-#'   `data` record holding `data_hash`, `data_n_rows` and `data_fields`;
+#'   `data` record holding `data_hash`, `data_n_rows`, `data_fields`,
+#'   `test_n_rows` and `test_fields`;
 #'   when it was not (`fit()`'s cold start), it is `NULL`.
 #'
 #' @param evaluation The `evaluation` slot.
@@ -767,7 +768,7 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
   if (isTRUE(evaluation$screened)) {
 
-    data_fields <- c("data_hash", "data_n_rows", "data_fields")
+    data_fields <- c("data_hash", "data_n_rows", "data_fields", "test_n_rows", "test_fields")
 
     if (!is.list(scoring) ||
         !(is.numeric(scoring$schema) && length(scoring$schema) == 1L && isTRUE(scoring$schema == round(scoring$schema))) ||

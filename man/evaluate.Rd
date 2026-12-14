@@ -206,7 +206,9 @@ part in the choice.
 
 \code{evaluation$scoring} records once what every configuration was scored
 under: the scoring \code{schema}, the \code{settings} (see "Checkpoints") and the
-training rows' fingerprint (\code{data}).
+fingerprints of the training and test rows (\code{data}: \code{data_hash},
+\code{data_n_rows} and \code{data_fields} for the training rows, \code{test_n_rows} and
+\code{test_fields} for the test rows).
 }
 
 \section{The Bayesian search's stopping rule}{
@@ -243,7 +245,9 @@ A parallel run needs none, but without one it checkpoints nothing (see
 "Parallelism" for the files its daemons read). A resumed configuration must have been scored on
 this run's training data (the outcome, the sample ids, which columns hold
 the \code{id}, \code{outcome} and \code{predictor} roles, and the outcome and predictor
-values) and tuned with this run's settings
+values) and on its test rows (their sample ids, outcome values and
+predictor values, which its test-set metrics were computed on), and
+tuned with this run's settings
 (\code{cv_folds}, \code{grid_size}, \code{bayesian_iter}, the tuning ranges and the
 weight budget \code{max_weights} \code{configure()} recorded, \code{metric}, \code{prune},
 \code{prune_threshold} when pruning, \code{seed},
@@ -283,8 +287,8 @@ configs' data or a fold's preparation) stops the run with
 configurations finished so far as its \code{results}, at any width: this
 session writes every checkpoint, as each configuration comes back from
 its daemon. A checkpoint scored under an
-earlier scoring schema, or recording less of the training data and
-settings than this run does, was written by an earlier version: it is
+earlier scoring schema, or recording less of the data and settings
+than this run does, was written by an earlier version: it is
 dropped and its config re-evaluated. Checkpoints for configs no longer
 in the grid are dropped; a file that cannot be used is a note in the
 object's \code{log} and a line in the progress tree, and its config is
