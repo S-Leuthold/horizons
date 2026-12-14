@@ -1595,24 +1595,18 @@ test_that("summary() gives an unvalidated evaluated or fitted object its next st
 ## small table valid_data_slot() returns, as every object a verb promotes
 ## carries its data: a configured object with no data is refused (#257).
 
-## A configuration grid the door validator accepts (config_findings()), one
-## row per id
-valid_config_grid <- function(config_id, model = "rf") {
+## valid_config_grid(), make_valid_eval() and valid_data_slot() are in
+## helper-fixtures.R, which test-accessors.R builds on too.
 
-  tibble::tibble(config_id         = config_id,
-                 model             = model,
-                 transformation    = "none",
-                 preprocessing     = "raw",
-                 feature_selection = "none")
+## A minimal valid horizons_fit built on top of make_valid_eval() — a fit is
+## also an eval, so it carries a valid evaluation slot (the validator delegates
+## to validate_horizons_eval first). Workflows are structural stubs: the fit
+## validator checks names + list-ness, not workflow-trained-ness.
+make_valid_fit <- function() {
 
-}
+  obj <- make_valid_eval()
 
-## A minimal valid horizons_eval, built inline (the test-class-core idiom). The
-## validators check the split's class and its columns (the id and the outcome,
-## by the role map), and the fit validator that its ids are in the analysis
-## table, so a classed list with no rows stands in for a real one.
-make_valid_eval <- function() {
-
+  ## The members' flat table
   results <- tibble::tibble(
     config_id = c("cfg_a", "cfg_b"),
     status    = c("success", "success"),
@@ -1639,68 +1633,12 @@ make_valid_eval <- function() {
     )), 2)
   )
 
-  obj <- list(
-    ## A configuration the door validator accepts (config_findings()), with
-    ## what configure() writes beside the grid at its defaults
-    config = list(
-      configs = valid_config_grid(c("cfg_a", "cfg_b"), model = c("rf", "plsr")),
-      n_configs = 2L,
-      tuning  = list(cv_folds = 5L, grid_size = 10L, bayesian_iter = 15L,
-                     final_bayesian_iter = DEFAULT_FINAL_BAYES_ITER,
-                     ranges = merge_ranges(NULL), max_weights = DEFAULT_MAX_WEIGHTS),
-      recipe  = list(sg_window     = DEFAULT_SG_WINDOW,
-                     pca_threshold = DEFAULT_PCA_THRESHOLD),
-      outcome_range = DEFAULT_OUTCOME_RANGE
-    ),
-    data       = valid_data_slot(),
-    evaluation = list(
-      results          = results,
-      best_config      = "cfg_a",
-      rank_metric      = "rpd",
-      screened         = TRUE,
-      split            = structure(list(data   = tibble::tibble(sample_id = character(),
-                                                                SOC       = numeric()),
-                                        in_id  = integer(),
-                                        out_id = NA),
-                                   class = c("rsplit", "list")),
-      n_train          = 80L,
-      n_test           = 20L,
-      response_trim    = NULL,
-      workers          = 4L,
-      layout           = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L,
-                              order = "longest first", reruns = 0L),
-      recipe           = list(sg_window = 9L, sg_window_cm = 18,
-                              pca_threshold = 0.995),
-      seed             = 42L,
-      seed_rule        = SEED_RULE,
-      control          = NULL,
-      runtime_secs     = 12.3,
-      timestamp        = Sys.time()
-    ),
-    log = new_log()
-  )
-
-  class(obj) <- c("horizons_eval", "horizons_data", "list")
-  obj
-
-}
-
-## A minimal valid horizons_fit built on top of make_valid_eval() — a fit is
-## also an eval, so it carries a valid evaluation slot (the validator delegates
-## to validate_horizons_eval first). Workflows are structural stubs: the fit
-## validator checks names + list-ness, not workflow-trained-ness.
-make_valid_fit <- function() {
-
-  obj <- make_valid_eval()
-
-  results <- obj$evaluation$results
-
   obj$models <- list(
     workflows         = list(cfg_a = structure(list(), class = "workflow"),
                              cfg_b = structure(list(), class = "workflow")),
     n_models          = 2L,
     best_config       = "cfg_a",
-    rank_metric       = "rpd",
+    metric            = "rpd",
     predictor_schema  = c("4000", "3999", "3998"),
     response_bound    = 45.2,
     cv_predictions    = tibble::tibble(),
@@ -1721,27 +1659,6 @@ make_valid_fit <- function() {
 
   class(obj) <- c("horizons_fit", "horizons_eval", "horizons_data", "list")
   obj
-
-}
-
-## A small valid analysis table and role map, for the chain tests: two
-## samples, three wavenumbers, one outcome.
-valid_data_slot <- function() {
-
-  analysis <- tibble::tibble(
-    sample_id = c("A", "B"),
-    `4000`    = c(0.1, 0.2),
-    `3998`    = c(0.2, 0.3),
-    `3996`    = c(0.3, 0.4),
-    SOC       = c(1.0, 2.0)
-  )
-
-  role_map <- tibble::tibble(
-    variable = names(analysis),
-    role     = c("id", "predictor", "predictor", "predictor", "outcome")
-  )
-
-  list(analysis = analysis, role_map = role_map)
 
 }
 
@@ -2308,7 +2225,7 @@ test_that("validate_horizons_eval requires results to cover the config table exa
                   error = function(e) e)
 
   expect_s3_class(err, "horizons_error_validation")
-  expect_match(conditionMessage(err), "with no row in results: cfg_c", fixed = TRUE)
+  expect_match(conditionMessage(err), "results has no row for a configuration of config$configs: cfg_c", fixed = TRUE)
 
   ## A row with no config.
   foreign <- make_valid_eval()
@@ -2318,7 +2235,7 @@ test_that("validate_horizons_eval requires results to cover the config table exa
                   error = function(e) e)
 
   expect_s3_class(err, "horizons_error_validation")
-  expect_match(conditionMessage(err), "not in config$configs: cfg_b", fixed = TRUE)
+  expect_match(conditionMessage(err), "results has a row for a configuration not in config$configs: cfg_b", fixed = TRUE)
 
   ## A large loss names five and counts the rest.
   many <- make_valid_eval()
@@ -2376,30 +2293,28 @@ test_that("validate_horizons_eval enforces I5: best_config names a real config",
     class = "horizons_error_validation"
   )
 
-  ## best_config present in results but not in the config catalog. With a
-  ## well-formed results table the coverage check reports the same mismatch
-  ## first, so the table is missing a metric column: that skips coverage and
-  ## leaves the catalog check as the one that names best_config.
+  ## best_config present in the tables but not in the config catalog: the
+  ## coverage check reports the same mismatch, and the catalog check names
+  ## best_config
   ghost_config <- make_valid_eval()
-  ghost_config$evaluation$results$config_id <- c("cfg_x", "cfg_b")
-  ghost_config$evaluation$results$rpd       <- NULL
-  ghost_config$evaluation$best_config       <- "cfg_x"
-  expect_error(
-    suppressMessages(validate_horizons_eval(ghost_config)),
-    "best_config (cfg_x) is not present in config$configs$config_id",
-    fixed = TRUE,
-    class = "horizons_error_validation"
-  )
+  ghost_config$evaluation[EVALUATION_TABLES] <- relabel_configs(ghost_config$evaluation[EVALUATION_TABLES],
+                                                                c("cfg_a", "cfg_b"), c("cfg_x", "cfg_b"))
+  ghost_config$evaluation$best_config <- "cfg_x"
+
+  err <- expect_error(suppressMessages(validate_horizons_eval(ghost_config)), class = "horizons_error_validation")
+  expect_true(any(grepl("best_config (cfg_x) is not present in config$configs$config_id", err$findings, fixed = TRUE)))
+  expect_true(any(grepl("results has no row for a configuration of config$configs: cfg_a", err$findings,
+                        fixed = TRUE)))
 
 })
 
 test_that("validate_horizons_eval rejects a malformed results table", {
 
-  ## Missing a metric column
-  no_rpd <- make_valid_eval()
-  no_rpd$evaluation$results$rpd <- NULL
-  expect_error(suppressMessages(validate_horizons_eval(no_rpd)),
-               "results must be a data frame with config_id, status, and a column per metric",
+  ## Missing a column
+  no_status <- make_valid_eval()
+  no_status$evaluation$results$status <- NULL
+  expect_error(suppressMessages(validate_horizons_eval(no_status)),
+               "results must have exactly the columns config_id <character>, outcome <character>, status <character>",
                fixed = TRUE, class = "horizons_error_validation")
 
   ## Zero rows. An empty table also leaves the configs and best_config
@@ -2411,18 +2326,33 @@ test_that("validate_horizons_eval rejects a malformed results table", {
                "results has no rows",
                fixed = TRUE, class = "horizons_error_validation")
 
-  ## Duplicate config_id, against a one-config table so the rows still
-  ## cover it and the duplicate is the only finding
+  ## Duplicate config_id, against a one-config grid so the rows still cover
+  ## it
   dup <- make_valid_eval()
   dup$evaluation$results$config_id <- c("cfg_a", "cfg_a")
   dup$config$configs <- valid_config_grid("cfg_a")
-  expect_error(suppressMessages(validate_horizons_eval(dup)),
-               "Duplicate config_id values in results",
-               fixed = TRUE, class = "horizons_error_validation")
+  err <- expect_error(suppressMessages(validate_horizons_eval(dup)), class = "horizons_error_validation")
+  expect_true(any(grepl("results holds a configuration more than once", err$findings, fixed = TRUE)))
 
 })
 
-test_that("both validators reject an unknown rank_metric in the same words", {
+test_that("validate_horizons_eval refuses a broken table through table_findings(), and accepts evaluate()'s", {
+
+  ## The rules themselves are table_findings()' (test-utils-tables.R); one
+  ## broken table shows the validator reaches them
+  short <- make_valid_eval()
+  short$evaluation$metrics <- short$evaluation$metrics[short$evaluation$metrics$config_id == "cfg_a", ]
+
+  err <- expect_error(suppressMessages(validate_horizons_eval(short)), class = "horizons_error_validation")
+  expect_true(any(grepl("metrics must hold 12 pooled rows for each scored configuration", err$findings, fixed = TRUE)))
+  expect_identical(err$findings, table_findings(short$evaluation, c("cfg_a", "cfg_b"), "SOC"))
+
+  valid <- make_valid_eval()
+  expect_identical(validate_horizons_eval(valid), valid)
+
+})
+
+test_that("both validators require metric and reject an unknown one in the same words", {
 
   ## The message of the validation error each raises, or what it did instead
   refusal <- function(validate, obj) {
@@ -2432,24 +2362,39 @@ test_that("both validators reject an unknown rank_metric in the same words", {
 
   ev  <- make_valid_eval()
   fit <- make_valid_fit()
-  ev$evaluation$rank_metric <- "banana"
-  fit$models$rank_metric    <- "banana"
+  ev$evaluation$metric <- "banana"
+  fit$models$metric    <- "banana"
 
   expect_match(refusal(validate_horizons_eval, ev),
-               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+               "metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
   expect_match(refusal(validate_horizons_fit, fit),
-               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+               "metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+
+  ## The field under its earlier name, rank_metric, does not stand in for it
+  renamed <- function(slot) {
+    names(slot)[names(slot) == "metric"] <- "rank_metric"
+    slot
+  }
+
+  ev  <- make_valid_eval()
+  fit <- make_valid_fit()
+  ev$evaluation <- renamed(ev$evaluation)
+  fit$models    <- renamed(fit$models)
+
+  for (msg in c(refusal(validate_horizons_eval, ev), refusal(validate_horizons_fit, fit))) {
+    expect_match(msg, "keys missing from (evaluation|models): metric")
+    expect_match(msg, "metric must be one of", fixed = TRUE)
+  }
 
 })
 
-test_that("both validators refuse results holding rsq in place of rsq_trad, and a rank_metric of rsq, and take rsq_trad", {
+test_that("both validators refuse results holding rsq in place of rsq_trad, and a metric of rsq, and take rsq_trad", {
 
-  ## Results with the squared correlation where R² as 1 - SSE/SST now is
+  ## Readings of the squared correlation where R² as 1 - SSE/SST now is
   old_eval <- make_valid_eval()
-  names(old_eval$evaluation$results) <- sub("^(cv_)?rsq_trad$", "\\1rsq", names(old_eval$evaluation$results))
-  expect_error(suppressMessages(validate_horizons_eval(old_eval)),
-               "and a column per metric (rmse, rrmse, rsq_trad, ccc, rpd, mae)",
-               fixed = TRUE, class = "horizons_error_validation")
+  old_eval$evaluation$metrics$.metric[old_eval$evaluation$metrics$.metric == "rsq_trad"] <- "rsq"
+  err <- expect_error(suppressMessages(validate_horizons_eval(old_eval)), class = "horizons_error_validation")
+  expect_true(any(grepl(".metric holds \"rsq\"", err$findings, fixed = TRUE)))
 
   old_fit <- make_valid_fit()
   names(old_fit$models$results) <- sub("^rsq_trad$", "rsq", names(old_fit$models$results))
@@ -2461,15 +2406,16 @@ test_that("both validators refuse results holding rsq in place of rsq_trad, and 
   ev  <- make_valid_eval()
   fit <- make_valid_fit()
 
-  ev$evaluation$rank_metric <- "rsq"
-  fit$models$rank_metric    <- "rsq"
-  expect_error(suppressMessages(validate_horizons_eval(ev)), "rank_metric must be one of",
+  ev$evaluation$metric <- "rsq"
+  fit$models$metric    <- "rsq"
+  expect_error(suppressMessages(validate_horizons_eval(ev)), "metric must be one of",
                fixed = TRUE, class = "horizons_error_validation")
-  expect_error(suppressMessages(validate_horizons_fit(fit)), "rank_metric must be one of",
+  expect_error(suppressMessages(validate_horizons_fit(fit)), "metric must be one of",
                fixed = TRUE, class = "horizons_error_validation")
 
-  ev$evaluation$rank_metric <- "rsq_trad"
-  fit$models$rank_metric    <- "rsq_trad"
+  ev$evaluation$metric                  <- "rsq_trad"
+  ev$evaluation$scoring$settings$metric <- "rsq_trad"
+  fit$models$metric                     <- "rsq_trad"
   expect_no_error(validate_horizons_eval(ev))
   expect_no_error(validate_horizons_fit(fit))
 
@@ -2868,7 +2814,7 @@ test_that("each class validator puts its findings in the condition, with the rem
 
   ## Two findings each, so both branch glyphs show
   eval_obj <- make_valid_eval()
-  eval_obj$evaluation$rank_metric <- "banana"
+  eval_obj$evaluation$metric <- "banana"
   eval_obj$evaluation$n_train     <- 80.5
 
   fit_obj <- make_valid_fit()
@@ -3117,11 +3063,14 @@ test_that("validate_horizons_eval requires screened and checks its value (#45, #
                "missing from evaluation: screened",
                class = "horizons_error_validation")
 
-  ## fit()'s cold start writes FALSE, evaluate() TRUE
+  ## fit()'s cold start writes FALSE, with no scoring record; evaluate()
+  ## TRUE, with one
   expect_identical(validate_horizons_eval(obj), obj)
 
-  obj$evaluation$screened <- FALSE
-  expect_identical(validate_horizons_eval(obj), obj)
+  cold <- obj
+  cold$evaluation$screened  <- FALSE
+  cold$evaluation["scoring"] <- list(NULL)
+  expect_identical(validate_horizons_eval(cold), cold)
 
   obj$evaluation$screened <- NA
   expect_error(suppressMessages(validate_horizons_eval(obj)), "screened",
@@ -3522,8 +3471,8 @@ test_that("print() heads a fitted object with its class, and gives the best conf
   ## A fit is also an eval, so the header names the most derived class
   fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
   ev       <- fx$evaluation
-  metric   <- ev$rank_metric
-  best_row <- ev$results[ev$results$config_id == ev$best_config, ]
+  metric   <- ev$metric
+  best_of  <- function(m, set = "test") metric_of(ev, m, set, ev$best_config)
   expect_identical(class(fx)[1], "horizons_fit")
 
   out <- utils::capture.output(print(fx))
@@ -3534,8 +3483,8 @@ test_that("print() heads a fitted object with its class, and gives the best conf
     c(paste0("   ├─ Configs evaluated: ", nrow(ev$results)),
       paste0("   ├─ Successful: ", nrow(ev$results)),
       paste0("   └─ Best: ", ev$best_config, " — CV ", metric_label(metric), " = ",
-             round(best_row[[paste0("cv_", metric)]], 3),
-             " (test ", metric_label(metric), " = ", round(best_row[[metric]], 3), ")"))
+             round(best_of(metric, "cv"), 3),
+             " (test ", metric_label(metric), " = ", round(best_of(metric), 3), ")"))
   )
 
 })
@@ -3544,10 +3493,10 @@ test_that("summary() gives the best configuration with its model, its CV and tes
 
   fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
   ev       <- fx$evaluation
-  best_row <- ev$results[ev$results$config_id == ev$best_config, ]
+  best_of  <- function(m, set = "test") metric_of(ev, m, set, ev$best_config)
   expect_identical(fx$config$configs$model[fx$config$configs$config_id == ev$best_config], "plsr")
   expect_identical(fx$models$results$status, rep("success", 3))
-  expect_identical(ev$rank_metric, "rmse")
+  expect_identical(ev$metric, "rmse")
 
   ## The best configuration: the CV value of the rank metric, which ranked
   ## it, beside its held-out test value, each labeled, then its other test
@@ -3557,25 +3506,25 @@ test_that("summary() gives the best configuration with its model, its CV and tes
 
   expect_length(at, 1)
   expect_identical(section[at + 1:2],
-                   c(paste0("   │     ├─ CV RMSE = ", round(best_row$cv_rmse, 3),
-                            " (test RMSE = ", round(best_row$rmse, 3), ")"),
-                     paste0("   │     └─ Test RPD = ", round(best_row$rpd, 3),
-                            ", R² = ", round(best_row$rsq_trad, 3),
-                            ", CCC = ", round(best_row$ccc, 3))))
+                   c(paste0("   │     ├─ CV RMSE = ", round(best_of("rmse", "cv"), 3),
+                            " (test RMSE = ", round(best_of("rmse"), 3), ")"),
+                     paste0("   │     └─ Test RPD = ", round(best_of("rpd"), 3),
+                            ", R² = ", round(best_of("rsq_trad"), 3),
+                            ", CCC = ", round(best_of("ccc"), 3))))
 
   ## Ranked on a metric outside those four, the rank metric is still the one
   ## shown, as print() shows it
-  fx$evaluation$rank_metric <- "mae"
+  fx$evaluation$metric <- "mae"
   section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
   printed <- models_section(utils::capture.output(print(fx)), "Evaluation")
 
   expect_identical(section[at + 1:2],
-                   c(paste0("   │     ├─ CV MAE = ", round(best_row$cv_mae, 3),
-                            " (test MAE = ", round(best_row$mae, 3), ")"),
-                     paste0("   │     └─ Test RMSE = ", round(best_row$rmse, 3),
-                            ", RPD = ", round(best_row$rpd, 3),
-                            ", R² = ", round(best_row$rsq_trad, 3),
-                            ", CCC = ", round(best_row$ccc, 3))))
+                   c(paste0("   │     ├─ CV MAE = ", round(best_of("mae", "cv"), 3),
+                            " (test MAE = ", round(best_of("mae"), 3), ")"),
+                     paste0("   │     └─ Test RMSE = ", round(best_of("rmse"), 3),
+                            ", RPD = ", round(best_of("rpd"), 3),
+                            ", R² = ", round(best_of("rsq_trad"), 3),
+                            ", CCC = ", round(best_of("ccc"), 3))))
   expect_identical(printed[length(printed)],
                    paste0("   └─ Best: ", ev$best_config, " — ", sub("^.*├─ ", "", section[at + 1])))
 
@@ -3601,7 +3550,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
 
   ## No configuration succeeded: the evaluation names no best one, though
   ## the object still carries the id
-  fx$evaluation$results$status <- "pruned"
+  fx$evaluation$results$status <- "search_skipped"
   section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
 
   expect_true(any(grepl("Results: 0 success", section, fixed = TRUE)))
@@ -3993,11 +3942,12 @@ describe("a configured object whose data was removed (#257)", {
 
 describe("the class validators' new checks (#234)", {
 
-  it("require the cross-validated columns fit() ranks by, and allow an NA best_config", {
+  it("require the cross-validated readings fit() ranks by, and allow an NA best_config", {
 
     obj <- make_valid_eval()
-    obj$evaluation$results$cv_rpd <- NULL
-    expect_true(any(grepl("no cross-validated column cv_rpd",
+    m   <- obj$evaluation$metrics
+    obj$evaluation$metrics <- m[!(m$config_id == "cfg_b" & m$set == "cv" & m$.metric == "rpd"), ]
+    expect_true(any(grepl("metrics must hold 12 pooled rows for each scored configuration",
                           finding_of(validate_horizons_eval(obj)), fixed = TRUE)))
 
     ## No configuration has the ranking metric: the evaluation is returned,
@@ -4012,8 +3962,8 @@ describe("the class validators' new checks (#234)", {
   it("refuse a fit whose rank metric, split ids, UQ level or AD bundle predict() cannot use", {
 
     obj <- make_valid_fit()
-    obj$models$rank_metric <- "rpiq"
-    expect_true(any(grepl("rank_metric must be one of", finding_of(validate_horizons_fit(obj)),
+    obj$models$metric <- "rpiq"
+    expect_true(any(grepl("metric must be one of", finding_of(validate_horizons_fit(obj)),
                           fixed = TRUE)))
 
     for (bad in list(0, 1, NA_real_, NULL, "0.9")) {
@@ -4161,38 +4111,34 @@ describe("the class validators' new checks (#234)", {
 
   })
 
-  it("require the prune gate's reading on every evaluation, and the settings on a screened one, with the remedy (#212)", {
-
-    for (column in c("below_prune_threshold", "prune_threshold")) {
-
-      obj <- make_valid_eval()
-      obj$evaluation$results[[column]] <- NULL
-      err <- tryCatch(validate_horizons_eval(obj), horizons_error_validation = function(e) e)
-
-      expect_true(any(grepl(paste0("results has no ", if (column == "prune_threshold") "numeric " else "logical ",
-                                   column, " column"),
-                            err$findings, fixed = TRUE)), label = column)
-      expect_match(conditionMessage(err), "Re-run evaluate() on the object", fixed = TRUE)
-
-    }
+  it("require the prune gate's reading on every evaluation, and the scoring record on a screened one, with the remedy (#212)", {
 
     obj <- make_valid_eval()
-    obj$evaluation$results$below_prune_threshold <- "no"
-    obj$evaluation$results$prune_threshold       <- "1.5"
-    findings <- finding_of(validate_horizons_eval(obj))
-    expect_true(any(grepl("no logical below_prune_threshold column", findings, fixed = TRUE)))
-    expect_true(any(grepl("no numeric prune_threshold column", findings, fixed = TRUE)))
+    obj$evaluation$search$below_prune_threshold <- NULL
+    err <- tryCatch(validate_horizons_eval(obj), horizons_error_validation = function(e) e)
+
+    expect_true(any(grepl("search must have exactly the columns", err$findings, fixed = TRUE)))
+    expect_match(conditionMessage(err), "Re-run evaluate() on the object", fixed = TRUE)
+
+    obj <- make_valid_eval()
+    obj$evaluation$search$below_prune_threshold <- "no"
+    expect_true(any(grepl("below_prune_threshold <logical>", finding_of(validate_horizons_eval(obj)), fixed = TRUE)))
 
     screened <- make_valid_eval()
-    screened$evaluation$results$settings <- NULL
-    expect_true(any(grepl("results has no settings list column",
+    screened$evaluation$scoring$settings <- NULL
+    expect_true(any(grepl("scoring must record the scoring schema (a whole number), the settings and the data",
                           finding_of(validate_horizons_eval(screened)), fixed = TRUE)))
 
     ## fit()'s cold start scores nothing, so its unscreened evaluation has
-    ## no settings to record
-    cold <- screened
+    ## no scoring record, and one that has one is refused
+    cold <- make_valid_eval()
     cold$evaluation$screened <- FALSE
+    cold$evaluation["scoring"] <- list(NULL)
     expect_identical(validate_horizons_eval(cold), cold)
+
+    cold$evaluation$scoring <- make_valid_eval()$evaluation$scoring
+    expect_true(any(grepl("scoring must be NULL on an evaluation nothing was scored in",
+                          finding_of(validate_horizons_eval(cold)), fixed = TRUE)))
 
   })
 
@@ -4201,27 +4147,57 @@ describe("the class validators' new checks (#234)", {
     for (column in c("bayes_iter", "bayes_stop")) {
 
       obj <- make_valid_eval()
-      obj$evaluation$results[[column]] <- NULL
-      expect_true(any(grepl(paste0("results has no ", if (column == "bayes_iter") "integer " else "character ",
-                                   column, " column"),
-                            finding_of(validate_horizons_eval(obj)), fixed = TRUE)), label = column)
+      obj$evaluation$search[[column]] <- NULL
+      expect_true(any(grepl("search must have exactly the columns", finding_of(validate_horizons_eval(obj)),
+                            fixed = TRUE)), label = column)
 
     }
 
     obj <- make_valid_eval()
-    obj$evaluation$results$bayes_iter <- 3
-    obj$evaluation$results$bayes_stop <- NA
-    findings <- finding_of(validate_horizons_eval(obj))
-    expect_true(any(grepl("no integer bayes_iter column", findings, fixed = TRUE)))
-    expect_true(any(grepl("no character bayes_stop column", findings, fixed = TRUE)))
+    obj$evaluation$search$bayes_iter <- 3
+    expect_true(any(grepl("bayes_iter <integer>", finding_of(validate_horizons_eval(obj)), fixed = TRUE)))
+
+    obj <- make_valid_eval()
+    obj$evaluation$search$bayes_stop <- NA
+    expect_true(any(grepl("bayes_stop <character>", finding_of(validate_horizons_eval(obj)), fixed = TRUE)))
 
   })
 
-  it("require the failure class column on the evaluation and the members' results", {
+  it("refuse a status or a bayes_stop outside its values, naming the values each takes", {
+
+    obj <- make_valid_eval()
+    obj$evaluation$results$status[1]    <- "pruned"
+    obj$evaluation$search$bayes_stop[1] <- "budget"
+    findings <- finding_of(validate_horizons_eval(obj))
+    expect_true(any(grepl(
+      "status holds \"pruned\"; it takes \"success\", \"search_skipped\", \"failed\", or \"not_evaluated\"",
+      findings, fixed = TRUE)))
+    expect_true(any(grepl(
+      "bayes_stop holds \"budget\"; it takes \"no_improve\", \"stopped_on_error\", \"completed\", or NA",
+      findings, fixed = TRUE)))
 
     obj <- make_valid_fit()
-    obj$evaluation$results$class <- NULL
-    expect_true(any(grepl("results has no character class column", finding_of(validate_horizons_eval(obj)),
+    obj$models$results$status[1]     <- "search_skipped"
+    obj$models$results$bayes_stop[1] <- "failed"
+    findings <- finding_of(validate_horizons_fit(obj))
+    expect_true(any(grepl("status holds \"search_skipped\"; it takes \"success\" or \"failed\"", findings,
+                          fixed = TRUE)))
+    expect_true(any(grepl("bayes_stop holds \"failed\"; it takes", findings, fixed = TRUE)))
+
+    ## Every value each takes passes
+    for (value in c(BAYES_STOPS, NA)) {
+      obj <- make_valid_eval()
+      obj$evaluation$search$bayes_stop <- value
+      expect_identical(validate_horizons_eval(obj), obj, label = format(value))
+    }
+
+  })
+
+  it("require the failure class column on the evaluation's notes and the members' results", {
+
+    obj <- make_valid_fit()
+    obj$evaluation$notes$class <- NULL
+    expect_true(any(grepl("notes must have exactly the columns", finding_of(validate_horizons_eval(obj)),
                           fixed = TRUE)))
 
     obj <- make_valid_fit()

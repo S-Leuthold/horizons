@@ -29,14 +29,13 @@ ranked_members <- function(n, models = c("rf", "cubist")) {
   from <- rep(obj$config$configs$config_id, length.out = n)
 
   configs <- obj$config$configs[match(from, obj$config$configs$config_id), ]
-  results <- obj$evaluation$results[match(from, obj$evaluation$results$config_id), ]
 
-  configs$config_id <- results$config_id <- ids
+  configs$config_id <- ids
   configs$model     <- rep(models, length.out = n)
 
-  obj$config$configs     <- configs
-  obj$config$n_configs   <- as.integer(n)
-  obj$evaluation$results <- results
+  obj$config$configs   <- configs
+  obj$config$n_configs <- as.integer(n)
+  obj$evaluation       <- relabel_configs(obj$evaluation, from, ids)
 
   rank_configs_as(obj, ids)
 
@@ -68,7 +67,7 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
     skip_unless_slow_tier()
 
     ## Precondition: nothing succeeded, and evaluate() still named a winner
-    expect_true(all(pruned$evaluation$results$status == "pruned"))
+    expect_true(all(pruned$evaluation$results$status == "search_skipped"))
 
     w <- expect_warning(
       r <- keep_only_warning(
@@ -86,15 +85,14 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
     expect_match(msg, "prune gate", fixed = TRUE)
     expect_match(msg, "prune threshold of 9999", fixed = TRUE)
 
-    res <- pruned$evaluation$results
+    cv_rpd <- metric_values(pruned$evaluation, "cv", "rpd")
 
-    for (i in seq_len(nrow(res))) {
-      expect_match(msg, paste0(res$config_id[i], " ", formatC(res$cv_rpd[i], digits = 2, format = "f")),
-                   fixed = TRUE)
+    for (id in names(cv_rpd)) {
+      expect_match(msg, paste0(id, " ", formatC(cv_rpd[[id]], digits = 2, format = "f")), fixed = TRUE)
     }
 
-    expected <- rank_configs_by_cv(pruned$evaluation$results,
-                                   pruned$evaluation$rank_metric)$config_id
+    expected <- rank_configs_by_cv(ranking_frame(pruned$evaluation, pruned$evaluation$metric),
+                                   pruned$evaluation$metric)$config_id
 
     expect_s3_class(r, "horizons_fit")
     expect_identical(r$models$results$config_id, expected)
@@ -104,13 +102,12 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
 
   it("refuses when no pruned config carries the ranking metric", {
 
-    unranked <- pruned
-    unranked$evaluation$results$cv_rmse <- NA_real_
+    unranked <- with_cv_value(pruned, "rmse", NA_real_)
 
     expect_error(
       fit(unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
       paste0("None succeeded, and none of the ", nrow(unranked$evaluation$results),
-             " pruned configurations has a cv_rmse value."), fixed = TRUE,
+             " configurations whose Bayesian search was skipped has a cross-validated RMSE."), fixed = TRUE,
       class = "horizons_error_input"
     )
 
@@ -119,9 +116,8 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
   ## rank_configs_by_cv() used to refuse this unclassed.
   it("refuses, classed, when configs succeeded but none has the ranking metric", {
 
-    unranked <- pruned
-    unranked$evaluation$results$status  <- "success"
-    unranked$evaluation$results$cv_rmse <- NA_real_
+    unranked <- with_cv_value(pruned, "rmse", NA_real_)
+    unranked$evaluation$results$status <- "success"
 
     err <- expect_error(
       fit(unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
@@ -138,10 +134,9 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
 
   it("leaves a configuration without the ranking metric out, and says so once", {
 
-    one_unranked <- pruned
-    one_unranked$evaluation$results$status     <- "success"
-    one_unranked$evaluation$results$cv_rmse[1] <- NA_real_
-    left_out <- one_unranked$evaluation$results$config_id[1]
+    left_out     <- pruned$evaluation$results$config_id[1]
+    one_unranked <- with_cv_value(pruned, "rmse", NA_real_, ids = left_out)
+    one_unranked$evaluation$results$status <- "success"
 
     got <- collect_warnings(
       fit(one_unranked, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L),
@@ -188,7 +183,7 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
 
     ## Precondition: both are successes, and both fell below the threshold
     expect_true(all(below$evaluation$results$status == "success"))
-    expect_true(all(below$evaluation$results$below_prune_threshold))
+    expect_true(all(below$evaluation$search$below_prune_threshold))
 
     w <- expect_warning(
       r <- keep_only_warning(
@@ -202,13 +197,12 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
 
     ## Not the fallback: these configs succeeded
     expect_no_match(msg, "prune gate", fixed = TRUE)
-    res <- below$evaluation$results
+    cv_rpd <- metric_values(below$evaluation, "cv", "rpd")
 
     expect_match(msg, "prune threshold of 9999", fixed = TRUE)
 
-    for (i in seq_len(nrow(res))) {
-      expect_match(msg, paste0(res$config_id[i], " ", formatC(res$cv_rpd[i], digits = 2, format = "f")),
-                   fixed = TRUE)
+    for (id in names(cv_rpd)) {
+      expect_match(msg, paste0(id, " ", formatC(cv_rpd[[id]], digits = 2, format = "f")), fixed = TRUE)
     }
 
     expect_s3_class(r, "horizons_fit")
@@ -221,7 +215,7 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
     skip_unless_slow_tier()
 
     cleared <- below
-    cleared$evaluation$results$below_prune_threshold[1] <- FALSE
+    cleared$evaluation$search$below_prune_threshold[1] <- FALSE
 
     r <- suppressWarnings(
       fit(cleared, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L)
@@ -232,23 +226,50 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
 
   })
 
+  ## An evaluation of two configurations as the warning reads it: their
+  ## status, the prune gate's reading in `search`, the cross-validated RPD
+  ## in `metrics` beside a test-set RPD that differs from it, and the
+  ## threshold in the scoring record's settings
+  evaluation_of <- function(status, below, threshold, cv_rpd) {
+
+    ids    <- c("cfg_001", "cfg_002")
+    slices <- lapply(seq_along(ids), function(k) {
+      s <- empty_tables()
+      s$results <- tibble::tibble(config_id = ids[k], outcome = "SOC", status = status, runtime_secs = 1)
+      s$search  <- tibble::tibble(config_id = ids[k], outcome = "SOC", below_prune_threshold = below,
+                                  bayes_iter = NA_integer_, bayes_stop = NA_character_)
+      s$metrics <- tibble::tibble(config_id = ids[k], outcome = "SOC", set = c("cv", "test"), group = NA_character_,
+                                  .metric = "rpd", .estimate = c(cv_rpd[k], cv_rpd[k] + 1), std_err = NA_real_)
+      s
+    })
+
+    c(bind_slices(slices), list(scoring = list(settings = eval_settings(prune_threshold = threshold))))
+
+  }
+
+  it("reads the threshold from the scoring record and each member's cross-validated RPD from metrics", {
+
+    col <- log_open("fit")
+    log_members_below_threshold(col, evaluation_of("success", TRUE, 1.25, c(0.93, 0.88)), c("cfg_001", "cfg_002"),
+                                fallback = FALSE)
+    msg <- log_close(col)$message
+
+    expect_match(msg, "prune threshold of 1.25", fixed = TRUE)
+    expect_match(msg, "Cross-validated RPD: cfg_001 0.93, cfg_002 0.88.", fixed = TRUE)
+
+  })
+
   ## Unpruned below-threshold members under a configured bayesian_iter > 0
-  ## came from rows scored with no Bayesian stage (resumed checkpoints of a
-  ## bayesian_iter = 0 run); naming bayesian_iter = 0 as the setting would be
-  ## a false cause.
+  ## came from configurations scored with no Bayesian stage (resumed
+  ## checkpoints of a bayesian_iter = 0 run); naming bayesian_iter = 0 as the
+  ## setting would be a false cause.
   it("words its explanation from the configured bayesian_iter", {
 
-    members <- tibble::tibble(
-      config_id             = c("cfg_001", "cfg_002"),
-      status                = "success",
-      below_prune_threshold = TRUE,
-      prune_threshold       = 1,
-      cv_rpd                = c(0.93, 0.88)
-    )
+    members <- evaluation_of("success", TRUE, 1, c(0.93, 0.88))
 
     warn_text <- function(bayesian_iter) {
       col <- log_open("fit")
-      log_members_below_threshold(col, members, fallback = FALSE,
+      log_members_below_threshold(col, members, c("cfg_001", "cfg_002"), fallback = FALSE,
                                   bayesian_iter = bayesian_iter)
       log_close(col)$message
     }
@@ -260,38 +281,30 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
     expect_match(at_five, "configured `bayesian_iter = 5`", fixed = TRUE)
     expect_no_match(at_five, "no Bayesian stage to skip", fixed = TRUE)
 
-    expect_match(warn_text(NULL), "None was pruned, so they ranked as successes.",
+    expect_match(warn_text(NULL), "No search was skipped, so they ranked as successes.",
                  fixed = TRUE)
 
   })
 
-  ## Rows with no reading (NA, as prune = FALSE writes them): a pruned row is
-  ## below the threshold all the same, since the gate pruned it, and a
-  ## success is not. A member with no cross-validated RPD is listed as NA.
+  ## Configurations with no reading (NA, as prune = FALSE writes them): one
+  ## whose search was skipped is below the threshold all the same, since the
+  ## gate skipped it, and a success is not. A member with no cross-validated
+  ## RPD is listed as NA.
   it("counts a pruned member without a reading as below the threshold, and a success without one as not", {
-
-    unread <- tibble::tibble(config_id = c("cfg_001", "cfg_002"), cv_rpd = c(0.93, NA_real_),
-                             below_prune_threshold = NA, prune_threshold = NA_real_)
-
-    pruned <- unread
-    pruned$status <- "pruned"
 
     logged <- function(members, fallback) {
       col <- log_open("fit")
-      log_members_below_threshold(col, members, fallback = fallback)
+      log_members_below_threshold(col, members, c("cfg_001", "cfg_002"), fallback = fallback)
       log_close(col)
     }
 
-    log <- logged(pruned, fallback = TRUE)
+    log <- logged(evaluation_of("search_skipped", NA, NA_real_, c(0.93, NA_real_)), fallback = TRUE)
     expect_identical(log$topic, "quality")
-    expect_match(log$message, "prune threshold (not recorded on these rows)", fixed = TRUE)
+    expect_match(log$message, "prune threshold (not recorded)", fixed = TRUE)
     expect_match(log$message, "Cross-validated RPD: cfg_001 0.93, cfg_002 NA.", fixed = TRUE)
     expect_identical(log$ids[[1]], c("cfg_001", "cfg_002"))
 
-    succeeded <- unread
-    succeeded$status <- "success"
-
-    expect_identical(nrow(logged(succeeded, fallback = FALSE)), 0L)
+    expect_identical(nrow(logged(evaluation_of("success", NA, NA_real_, c(0.93, NA_real_)), fallback = FALSE)), 0L)
 
   })
 
@@ -437,17 +450,17 @@ describe("fit() - each member is one unit", {
 
   }
 
-  it("ranks and re-tunes by a metric other than evaluate()'s when given one, handing it to every member, and says so once", {
+  it("ranks and re-tunes by the evaluation's metric unless given another, hands it to every member, records it, and says so once when it differs", {
 
     obj       <- fit_obj(2L)
-    evaluated <- obj$evaluation$rank_metric
+    evaluated <- obj$evaluation$metric
     expect_identical(evaluated, "rmse")
 
-    fit_with <- function(...) {
+    fit_with <- function(..., from = obj) {
       seen <- list()
       out  <- utils::capture.output(
         fitted <- testthat::with_mocked_bindings(
-          suppressWarnings(fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
+          suppressWarnings(fit(from, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                                control = control_horizons(verbose = TRUE), ...)),
           fit_single_config = function(config_row, ..., metric = NULL) {
             seen[[config_row$config_id]] <<- metric
@@ -462,9 +475,9 @@ describe("fit() - each member is one unit", {
     by_ccc <- fit_with(metric = "ccc")
 
     ## Ranked by CCC, and every member re-tunes by it
-    expect_identical(by_ccc$fitted$models$rank_metric, "ccc")
+    expect_identical(by_ccc$fitted$models$metric, "ccc")
     expect_identical(by_ccc$fitted$models$results$config_id,
-                     rank_configs_by_cv(obj$evaluation$results, "ccc")$config_id[1:2])
+                     rank_configs_by_cv(ranking_frame(obj$evaluation, "ccc"), "ccc")$config_id[1:2])
     expect_identical(unname(unlist(by_ccc$seen)), c("ccc", "ccc"))
 
     ## Said once, in the tree and as a note, with what it means for the
@@ -481,8 +494,22 @@ describe("fit() - each member is one unit", {
     ## evaluate()'s own metric, given or not: nothing to say
     for (same in list(fit_with(), fit_with(metric = "rmse"))) {
       expect_identical(unname(unlist(same$seen)), c("rmse", "rmse"))
+      expect_identical(same$fitted$models$metric, "rmse")
       expect_false(any(grepl("Ranking by", c(same$out, same$fitted$log$message), fixed = TRUE)))
     }
+
+    ## An evaluation that recorded another metric than the default: fit()
+    ## ranks and re-tunes by it when given none, and records it
+    by_ccc_eval <- obj
+    by_ccc_eval$evaluation$metric                  <- "ccc"
+    by_ccc_eval$evaluation$scoring$settings$metric <- "ccc"
+
+    inherited <- fit_with(from = by_ccc_eval)
+    expect_identical(unname(unlist(inherited$seen)), c("ccc", "ccc"))
+    expect_identical(inherited$fitted$models$metric, "ccc")
+    expect_identical(inherited$fitted$models$results$config_id,
+                     rank_configs_by_cv(ranking_frame(obj$evaluation, "ccc"), "ccc")$config_id[1:2])
+    expect_false(any(grepl("Ranking by", c(inherited$out, inherited$fitted$log$message), fixed = TRUE)))
     expect_null(metric_change_line("rmse", "rmse", retune = TRUE))
 
   })
@@ -500,7 +527,7 @@ describe("fit() - each member is one unit", {
           seen[[config_row$config_id]] <<- no_improve
           member <- fitted_member(config_row)
           member$bayes_iter <- 3L
-          member$bayes_stop <- if (config_row$config_id == "cfg_001") "no_improve" else "budget"
+          member$bayes_stop <- if (config_row$config_id == "cfg_001") "no_improve" else "completed"
           member
         },
         .package = "horizons"
@@ -512,7 +539,7 @@ describe("fit() - each member is one unit", {
     res <- fitted$models$results
     expect_identical(res$bayes_iter, c(3L, 3L))
     expect_identical(res$bayes_stop[res$config_id == "cfg_001"], "no_improve")
-    expect_identical(res$bayes_stop[res$config_id == "cfg_002"], "budget")
+    expect_identical(res$bayes_stop[res$config_id == "cfg_002"], "completed")
 
     line <- paste0("The re-tune's Bayesian search stopped early in 1 of the 2 members it ran in, after 3 ",
                    "iterations without improvement; `control_horizons(no_improve = FALSE)` runs every ",
@@ -945,7 +972,8 @@ describe("fit() - each member is one unit", {
 
     ## The rows so far are the first member fit() ran, the best ranked
     expect_identical(err$results$config_id,
-                     rank_configs_by_cv(obj$evaluation$results, obj$evaluation$rank_metric)$config_id[1])
+                     rank_configs_by_cv(ranking_frame(obj$evaluation, obj$evaluation$metric),
+                                        obj$evaluation$metric)$config_id[1])
 
   })
 
@@ -962,7 +990,9 @@ describe("fit() - each member is one unit", {
     ## its first iteration.
     obj          <- fit_obj(1L)
     obj$config$tuning$final_bayesian_iter <- 25L
-    obj$evaluation$results$best_params[[1]]$min_n <- 5L
+    params <- obj$evaluation$params
+    params$value[params$chosen & params$parameter == "min_n"] <- 5
+    obj$evaluation$params <- params
     real_pred_gp <- tune:::pred_gp
     calls        <- 0L
     local_mocked_bindings(pred_gp = function(...) {
@@ -1520,6 +1550,50 @@ describe("fit() - the members axis (#60)", {
       class = if (failed) "simpleError" else NA_character_, trace = NULL, runtime_secs = 1
     )
   }
+
+  it("hands each member evaluate()'s chosen point as stored, in this session and in its task, and fits it at the values dials types, integers where they are", {
+
+    obj <- fit_obj(1L)
+    obj$config$tuning$final_bayesian_iter <- 0L
+    id    <- obj$evaluation$best_config
+    point <- params_point(obj$evaluation$params, id)
+
+    ## Every value is stored as a double, rf's integers among them
+    expect_true(all(vapply(point, is.double, logical(1))))
+
+    run <- function(allow_par) {
+
+      handed   <- NULL
+      real_fit <- fit_member
+      testthat::local_mocked_bindings(fit_member = function(config_row, best_params_eval, ...) {
+        handed <<- best_params_eval
+        real_fit(config_row, best_params_eval, ...)
+      })
+
+      fitted <- suppressWarnings(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
+                                     control = control_horizons(allow_par = allow_par)))
+      list(handed = handed, best = fitted$models$results$best_params[[1]])
+
+    }
+
+    in_session <- run(FALSE)
+
+    local_tasks_in_session(2L)
+    as_task <- run(TRUE)
+
+    for (got in list(in_session, as_task)) {
+
+      ## Handed as stored, and fitted at the same values, each parameter
+      ## dials types as an integer an integer again: the re-tune is off, so
+      ## the member's point is evaluate()'s
+      expect_identical(got$handed, point)
+      expect_identical(names(got$best), names(point))
+      expect_true(all(vapply(got$best, is.integer, logical(1))))
+      expect_equal(unlist(got$best), unlist(point))
+
+    }
+
+  })
 
   it("hands each member's task the configured weight budget, which caps its mlp there as in this session", {
 

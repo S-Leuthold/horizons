@@ -122,11 +122,11 @@ describe("fit_tuned_meta_learner() - refusals", {
     ## The check that sat between tuning and select_best() moved to the fit
     ## validator, which ensemble() runs before anything is gathered (#234).
     fitted <- ens_fitted()
-    fitted$models$rank_metric <- "rpiq"
+    fitted$models$metric <- "rpiq"
 
     err <- expect_error(ensemble(fitted, method = "penalized"),
                         class = "horizons_error_validation")
-    expect_true(any(grepl("rank_metric must be one of", err$findings, fixed = TRUE)))
+    expect_true(any(grepl("metric must be one of", err$findings, fixed = TRUE)))
 
   })
 

@@ -11,7 +11,7 @@
 ^R/evaluate-single-config\.R$
 ^R/fold-cache\.R$
 ^R/monitor-evaluate\.R$
-^R/utils-(parallel|resamples|recipes|errors|log|tune|backtransform|rng)\.R$
+^R/utils-(parallel|resamples|recipes|errors|log|tune|tables|backtransform|rng)\.R$
 ^R/class-core\.R$
 ^R/control\.R$
 ^R/pipeline-predict\.R$

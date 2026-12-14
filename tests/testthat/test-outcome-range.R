@@ -336,9 +336,10 @@ describe("evaluate() - an untransformed response's tuning metrics (#104)", {
     expect_equal(joined$.estimate, joined$clamped, tolerance = 1e-12)
     expect_true(any(abs(joined$raw - joined$clamped) > 1e-6))
 
-    ## and the configuration's cv_rmse is one candidate's clamped mean
+    ## and the configuration's cross-validated RMSE is one candidate's
+    ## clamped mean
     means <- dplyr::summarise(joined, clamped = mean(.data$clamped), .by = ".config")
-    expect_equal(sum(abs(means$clamped - ev$evaluation$results$cv_rmse) < 1e-10), 1L)
+    expect_equal(sum(abs(means$clamped - metric_of(ev$evaluation, "rmse", "cv")) < 1e-10), 1L)
 
   })
 
@@ -518,16 +519,16 @@ describe("a d13C-like outcome with outcome_range = c(-Inf, Inf)", {
   it("evaluates, scoring test-set predictions that were not floored at zero", {
 
     ev  <- signed_run()$ev
-    res <- ev$evaluation$results
+    res <- ev$evaluation
 
-    expect_identical(res$status, "success")
+    expect_identical(status_of(res), "success")
 
     ## Floored at zero, every prediction would miss by more than 15 per mil,
     ## and so would the RMSE. Scored as predicted it is about the outcome's
     ## own spread.
-    expect_lt(res$rmse, 5)
-    expect_lt(res$cv_rmse, 5)
-    expect_gt(res$rpd, 0.5)
+    expect_lt(metric_of(res, "rmse"), 5)
+    expect_lt(metric_of(res, "rmse", "cv"), 5)
+    expect_gt(metric_of(res, "rpd"), 0.5)
 
   })
 
@@ -621,7 +622,8 @@ describe("a d13C-like outcome with outcome_range = c(-Inf, Inf)", {
 
     ## ...and when the rrmse comes from the evaluation fit() would re-tune
     by_rrmse <- ev
-    by_rrmse$evaluation$rank_metric <- "rrmse"
+    by_rrmse$evaluation$metric                   <- "rrmse"
+    by_rrmse$evaluation$scoring$settings$metric <- "rrmse"
     expect_error(fit(by_rrmse), "rrmse",
                  class = "horizons_error_input")
 
@@ -965,21 +967,21 @@ describe("check_rank_metric_range()", {
 
 })
 
-describe("checkpoint rows and the outcome range", {
+describe("checkpoints and the outcome range", {
 
   it("compare a recorded range as any setting is, and name it", {
 
     data_fp <- list(data_hash = "h", data_n_rows = 10L, data_fields = list(ids = "i"))
     signed  <- eval_settings(cv_folds = 3L, grid_size = 2L, outcome_range = c(-Inf, Inf))
+    scoring <- function(settings) list(schema = SCORING_SCHEMA, settings = settings, data = data_fp)
 
-    row <- tibble::tibble(config_id = "a", scoring_schema = SCORING_SCHEMA)
-    row <- stamp_eval_settings(stamp_data_fingerprint(row, data_fp), signed)
+    file <- list(format = CHECKPOINT_FORMAT, slice = NULL, scoring = scoring(signed))
 
-    keep <- checkpoint_row_verdict(row, data_fp, signed)
+    keep <- checkpoint_verdict(file, scoring(signed))
     expect_identical(keep$verdict, "keep")
 
     moved_range <- eval_settings(cv_folds = 3L, grid_size = 2L, outcome_range = c(-40, 0))
-    moved       <- checkpoint_row_verdict(row, data_fp, moved_range)
+    moved       <- checkpoint_verdict(file, scoring(moved_range))
 
     expect_identical(moved$verdict, "settings_mismatch")
     expect_identical(moved$settings_differ, "outcome_range")
@@ -994,37 +996,34 @@ describe("checkpoint rows and the outcome range", {
 
 describe("check_evaluated_outcome_range()", {
 
-  ## An evaluation's results rows, each with the settings evaluate() stamped
-  results_with <- function(stamps) {
-    tibble::tibble(config_id = paste0("c", seq_along(stamps)), settings = stamps)
-  }
+  ## An evaluation whose scoring record holds these settings
+  x_with <- function(settings) list(evaluation = list(scoring = list(settings = settings)))
 
-  x_with <- function(results) list(evaluation = list(results = results))
+  it("passes an evaluation that records this range", {
 
-  it("passes rows that record this range", {
-
-    signed <- results_with(list(eval_settings(outcome_range = c(-Inf, Inf))))
+    signed <- eval_settings(outcome_range = c(-Inf, Inf))
     expect_null(check_evaluated_outcome_range(x_with(signed), c(-Inf, Inf)))
 
-    default <- results_with(list(eval_settings(outcome_range = DEFAULT_OUTCOME_RANGE)))
+    default <- eval_settings(outcome_range = DEFAULT_OUTCOME_RANGE)
     expect_null(check_evaluated_outcome_range(x_with(default), DEFAULT_OUTCOME_RANGE))
 
   })
 
-  it("refuses a recorded range that differs, and a row that records none under every range", {
+  it("refuses a recorded range that differs, and a record that holds none under every range", {
 
-    signed <- results_with(list(eval_settings(outcome_range = c(-Inf, Inf))))
-    expect_error(check_evaluated_outcome_range(x_with(signed), DEFAULT_OUTCOME_RANGE),
-                 class = "horizons_error_input")
+    signed <- eval_settings(outcome_range = c(-Inf, Inf))
+    err    <- expect_error(check_evaluated_outcome_range(x_with(signed), DEFAULT_OUTCOME_RANGE),
+                           class = "horizons_error_input")
+    expect_match(flat_message(err), "recorded c(-Inf, Inf); this object's range is c(0, Inf)", fixed = TRUE)
 
-    ## A results table without the settings column is the eval validator's
-    ## finding (test-class-core.R), so a row reaches this only with a record
-    old <- results_with(list(eval_settings(seed = 1L)))
+    ## A scoring record without its settings is the eval validator's finding
+    ## (test-utils-tables.R), so an evaluation reaches this only with one
+    old <- eval_settings(seed = 1L)
 
     for (range in list(DEFAULT_OUTCOME_RANGE, c(-Inf, Inf))) {
 
       expect_error(check_evaluated_outcome_range(x_with(old), range),
-                   "recorded no outcome range on 1 results row",
+                   "recorded no outcome range;",
                    fixed = TRUE, class = "horizons_error_input")
 
     }

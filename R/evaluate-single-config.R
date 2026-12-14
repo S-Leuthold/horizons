@@ -4,15 +4,15 @@
 #' Inner-loop function for `evaluate()`. Takes a single config row, builds a
 #' recipe + model workflow, tunes hyperparameters via grid search (optionally
 #' followed by Bayesian optimization), evaluates on the held-out test set, and
-#' returns a single-row result tibble.
+#' returns its slice of the results tables.
 #'
 #' This function is the **capture layer** — it runs silently and returns
 #' structured data. All console output (tree rendering, progress messages) is
 #' the responsibility of the calling `evaluate()` function.
 #'
 #' The configuration is one unit (`run_unit()`): a run failure in any step
-#' ends it, and the row records the step (`UNIT_STEPS`), the cause, its root
-#' class and, with `keep_traces`, its backtrace. A door, internal or
+#' ends it, and its `error` note records the step (`UNIT_STEPS`), the cause,
+#' its root class and, with `keep_traces`, its backtrace. A door, internal or
 #' dependency error is not the configuration's and propagates.
 #'
 #' Each fold's recipe is prepped once. The training rows' spectra are
@@ -27,7 +27,7 @@
 #' fold, for every candidate. The final fit, `last_fit()` on the split, runs
 #' the whole workflow on the raw rows. A step that fails in a fold's prep
 #' ends the configuration with the step's own class, and another package's
-#' warning there reaches the row with the folds that raised it.
+#' warning there reaches its notes with the folds that raised it.
 #'
 #' @param config_row Single-row tibble from `config$configs`. Must contain:
 #'   `config_id`, `model`, `transformation`, `preprocessing`,
@@ -68,7 +68,8 @@
 #'   `DEFAULT_METRIC`.
 #' @param prune Logical. If TRUE, record whether the best grid-search RPD
 #'   falls below `prune_threshold` (`below_prune_threshold`), and when it
-#'   does, skip Bayesian optimization and label the config `"pruned"`. With
+#'   does, skip Bayesian optimization and give the config the status
+#'   `"search_skipped"`. With
 #'   no Bayesian stage (`bayesian_iter = 0`, or a grid that holds the whole
 #'   space, `exhaustive_grid()`) there is nothing to skip, so the config is
 #'   labeled `"success"` and only `below_prune_threshold` carries the
@@ -103,8 +104,8 @@
 #' @param debug Logical. Contain nothing: the first failure, inside tune
 #'   included, stops the call with its backtrace, and the Bayesian search's
 #'   failure is not fallen back from. Warnings are still recorded.
-#' @param keep_traces Logical. Keep a failure's backtrace, as text, in the
-#'   row's `trace`.
+#' @param keep_traces Logical. Keep a failure's backtrace, as text, in its
+#'   `error` note's `trace`.
 #' @param isolate Logical. Fit a model whose engine `MODEL_SPECS` marks
 #'   `isolate` through its isolated twin, each fit in a process of its own
 #'   (`model_engine()`); `control_horizons(isolate = )`. Default `TRUE`.
@@ -112,11 +113,11 @@
 #'   argument fits on ([define_model_spec()]): `control_horizons(threads = )`
 #'   on a run in the session, `ENGINE_THREADS` (one), the default, where tune
 #'   runs the folds on daemons.
-#' @param outside_warnings Character. Warnings the caller caught outside the
-#'   unit before it ran, as `condition_summary()` lines: the configs-axis
-#'   worker's, from loading the configuration's packages and rebuilding its
-#'   folds. They are rendered with the row's own, deduplicated and capped as
-#'   one list (#96).
+#' @param outside_warnings Records shaped like `new_warning_log()`'s:
+#'   warnings the caller caught outside the unit before it ran, each with its
+#'   root class (`text_records()`): the configs-axis worker's, from loading
+#'   the configuration's packages and rebuilding its folds. They join the
+#'   configuration's own in its `notes`, one row per distinct message (#96).
 #' @param fold_entries The entries of the configuration's fold preps, as
 #'   `evaluate()` built them (`prep_fold_entry()`): a list with `training`
 #'   (the whole training part's, for a model whose parameters are bounded by
@@ -124,24 +125,25 @@
 #'   in order, or `NULL` with no feature selection). `NULL` (default) builds
 #'   them here, with the same code.
 #'
-#' @return Single-row tibble with columns: `config_id`, `status` (`"pruned"`
-#'   means Bayesian refinement was skipped), `below_prune_threshold` (logical;
-#'   `NA` when `prune = FALSE`), `prune_threshold` (the threshold that reading
-#'   was taken against; `NA` when `prune = FALSE`), `bayes_iter` and
-#'   `bayes_stop` (the iterations the Bayesian search began, and why it
-#'   ended: `"no_improve"`, `"budget"` or `"failed"`; kept on a
-#'   configuration that failed after its search, and both `NA` when no
-#'   search ran), the test-set value of each metric of `METRICS` (`rmse`,
-#'   `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`), the cross-validated mean of
-#'   each at the selected hyperparameters (`cv_rmse`, `cv_rrmse`,
-#'   `cv_rsq_trad`, `cv_ccc`, `cv_rpd`, `cv_mae`: what `evaluate()` and
-#'   `fit()` rank on),
-#'   `scoring_schema`, `best_params` (list-column), `error_message` (the
-#'   failed step and the cause), `class` (the failure's root class), `trace`
-#'   (list-column: the backtrace as text under `keep_traces`, else `NULL`),
-#'   `warnings`, `runtime_secs`. The unit's records ride on the row as the
-#'   attribute `"unit_records"`, for `evaluate()` to lift its horizons
-#'   warnings onto the log.
+#' @return The configuration's slice of the results tables (`empty_tables()`):
+#'   a named list of `results` (its `status`, one of `EVAL_STATUSES`:
+#'   `"search_skipped"` means the Bayesian search was skipped and the
+#'   configuration still scored; and `runtime_secs`), `metrics` (the
+#'   cross-validated mean of each metric of `METRICS` at the chosen
+#'   hyperparameters, with its standard error, which `evaluate()` and `fit()`
+#'   rank on, and the test-set value of each), `params` and `candidates`
+#'   (every candidate the search scored, with its tuned parameters and its
+#'   cross-validated metrics, the one chosen marked `chosen`), `search`
+#'   (`below_prune_threshold`, `NA` when `prune = FALSE`; `bayes_iter` and
+#'   `bayes_stop`, the iterations the Bayesian search began and why it ended,
+#'   one of `BAYES_STOPS`, kept on a configuration that failed after its
+#'   search and both `NA` when no search ran) and `notes` (a failure's
+#'   `error` row, with its step and cause, its root class and, under
+#'   `keep_traces`, its backtrace; and one row per distinct warning or
+#'   explanatory line). A failed configuration has no `metrics`, `params` or
+#'   `candidates` rows. The unit's records ride on the slice as the attribute
+#'   `"unit_records"`, for `evaluate()` to lift its horizons warnings onto
+#'   the log.
 #'
 #' @keywords internal
 evaluate_single_config <- function(config_row,
@@ -166,7 +168,7 @@ evaluate_single_config <- function(config_row,
                                    keep_traces     = FALSE,
                                    isolate         = TRUE,
                                    threads         = ENGINE_THREADS,
-                                   outside_warnings = character(0),
+                                   outside_warnings = new_warning_log(),
                                    fold_entries     = NULL) {
 
   start_time <- Sys.time()
@@ -185,10 +187,10 @@ evaluate_single_config <- function(config_row,
   ## frame, one copy.
   train_data     <- cv_folds$splits[[1]]$data
 
-  ## The row's warnings, as records that render_warning_log() reduces to one
-  ## line per distinct message (#96): tune's notes and the package's own
-  ## lines, gathered as the unit runs, and, once it returns, the warnings the
-  ## unit caught as they were raised.
+  ## The configuration's warnings, as records that warning_notes() reduces
+  ## to one note per distinct message (#96): tune's notes and the package's
+  ## own lines, gathered as the unit runs, and, once it returns, the warnings
+  ## the unit caught as they were raised.
   warning_log <- new_warning_log()
 
   ## Each stage that draws is a unit of its own, named under the
@@ -207,8 +209,9 @@ evaluate_single_config <- function(config_row,
     warning_log <<- dplyr::bind_rows(warning_log, notes)
   }
 
-  ## How far the Bayesian search went, once it has run, kept on the row of
-  ## a configuration that fails after it, as fit() keeps it on a member
+  ## How far the Bayesian search went, once it has run, kept on the search
+  ## record of a configuration that fails after it, as fit() keeps it on a
+  ## member
   bayes_iter <- NA_integer_
   bayes_stop <- NA_character_
 
@@ -402,10 +405,10 @@ evaluate_single_config <- function(config_row,
     ## The quality signal and the status label are kept apart (#38). Whenever
     ## prune = TRUE the gate's reading is recorded as below_prune_threshold,
     ## which fit() reads to warn when every member it fits fell below it. The
-    ## "pruned" status means only that Bayesian refinement was skipped, so with
-    ## bayesian_iter = 0, where there is nothing to skip, a config below the
-    ## threshold is a success. It used to be labeled "pruned" anyway, which
-    ## evaluate() and fit() rank only as a fallback.
+    ## "search_skipped" status means only that the Bayesian search was
+    ## skipped, so with bayesian_iter = 0, where there is nothing to skip, a
+    ## config below the threshold is a success. It used to take the skipped
+    ## status anyway, which evaluate() and fit() rank only as a fallback.
 
     skip_bayesian         <- FALSE
     below_prune_threshold <- NA
@@ -465,13 +468,16 @@ evaluate_single_config <- function(config_row,
     ## Step 7: Select best hyperparameters, and the CV panel there
     ## -----------------------------------------------------------------------
     ## Chosen by the metric, as tune::select_best() chooses, among the
-    ## candidates with it on every fold (#101); the row says how many were
+    ## candidates with it on every fold (#101); a note says how many were
     ## left out, and why. The cross-validated means tune scored for the
     ## chosen config, on the original scale via tuning_metric_set(), are what
     ## evaluate() and fit() rank on rather than the test-set metrics computed
     ## below, so the test set stays held out from selection and its metrics
     ## are honest (#50). A mean is kept only when it covers every fold, so
-    ## every ranked value is on the same support.
+    ## every ranked value is on the same support. Every candidate the search
+    ## scored is kept beside them, each with its own means over its own
+    ## folds, the chosen one marked, and the cross-validated values are read
+    ## from the chosen one's.
 
     best_params <- unit_step("select_best",
                              select_complete(final_tune_results, metric, n_folds, debug))
@@ -507,9 +513,9 @@ evaluate_single_config <- function(config_row,
 
     }
 
-    cv_panel <- unit_step("cv_panel", cv_panel_at(final_tune_results, best_params, n_folds))
-    cv_na    <- cv_na_line(sub("^cv_", "", names(cv_panel)[is.na(unlist(cv_panel))]),
-                           length(cv_panel))
+    candidates <- unit_step("cv_panel", candidate_tables(final_tune_results, best_params, config_id, outcome_col))
+    cv_rows    <- unit_step("cv_panel", chosen_cv_rows(candidates$candidates, n_folds))
+    cv_na      <- cv_na_line(cv_rows$.metric[is.na(cv_rows$.estimate)], nrow(cv_rows))
 
     if (!is.null(cv_na)) {
 
@@ -527,7 +533,7 @@ evaluate_single_config <- function(config_row,
                                          unit_seed(seed, stage("final-fit"))))
 
     ## Messages muffled, as around the two tuning calls: tune reports its
-    ## notes on the console as it goes, and the row records them instead.
+    ## notes on the console as it goes, and the notes record them instead.
     ## A final fit that fails inside last_fit() fails the configuration
     ## (#102): fit() would otherwise choose it and fail its final fit again.
     ## last_fit() is the one place tune preps the recipe, so a step's failure
@@ -561,14 +567,13 @@ evaluate_single_config <- function(config_row,
     ))
 
     ## Every metric NA when fewer than two test rows have a prediction, and
-    ## the row says why
-    scored <- unit_step("test_metrics", compute_original_scale_metrics(
+    ## a note says why
+    test_scores <- unit_step("test_metrics", compute_original_scale_metrics(
       truth    = test_predictions[[outcome_col]],
       estimate = test_predictions$.pred
     ))
 
-    test_metrics <- metrics_row(scored)
-    na_reason    <- metrics_na_reason(scored)
+    na_reason <- metrics_na_reason(test_scores)
 
     if (!is.null(na_reason)) {
 
@@ -576,60 +581,55 @@ evaluate_single_config <- function(config_row,
 
     }
 
-    tibble::tibble(
-      config_id     = config_id,
-      status        = if (skip_bayesian) "pruned" else "success",
-      below_prune_threshold = below_prune_threshold,
-      prune_threshold       = if (prune) as.numeric(prune_threshold) else NA_real_,
-      bayes_iter            = as.integer(bayes_iter),
-      bayes_stop            = bayes_stop,
-      ## A test column and a cv_ column per metric, in METRICS' order
-      !!!as.list(test_metrics[names(METRICS)]),
-      !!!as.list(cv_panel[paste0("cv_", names(METRICS))]),
-      scoring_schema = SCORING_SCHEMA,
-      best_params   = list(best_params),
-      error_message = NA_character_,
-      class         = NA_character_,
-      trace         = list(NULL),
-      warnings      = list(NULL),
-      runtime_secs  = NA_real_
-    )
+    list(status     = if (skip_bayesian) "search_skipped" else "success",
+         cv         = cv_rows,
+         test       = test_scores,
+         candidates = candidates)
 
   }, unit = "configuration", id = config_id, debug = debug, keep_traces = keep_traces)
 
   ## -------------------------------------------------------------------------
-  ## Step 10: The row, succeeded or failed
+  ## Step 10: The slice, succeeded or failed
   ## -------------------------------------------------------------------------
   ## The warnings the unit caught join the notes, so a warning caught as it
   ## was raised and the same warning in tune's notes are one line, and so do
   ## the caller's from outside the unit.
 
-  warning_log <- dplyr::bind_rows(unit_warning_records(unit$records), warning_log,
-                                  text_records(outside_warnings))
+  warning_log <- dplyr::bind_rows(unit_warning_records(unit$records), warning_log, outside_warnings)
+  notes       <- warning_notes(warning_log, config_id, outcome_col)
+  runtime     <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
 
-  row <- if (unit$failed) {
+  slice <- if (unit$failed) {
 
     failure <- unit$records[unit$records$type == "failure", , drop = FALSE]
 
-    failed <- create_failed_result(config_id, unit_failure_message(unit$records, "Evaluation"))
-    failed$class      <- failure$class[1]
-    failed$trace      <- failure$trace[1]
-    failed$bayes_iter <- as.integer(bayes_iter)
-    failed$bayes_stop <- bayes_stop
-    failed
+    failed_slice(config_id, outcome_col,
+                 message      = unit_failure_message(unit$records, "Evaluation"),
+                 class        = failure$class[1],
+                 trace        = failure$trace[[1]],
+                 bayes_iter   = bayes_iter,
+                 bayes_stop   = bayes_stop,
+                 notes        = notes,
+                 runtime_secs = runtime)
 
   } else {
 
-    unit$value
+    new_slice(config_id, outcome_col,
+              status       = unit$value$status,
+              cv           = unit$value$cv,
+              test         = unit$value$test,
+              candidates   = unit$value$candidates,
+              search       = list(below_prune_threshold = below_prune_threshold,
+                                  bayes_iter            = bayes_iter,
+                                  bayes_stop            = bayes_stop),
+              notes        = notes,
+              runtime_secs = runtime)
 
   }
 
-  row$warnings     <- list(render_warning_log(warning_log))
-  row$runtime_secs <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
+  attr(slice, "unit_records") <- unit$records
 
-  attr(row, "unit_records") <- unit$records
-
-  row
+  slice
 
 }
 
@@ -665,61 +665,5 @@ prepped_predictors <- function(prepped, baked) {
   roles <- summary(prepped)
 
   intersect(names(baked), roles$variable[roles$role %in% "predictor"])
-
-}
-
-
-## ---------------------------------------------------------------------------
-## cv_panel_at — the CV means at one set of hyperparameters
-## ---------------------------------------------------------------------------
-
-#' Cross-validated metric means at the selected hyperparameters
-#'
-#' @description
-#' Returns the mean of each metric at the `.config` that was chosen, over
-#' that candidate's own folds ([config_metrics()]). These are the `cv_*`
-#' columns of `evaluation$results`, the quantities `evaluate()` and `fit()`
-#' rank on. A value that is missing or not finite is `NA_real_`, and so is
-#' every value when there is nothing to look up; a failure to read the
-#' metrics is the configuration's failure, at its `cv_panel` step. With
-#' `n_folds`, a mean over fewer folds than that is `NA_real_` too (a `ccc`
-#' undefined on a fold whose predictions were constant, say), so every value
-#' ranked covers every fold.
-#'
-#' @param tune_results A `tune_results` object (grid or Bayesian).
-#' @param best_params One-row tibble of the chosen hyperparameters, carrying
-#'   `.config`.
-#' @param n_folds Integer or `NULL`. The folds drawn; `NULL` keeps a mean
-#'   over any number of them.
-#' @param metrics Metric names to look up, in order. Default every metric
-#'   of `METRICS`.
-#' @return One-row tibble with columns `cv_<metric>`.
-#' @keywords internal
-#' @noRd
-cv_panel_at <- function(tune_results, best_params, n_folds = NULL,
-                        metrics = names(METRICS)) {
-
-  out <- stats::setNames(as.list(rep(NA_real_, length(metrics))),
-                         paste0("cv_", metrics))
-
-  usable <- !is.null(tune_results) && !is.null(best_params) &&
-    ".config" %in% names(best_params) && nrow(best_params) >= 1
-
-  if (!usable) return(tibble::as_tibble(out))
-
-  panel <- config_metrics(tune_results)
-  panel <- panel[panel$.config == best_params$.config[[1]], , drop = FALSE]
-
-  if (!is.null(n_folds)) panel <- over_every_fold(panel, n_folds)
-
-  for (m in metrics) {
-
-    v <- panel$mean[panel$.metric == m]
-
-    if (length(v) == 1 && is.finite(v)) out[[paste0("cv_", m)]] <- v
-
-  }
-
-  tibble::as_tibble(out)
 
 }

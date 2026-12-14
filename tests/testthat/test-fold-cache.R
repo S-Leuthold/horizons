@@ -336,10 +336,10 @@ describe("prep_fold_entry()", {
     ## the bound
     case   <- prep_fold_case("correlation")
     record <- build_fold_stage(c(list(case$units$training), case$units$folds),
-                               open_fold_store(NULL, results_so_far(list())), case$train, case$folds,
+                               open_fold_store(NULL, bind_slices(list())), case$train, case$folds,
                                case$role_map, 8L, DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD,
                                debug = FALSE, keep_traces = FALSE, collector = log_open("evaluate"),
-                               output_dir = NULL, results = results_so_far(list()))
+                               output_dir = NULL, results = bind_slices(list()))
 
     expect_identical(record$fold, c("training", case$folds$id))
 
@@ -658,10 +658,10 @@ describe("build_fold_stage()", {
   ## The case's three PCA preps through the stage, with the store in
   ## `dir`'s tmp/
   stage_of <- function(case, dir) {
-    build_fold_stage(case$units$folds, open_fold_store(run_files_dir(dir), results_so_far(list())), case$train, case$folds,
+    build_fold_stage(case$units$folds, open_fold_store(run_files_dir(dir), bind_slices(list())), case$train, case$folds,
                      case$role_map, 8L, DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD,
                      debug = FALSE, keep_traces = FALSE, collector = log_open("evaluate"),
-                     output_dir = dir, results = results_so_far(list()))
+                     output_dir = dir, results = bind_slices(list()))
   }
 
   it("holds no entry once it is written, or read and found usable, keeping only what its record needs", {
@@ -739,13 +739,13 @@ describe("build_fold_stage()", {
   it("gives each prep a failed entry holding the failure when the spectra cannot be transformed, and goes on", {
 
     case  <- prep_fold_case("pca")
-    store <- open_fold_store(NULL, results_so_far(list()))
+    store <- open_fold_store(NULL, bind_slices(list()))
     testthat::local_mocked_bindings(hoist_spectra = function(...) stop("the transform broke"))
 
     record <- build_fold_stage(case$units$folds, store, case$train, case$folds, case$role_map, 8L,
                                DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD,
                                debug = FALSE, keep_traces = FALSE, collector = log_open("evaluate"),
-                               output_dir = NULL, results = results_so_far(list()))
+                               output_dir = NULL, results = bind_slices(list()))
 
     expect_identical(record$failed, rep(TRUE, 3L))
     expect_match(record$cause, "Fold preparation failed: the transform broke", fixed = TRUE)
@@ -984,7 +984,7 @@ describe("config_fold_entries()", {
     store <- list(dir = normalizePath(dir, winslash = "/"), shown = dir, memory = NULL)
     read  <- function() {
       config_fold_entries(store, case$config, case$folds, case$role_map, "evaluate", NULL, 8L,
-                          DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = results_so_far(list()))
+                          DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = bind_slices(list()))
     }
 
     for (i in seq_along(case$units$folds)) saveRDS(case$entries[[i]], file.path(dir, case$units$folds[[i]]$name))
@@ -1000,7 +1000,7 @@ describe("config_fold_entries()", {
 
     expect_match(msg, "could not read a fold preparation it wrote to", fixed = TRUE)
     expect_match(msg, paste0(case$units$folds[[2]]$name, ": "), fixed = TRUE)
-    expect_identical(nrow(err$results), 0L)
+    expect_identical(err$results, empty_tables())
 
     ## A bounded configuration reads its training part's prep too, and stops
     ## the same way when that file is gone
@@ -1008,7 +1008,7 @@ describe("config_fold_entries()", {
     saveRDS(case$training, file.path(dir, case$units$training$name))
     read_rf <- function() {
       config_fold_entries(store, config_as(case$config, model = "rf"), case$folds, case$role_map, "evaluate",
-                          NULL, 8L, DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = results_so_far(list()))
+                          NULL, 8L, DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = bind_slices(list()))
     }
 
     expect_identical(read_rf(), list(training = case$training, folds = case$entries))
@@ -1026,10 +1026,10 @@ describe("config_fold_entries()", {
     ## Without an output_dir the session keeps every entry it builds in the
     ## store's environment, so one missing is the run's own bug
     case  <- prep_fold_case("pca")
-    store <- open_fold_store(NULL, results_so_far(list()))
+    store <- open_fold_store(NULL, bind_slices(list()))
     read  <- function() {
       config_fold_entries(store, case$config, case$folds, case$role_map, "evaluate", NULL, 8L,
-                          DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = results_so_far(list()))
+                          DEFAULT_SG_WINDOW, DEFAULT_PCA_THRESHOLD, results = bind_slices(list()))
     }
 
     expect_null(store$dir)
@@ -1069,7 +1069,7 @@ describe("open_fold_store()", {
     ## A file of the user's where the run's tmp/ goes, which is left as it
     ## was
     dir  <- withr::local_tempdir()
-    rows <- results_so_far(list())
+    rows <- bind_slices(list())
     writeLines("the user's", file.path(dir, "tmp"))
 
     err <- expect_error(open_fold_store(run_files_dir(dir), rows), class = "horizons_error_systemic")

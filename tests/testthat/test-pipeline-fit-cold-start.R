@@ -49,7 +49,7 @@ describe("fit() - cold start from one configuration (#45)", {
 
   })
 
-  it("records an unscreened evaluation: one not_evaluated row, no CV, no parameters", {
+  it("records an unscreened evaluation: one not_evaluated configuration, no readings, no parameters, no scoring record", {
 
     rec <- cold$evaluation
 
@@ -58,17 +58,44 @@ describe("fit() - cold start from one configuration (#45)", {
 
     ## The metric the configuration was tuned by: the default, or the one
     ## fit() is given
-    expect_identical(rec$rank_metric, "rmse")
-    expect_identical(cold_start_evaluation(obj, "mae", 42L, log_open("fit"))$evaluation$rank_metric, "mae")
-    ## The row of a config that failed in evaluate(), less the scoring schema
-    ## (nothing was scored): every metric, CV value and runtime a typed NA,
-    ## no parameters and no error
-    unmeasured <- create_failed_result("cfg_001")
-    unmeasured$status         <- "not_evaluated"
-    unmeasured$scoring_schema <- NULL
+    expect_identical(rec$metric, "rmse")
+    expect_identical(cold_start_evaluation(obj, "mae", 42L, log_open("fit"))$evaluation$metric, "mae")
+    ## The tables evaluate() writes: one results row, not evaluated, and a
+    ## search row of NAs; no reading, parameter, candidate or note
+    expect_identical(rec$results, tibble::tibble(config_id = "cfg_001", outcome = "SOC",
+                                                 status = "not_evaluated", runtime_secs = NA_real_))
+    expect_identical(rec$search, tibble::tibble(config_id = "cfg_001", outcome = "SOC",
+                                                below_prune_threshold = NA, bayes_iter = NA_integer_,
+                                                bayes_stop = NA_character_))
 
-    expect_identical(rec$results, unmeasured)
+    empty <- empty_tables()
+
+    for (name in c("metrics", "params", "notes", "candidates")) {
+      expect_identical(rec[[name]], empty[[name]], label = name)
+    }
+
+    ## Nothing was scored, so there is no scoring record, and the record
+    ## passes the rules the validator holds evaluate()'s to
+    expect_true("scoring" %in% names(rec))
+    expect_null(rec$scoring)
+    expect_identical(table_findings(rec, "cfg_001", "SOC"), character(0))
+    expect_identical(validate_horizons_eval(cold), cold)
     expect_equal(rec$n_train + rec$n_test, 60)
+
+  })
+
+  it("gives no rows from the accessors on a cold start, and evaluate()'s tables on a fitted object", {
+
+    expect_identical(nrow(collect_metrics(cold)), 0L)
+    expect_identical(nrow(collect_notes(cold)), 0L)
+    expect_identical(nrow(show_best(cold)), 0L)
+
+    ## A fitted object returns the evaluation it was fitted from, until the
+    ## members have tables of their own
+    expect_gt(nrow(collect_metrics(ev)), 0L)
+    expect_identical(collect_metrics(warm), collect_metrics(ev))
+    expect_identical(collect_notes(warm), collect_notes(ev))
+    expect_identical(show_best(warm), show_best(ev))
 
   })
 
@@ -175,7 +202,7 @@ describe("fit() - cold start from one configuration (#45)", {
 
     ## Nothing succeeded: Successful is the last line, and used to stay open
     none_succeeded <- ev
-    none_succeeded$evaluation$results$status <- "pruned"
+    none_succeeded$evaluation$results$status <- "search_skipped"
 
     none_section <- evaluation_section(utils::capture.output(print(none_succeeded)))
     expect_identical(none_section[length(none_section)], "   └─ Successful: 0")
@@ -333,8 +360,8 @@ describe("fit() - cold start from one configuration (#45)", {
     expect_identical(again$evaluation$split$in_id, cold$evaluation$split$in_id)
 
     ## metric = NULL carries the recorded one, as it carries evaluate()'s
-    expect_identical(again$evaluation$rank_metric, "rmse")
-    expect_identical(again$models$rank_metric, "rmse")
+    expect_identical(again$evaluation$metric, "rmse")
+    expect_identical(again$models$metric, "rmse")
 
     expect_true(any(grepl("horizons_fit → horizons_fit", again_out, fixed = TRUE)))
 

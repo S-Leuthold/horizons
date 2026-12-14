@@ -42,9 +42,11 @@
 #'   `training(split_F)`. Pass `train_Fit` when `compute_uq = TRUE` to avoid
 #'   calibration leakage.
 #' @param role_map Tibble with `variable` and `role` columns.
-#' @param best_params_eval Single-row tibble of best params from evaluate(),
-#'   or NULL (`fit()`'s cold start), in which case the re-tune starts from a
-#'   space-filling grid.
+#' @param best_params_eval Single-row tibble of the hyperparameters
+#'   `evaluate()` chose, each a double as `evaluation$params` stores it
+#'   (`params_point()`), re-typed here from the member's parameter set
+#'   (`retype_params()`); or NULL (`fit()`'s cold start), in which case the
+#'   re-tune starts from a space-filling grid.
 #' @param final_bayesian_iter Integer. Bayesian iterations for re-tuning, at
 #'   least: `fit()` passes `configure()`'s `final_bayesian_iter` on the
 #'   `evaluate()` path and `bayesian_iter` on a cold start, which tunes as
@@ -122,10 +124,11 @@
 #'   argument fits on ([define_model_spec()]): `control_horizons(threads = )`
 #'   on a run in the session, `ENGINE_THREADS` (one), the default, where tune
 #'   runs the folds on daemons.
-#' @param outside_warnings Character. Warnings the caller caught outside the
-#'   member's unit before it ran, as `condition_summary()` lines: the members
-#'   axis's worker's, from loading the member's packages and rebuilding its
-#'   rows (`fit_member_worker()`). They are rendered with the member's own,
+#' @param outside_warnings Records shaped like `new_warning_log()`'s:
+#'   warnings the caller caught outside the member's unit before it ran, each
+#'   with its root class (`text_records()`): the members axis's worker's, from
+#'   loading the member's packages and rebuilding its rows
+#'   (`fit_member_worker()`). They are rendered with the member's own,
 #'   deduplicated and capped as one list (#96), as
 #'   [evaluate_single_config()] renders a configuration's.
 #' @param fold_entries The entries of the member's fold preps, as `fit()`
@@ -152,7 +155,8 @@
 #'   tuning. `start_grid_size` is the starting grid's points, `NA` with
 #'   `warm_start` `TRUE` when the re-tune is off. `bayes_iter`
 #'   and `bayes_stop` are the iterations the re-tune's Bayesian search began
-#'   and why it ended (`"no_improve"`, `"budget"` or `"failed"`), both `NA`
+#'   and why it ended (one of `BAYES_STOPS`: `"no_improve"`, `"completed"`
+#'   or `"stopped_on_error"`), both `NA`
 #'   when no search ran. `retune_moved` is `FALSE` when the member kept
 #'   `evaluate()`'s parameters, clamped into its range, `TRUE` when the
 #'   re-tune chose another candidate (one past the margin, or any when
@@ -192,7 +196,7 @@ fit_single_config <- function(config_row,
                               keep_traces            = FALSE,
                               isolate                = TRUE,
                               threads                = ENGINE_THREADS,
-                              outside_warnings       = character(0),
+                              outside_warnings       = new_warning_log(),
                               fold_entries           = NULL) {
 
   start_time <- Sys.time()
@@ -376,14 +380,17 @@ fit_single_config <- function(config_row,
     ## evaluate()'s parameters to keep, the whole space included, as
     ## tune::fit_best() refits a choice; a cold start still grids.
 
-    warm_start <- usable_best_params(best_params_eval, param_set)
+    ## evaluate()'s values are stored as doubles; each parameter dials types
+    ## as an integer is made one again, so the member is fitted at the value
+    ## it was scored at
+    best_params_eval <- retype_params(best_params_eval, param_set)
+    warm_start       <- usable_best_params(best_params_eval, param_set)
 
     if (warm_start && final_bayesian_iter == 0) {
 
       ## The re-tune off: evaluate()'s parameters, clamped, scored by the
       ## out-of-fold pass alone, with no starting grid and no search, so
-      ## start_grid_size, bayes_iter and bayes_stop stay NA. Their .config is
-      ## evaluate()'s, a record of where they came from.
+      ## start_grid_size, bayes_iter and bayes_stop stay NA.
       point        <- clamp_best_params(best_params_eval, param_set)
       best_params  <- dplyr::bind_cols(point, best_params_eval[setdiff(names(best_params_eval), names(point))])
       retune_moved <- FALSE
@@ -456,11 +463,8 @@ fit_single_config <- function(config_row,
       ## took no part (#101)
       if (isTRUE(retune_moved) && is.na(retune_gain)) {
 
-        words <- fold_rule_words(metric)
-
-        pin(paste0("evaluate()'s hyperparameters were not ", words$scored, " in fit()'s re-tune",
-                   if (!is.null(words$why)) paste0(" (", words$why, ")"),
-                   ", so the re-tune's best candidate was taken."))
+        pin(unit_step("select_best", retune_left_out_line(retune$tune_results,
+                                                          clamp_best_params(best_params_eval, param_set), metric)))
 
       }
 
@@ -760,8 +764,7 @@ fit_single_config <- function(config_row,
   ## the caller's from outside the unit.
 
   records     <- dplyr::bind_rows(unit$records, addon_records)
-  warning_log <- dplyr::bind_rows(unit_warning_records(records), warning_log,
-                                  text_records(outside_warnings))
+  warning_log <- dplyr::bind_rows(unit_warning_records(records), warning_log, outside_warnings)
 
   result <- if (unit$failed) {
 

@@ -424,29 +424,193 @@ make_fit_object <- function(n = 60, n_wn = 10, n_configs = 2, seed = 42,
 #' `obj` (an evaluated object) with its configurations ranked in the order of
 #' `ids`, which names every one of them, best first, for a test of fit()
 #' whose point is the order its members run or print in, whatever the
-#' fixture's fits scored. Only the cross-validated column of the
+#' fixture's fits scored. Only the cross-validated value of the
 #' evaluation's rank metric changes, set to 1 to `length(ids)` in the
-#' metric's direction, and best_config with it.
+#' metric's direction ([set_cv_value()]), and best_config with it.
 rank_configs_as <- function(obj, ids) {
 
-  res    <- obj$evaluation$results
-  metric <- obj$evaluation$rank_metric
+  metric <- obj$evaluation$metric
   score  <- seq_along(ids)
 
   ## A configuration left out would keep its own score and could rank ahead
   ## of best_config
-  stopifnot(setequal(ids, res$config_id), !anyDuplicated(ids))
+  stopifnot(setequal(ids, obj$evaluation$results$config_id), !anyDuplicated(ids))
 
   if (METRICS[[metric]] == "maximize") score <- rev(score)
 
-  res[[paste0("cv_", metric)]][match(ids, res$config_id)] <- score
-
-  obj$evaluation$results     <- res
+  obj$evaluation             <- set_cv_value(obj$evaluation, metric, score, ids)
   obj$evaluation$best_config <- ids[1]
   obj
 
 }
 
+#' `tables` (the results tables, a slice, or the evaluation slot) with the
+#' cross-validated value of `metric` set to `value` for the configurations
+#' `ids` (every one by default; `value` recycled over them, in their order),
+#' as tables edited by hand that still pass the validator: the `metrics` row
+#' and the chosen candidate's reading it is read from both change. An `NA`
+#' value has no standard error.
+set_cv_value <- function(tables, metric, value, ids = tables$results$config_id) {
+
+  value <- rep_len(as.double(value), length(ids))
+
+  cand <- tables$candidates
+  ac   <- which(cand$chosen %in% TRUE & cand$.metric == metric & is.na(cand$group) & cand$config_id %in% ids)
+  cand$mean[ac] <- value[match(cand$config_id[ac], ids)]
+
+  m  <- tables$metrics
+  at <- which(m$set == "cv" & m$.metric == metric & is.na(m$group) & m$config_id %in% ids)
+  m$.estimate[at] <- value[match(m$config_id[at], ids)]
+  m$std_err[at]   <- ifelse(is.na(m$.estimate[at]), NA_real_,
+                            cand$std_err[ac][match(m$config_id[at], cand$config_id[ac])])
+
+  tables$candidates <- cand
+  tables$metrics    <- m
+  tables
+
+}
+
+
+## ---------------------------------------------------------------------------
+## Reading a configuration's slice, or the results tables
+## ---------------------------------------------------------------------------
+
+#' A scored configuration's slice built by hand: its test-set and
+#' cross-validated value of each metric of METRICS, in that order, and one
+#' chosen candidate holding `params`.
+hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry = 2)) {
+
+  candidates <- list(
+    candidates = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, iter = 0L,
+                                group = NA_character_, .metric = names(METRICS), mean = cv, std_err = 0.05,
+                                n = 5L, chosen = TRUE),
+    params     = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, parameter = names(params),
+                                value = as.double(unlist(params)), chosen = TRUE)
+  )
+
+  new_slice(config_id, outcome, "success",
+            cv         = tibble::tibble(.metric = names(METRICS), .estimate = cv, std_err = 0.05),
+            test       = tibble::tibble(.metric = names(METRICS), .estimate = test),
+            candidates = candidates,
+            ## the prune gate's reading as prune = FALSE writes it, and no
+            ## Bayesian search
+            search     = list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
+            runtime_secs = 1)
+
+}
+
+#' One configuration's value of a metric in a set of the `metrics` table,
+#' from a slice or the tables, unnamed; `NA` when it has none.
+metric_of <- function(tables, metric, set = "test", config_id = tables$results$config_id[1]) {
+
+  unname(metric_values(tables, set, metric)[config_id])
+
+}
+
+#' A configuration's error note, as its flat row's `error_message` was:
+#' `NA` when it has none.
+error_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  errors <- config_errors(tables)
+
+  if (!config_id %in% errors$config_id) return(NA_character_)
+
+  errors$error_message[match(config_id, errors$config_id)]
+
+}
+
+#' A configuration's error note's row of `notes` (`class`, `trace`).
+error_note <- function(tables, config_id = tables$results$config_id[1]) {
+
+  tables$notes[tables$notes$type %in% "error" & tables$notes$config_id %in% config_id, , drop = FALSE]
+
+}
+
+#' A configuration's warnings and notes as the tree shows them, as its flat
+#' row's `warnings` cell was: `NULL` when it has none.
+warnings_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  render_notes(tables$notes[tables$notes$config_id %in% config_id, , drop = FALSE])
+
+}
+
+#' An evaluation's readings as one row per configuration, for the tests that
+#' compare runs value by value: its status, the test-set value of each metric
+#' of METRICS and its cross-validated value (`cv_<metric>`), and the chosen
+#' hyperparameters (`best_params`, as doubles).
+flat_results <- function(evaluation) {
+
+  res <- evaluation$results
+  out <- tibble::tibble(config_id = res$config_id, status = res$status)
+
+  for (m in names(METRICS)) out[[m]] <- unname(metric_values(evaluation, "test", m))
+  for (m in names(METRICS)) out[[paste0("cv_", m)]] <- unname(metric_values(evaluation, "cv", m))
+
+  out$best_params <- lapply(res$config_id, function(id) params_point(evaluation$params, id))
+  out
+
+}
+
+#' The hyperparameters a configuration's search chose, as doubles.
+chosen_params <- function(tables, config_id = tables$results$config_id[1]) {
+
+  params_point(tables$params, config_id)
+
+}
+
+#' A configuration's row of `search`.
+search_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  tables$search[tables$search$config_id %in% config_id, , drop = FALSE]
+
+}
+
+#' A configuration's status.
+status_of <- function(tables, config_id = tables$results$config_id[1]) {
+
+  tables$results$status[match(config_id, tables$results$config_id)]
+
+}
+
+#' `x` with the cross-validated value of `metric` set to `value` for the
+#' configurations `ids` (every one by default), as an evaluation edited by
+#' hand: `value` is recycled over `ids`, in their order ([set_cv_value()]).
+with_cv_value <- function(x, metric, value, ids = x$evaluation$results$config_id) {
+
+  x$evaluation <- set_cv_value(x$evaluation, metric, value, ids)
+  x
+
+}
+
+#' A configuration's slice made from the first configuration of an
+#' evaluation's tables under another id: a stand-in for what
+#' evaluate_single_config() returns.
+template_slice <- function(tables, config_id) {
+
+  relabel_configs(tables[EVALUATION_TABLES], tables$results$config_id[1], config_id)
+
+}
+
+#' An evaluation's tables with configurations `to`, each holding the rows of
+#' the configuration of `from` beside it, and no other.
+relabel_configs <- function(evaluation, from, to) {
+
+  for (name in EVALUATION_TABLES) {
+
+    x     <- evaluation[[name]]
+    parts <- lapply(seq_along(to), function(k) {
+      rows <- x[x$config_id == from[k], , drop = FALSE]
+      rows$config_id <- rep(to[k], nrow(rows))
+      rows
+    })
+
+    evaluation[[name]] <- dplyr::bind_rows(c(list(x[0, ]), parts))
+
+  }
+
+  evaluation
+
+}
 
 ## ---------------------------------------------------------------------------
 ## The model table with some rows' fields replaced
@@ -527,5 +691,115 @@ lead_scores <- function(incumbent, lead) {
     },
     other = function() other
   )
+
+}
+
+
+## ---------------------------------------------------------------------------
+## A valid evaluated object built by hand
+## ---------------------------------------------------------------------------
+
+## A configuration grid the door validator accepts (config_findings()), one
+## row per id
+valid_config_grid <- function(config_id, model = "rf") {
+
+  tibble::tibble(config_id         = config_id,
+                 model             = model,
+                 transformation    = "none",
+                 preprocessing     = "raw",
+                 feature_selection = "none")
+
+}
+
+## A minimal valid horizons_eval, built inline (the test-class-core idiom). The
+## validators check the split's class and its columns (the id and the outcome,
+## by the role map), and the fit validator that its ids are in the analysis
+## table, so a classed list with no rows stands in for a real one.
+make_valid_eval <- function() {
+
+  ## Two scored configurations (helper-fixtures.R): their test-set and
+  ## cross-validated value of each metric, in METRICS' order
+  tables <- bind_slices(list(
+    hand_scored_slice("cfg_a", "SOC", test = c(1.0, 0.1, 0.9, 0.9, 2.0, 0.8), cv = c(1.1, 0.11, 0.88, 0.88, 1.9, 0.9)),
+    hand_scored_slice("cfg_b", "SOC", test = c(2.0, 0.2, 0.8, 0.8, 1.5, 1.1), cv = c(2.1, 0.21, 0.78, 0.78, 1.4, 1.2))
+  ))
+
+  ## The run's record, once
+  scoring <- list(
+    schema   = SCORING_SCHEMA,
+    settings = eval_settings(
+      cv_folds = 5L, grid_size = 10L, bayesian_iter = 15L, metric = "rpd",
+      prune = FALSE, prune_threshold = NA_real_, seed = 42L, seed_rule = SEED_RULE,
+      sg_window = DEFAULT_SG_WINDOW, pca_threshold = DEFAULT_PCA_THRESHOLD,
+      outcome_range = DEFAULT_OUTCOME_RANGE, response_threshold = NA_real_
+    ),
+    data     = list(data_hash = "h", data_n_rows = 80L, data_fields = list(outcome = "SOC", ids = "i"),
+                    test_n_rows = 20L, test_fields = list(ids = "t"))
+  )
+
+  obj <- list(
+    ## A configuration the door validator accepts (config_findings()), with
+    ## what configure() writes beside the grid at its defaults
+    config = list(
+      configs = valid_config_grid(c("cfg_a", "cfg_b"), model = c("rf", "plsr")),
+      n_configs = 2L,
+      tuning  = list(cv_folds = 5L, grid_size = 10L, bayesian_iter = 15L,
+                     final_bayesian_iter = DEFAULT_FINAL_BAYES_ITER,
+                     ranges = merge_ranges(NULL), max_weights = DEFAULT_MAX_WEIGHTS),
+      recipe  = list(sg_window     = DEFAULT_SG_WINDOW,
+                     pca_threshold = DEFAULT_PCA_THRESHOLD),
+      outcome_range = DEFAULT_OUTCOME_RANGE
+    ),
+    data       = valid_data_slot(),
+    evaluation = c(tables, list(
+      scoring          = scoring,
+      best_config      = "cfg_a",
+      metric           = "rpd",
+      screened         = TRUE,
+      split            = structure(list(data   = tibble::tibble(sample_id = character(),
+                                                                SOC       = numeric()),
+                                        in_id  = integer(),
+                                        out_id = NA),
+                                   class = c("rsplit", "list")),
+      n_train          = 80L,
+      n_test           = 20L,
+      response_trim    = NULL,
+      workers          = 4L,
+      layout           = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L,
+                              order = "longest first", reruns = 0L),
+      recipe           = list(sg_window = 9L, sg_window_cm = 18,
+                              pca_threshold = 0.995),
+      seed             = 42L,
+      seed_rule        = SEED_RULE,
+      control          = NULL,
+      runtime_secs     = 12.3,
+      timestamp        = Sys.time()
+    )),
+    log = new_log()
+  )
+
+  class(obj) <- c("horizons_eval", "horizons_data", "list")
+  obj
+
+}
+
+## A small valid analysis table and role map, for the chain tests: two
+## samples, three wavenumbers, one outcome.
+valid_data_slot <- function() {
+
+  analysis <- tibble::tibble(
+    sample_id = c("A", "B"),
+    `4000`    = c(0.1, 0.2),
+    `3998`    = c(0.2, 0.3),
+    `3996`    = c(0.3, 0.4),
+    SOC       = c(1.0, 2.0)
+  )
+
+  role_map <- tibble::tibble(
+    variable = names(analysis),
+    role     = c("id", "predictor", "predictor", "predictor", "outcome")
+  )
+
+  list(analysis = analysis, role_map = role_map)
 
 }

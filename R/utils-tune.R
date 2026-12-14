@@ -1,91 +1,25 @@
 ## ---------------------------------------------------------------------------
-## The tune helpers: failed-configuration rows, warning records, tune's notes
-## and the fold rule
+## The tune helpers: the errors a message lists, warning records, tune's
+## notes and the fold rule
 ## ---------------------------------------------------------------------------
 ## The condition constructors and the condition-text helpers these use are
 ## in R/utils-errors.R.
 
 ## ---------------------------------------------------------------------------
-## create_failed_result
-## ---------------------------------------------------------------------------
-
-#' Create a Standardized Failed-Config Result Row
-#'
-#' @description
-#' When a config fails during evaluate()'s inner loop, this creates a
-#' single-row tibble with the expected column structure so the results
-#' tibble stays rectangular. All metric columns are NA, status is "failed".
-#'
-#' @param config_id Character. The config hash identifier.
-#' @param error Error condition object, character string, or NULL.
-#'
-#' @return Single-row tibble with config_id, status, error_message, the
-#'   failure's root class (`NA` for an error given as text), `trace` (a list
-#'   holding `NULL`), a test column and a `cv_` column per metric of
-#'   `METRICS` and the Bayesian search's record (all NA), and runtime_secs
-#'   (NA).
-#' @keywords internal
-create_failed_result <- function(config_id, error = NULL) {
-
-  ## Extract error message --------------------------------------------------
-
-  error_msg <- if (is.null(error)) {
-
-    NA_character_
-
-  } else if (inherits(error, "condition")) {
-
-    condition_summary(error)
-
-  } else if (is.character(error)) {
-
-    error
-
-  } else {
-
-    as.character(error)
-
-  }
-
-  ## Build result row -------------------------------------------------------
-
-  tibble::tibble(
-    config_id     = config_id,
-    status        = "failed",
-    below_prune_threshold = NA,
-    prune_threshold       = NA_real_,
-    bayes_iter            = NA_integer_,
-    bayes_stop            = NA_character_,
-    ## A test column and a cv_ column per metric, in METRICS' order
-    !!!stats::setNames(as.list(rep(NA_real_, 2L * length(METRICS))),
-                       c(names(METRICS), paste0("cv_", names(METRICS)))),
-    scoring_schema = SCORING_SCHEMA,
-    best_params   = list(NULL),
-    error_message = error_msg,
-    ## The root cause's class, so a script can tell one kind of failure from
-    ## another without reading the message
-    class         = if (inherits(error, "condition")) root_class(error) else NA_character_,
-    trace         = list(NULL),
-    warnings      = list(NULL),
-    runtime_secs  = NA_real_
-  )
-
-}
-
-## ---------------------------------------------------------------------------
 ## distinct_config_errors
 ## ---------------------------------------------------------------------------
 
-#' Summarize the distinct error messages in a results table as cli bullets
+#' Summarize the distinct error messages of failed units as cli bullets
 #'
 #' @description
-#' Groups the configs of a results table by their `error_message` and returns
+#' Groups the units of a small table by their `error_message` and returns
 #' one `"x"` bullet per distinct message, in the order the messages first
 #' appear, each followed by the configs that raised it, then an `"i"` bullet
 #' counting the messages not shown. `evaluate()` and `fit()` put these
 #' bullets in the abort they raise when every config (or member) fails, so
 #' the cause is in the message rather than only in a table the caller may not
-#' be able to reach.
+#' be able to reach: `evaluate()` from its `notes` ([config_errors()]),
+#' `fit()` from its members table.
 #'
 #' The bullets are finished: the upstream text in them has its braces escaped
 #' with `cli_escape()`, so they can be passed to cli as they are. This is the
@@ -160,10 +94,14 @@ distinct_config_errors <- function(results, n_show = 3L, n_ids = 3L) {
 #' An empty set of warning records
 #'
 #' @return Tibble with one row per distinct text from one source: `cause`,
-#'   `where` (backticked call or `NA`), `n` (how often it arrived), `scope`
-#'   (`"cv"`, `"test set"`, or `NA` for a captured warning), `folds` (list of
-#'   the resample ids that raised it), `n_folds` (resamples in that result)
-#'   and `pinned` (a package notice, always shown).
+#'   `where` (backticked call or `NA`), `type` (`"warning"`; `"note"` for a
+#'   line the package writes to explain a value or a count; `"error"` for an
+#'   error note read from tune), `class` (the warning's root class, `NA` when
+#'   it arrived only as text, as tune's notes do), `n` (how often it
+#'   arrived), `scope` (`"cv"`, `"test set"`, or `NA` for a captured
+#'   warning), `folds` (list of the resample ids that raised it) and
+#'   `n_folds` (resamples in that result). Which lines the tree always shows
+#'   is read from the type and the class ([render_notes()]).
 #' @keywords internal
 #' @noRd
 new_warning_log <- function() {
@@ -171,11 +109,12 @@ new_warning_log <- function() {
   tibble::tibble(
     cause   = character(0),
     where   = character(0),
+    type    = character(0),
+    class   = character(0),
     n       = integer(0),
     scope   = character(0),
     folds   = list(),
-    n_folds = integer(0),
-    pinned  = logical(0)
+    n_folds = integer(0)
   )
 
 }
@@ -184,15 +123,20 @@ new_warning_log <- function() {
 #'
 #' @param x Character, or a list of strings.
 #' @param pinned Logical. A package notice that the cap must never hide,
-#'   and the package's own text, so it is not cut at 300 characters either.
+#'   and the package's own text, so it is not cut at 300 characters either:
+#'   a record of type `"note"`. Otherwise the text is a captured warning's.
+#' @param class Character: the root class of each text's warning, one for
+#'   all or one per element of `x`; a text that arrives more than once takes
+#'   its first. `NA` when it is not known.
 #' @return Records shaped like [new_warning_log()]'s, one per distinct text.
 #' @keywords internal
 #' @noRd
-text_records <- function(x, pinned = FALSE) {
+text_records <- function(x, pinned = FALSE, class = NA_character_) {
 
   x <- as.character(unlist(x))
 
   distinct <- unique(x)
+  class    <- rep_len(as.character(class), length(x))
 
   ### A pinned line is the package's own text, kept whole as a message
   ### horizons composed is; captured text from another package is capped.
@@ -201,11 +145,12 @@ text_records <- function(x, pinned = FALSE) {
   tibble::tibble(
     cause   = vapply(parts, `[[`, character(1), "cause"),
     where   = vapply(parts, `[[`, character(1), "where"),
+    type    = if (pinned) "note" else "warning",
+    class   = class[match(distinct, x)],
     n       = tabulate(match(x, distinct), nbins = length(distinct)),
     scope   = NA_character_,
     folds   = rep(list(character(0)), length(distinct)),
-    n_folds = NA_integer_,
-    pinned  = pinned
+    n_folds = NA_integer_
   )
 
 }
@@ -225,7 +170,8 @@ text_records <- function(x, pinned = FALSE) {
 #' @param expr The fold's prep and bakes.
 #' @param fold Character(1). The fold's id.
 #' @return List with `value` (the value of `expr`) and `arrivals` (tibble:
-#'   `cause`, `where` and `fold`, one row per warning recorded).
+#'   `cause`, `where`, `class` (the warning's root class) and `fold`, one row
+#'   per warning recorded).
 #' @keywords internal
 #' @noRd
 capture_fold_warnings <- function(expr, fold) {
@@ -242,6 +188,7 @@ capture_fold_warnings <- function(expr, fold) {
       parts <- condition_parts(w)
       arrivals[[length(arrivals) + 1L]] <<- tibble::tibble(cause = parts$cause,
                                                            where = parts$where,
+                                                           class = root_class(w),
                                                            fold  = fold)
       invokeRestart("muffleWarning")
     }
@@ -249,7 +196,7 @@ capture_fold_warnings <- function(expr, fold) {
 
   list(value    = value,
        arrivals = if (length(arrivals) == 0) {
-         tibble::tibble(cause = character(0), where = character(0), fold = character(0))
+         no_arrivals()
        } else {
          dplyr::bind_rows(arrivals)
        })
@@ -263,7 +210,8 @@ capture_fold_warnings <- function(expr, fold) {
 #' @param n_folds Integer. The folds prepped.
 #' @return Records shaped like [new_warning_log()]'s, one per distinct text
 #'   and location: `scope` `"cv"`, `folds` the folds that raised it, `n` how
-#'   often it arrived.
+#'   often it arrived, `class` the first root class the group's arrivals
+#'   recorded.
 #' @keywords internal
 #' @noRd
 fold_warning_records <- function(arrivals, n_folds) {
@@ -279,11 +227,12 @@ fold_warning_records <- function(arrivals, n_folds) {
   tibble::tibble(
     cause   = vapply(groups, function(i) arrivals$cause[i[1]], character(1), USE.NAMES = FALSE),
     where   = vapply(groups, function(i) arrivals$where[i[1]], character(1), USE.NAMES = FALSE),
+    type    = "warning",
+    class   = vapply(groups, function(i) first_known(arrivals$class[i]), character(1), USE.NAMES = FALSE),
     n       = vapply(groups, length, integer(1), USE.NAMES = FALSE),
     scope   = "cv",
     folds   = unname(lapply(groups, function(i) unique(arrivals$fold[i]))),
-    n_folds = as.integer(n_folds),
-    pinned  = FALSE
+    n_folds = as.integer(n_folds)
   )
 
 }
@@ -294,12 +243,14 @@ fold_warning_records <- function(arrivals, n_folds) {
 #' The warnings [run_unit()] caught in a unit, as records that merge with
 #' tune's notes: a warning caught as it was raised and the same warning kept
 #' in tune's notes are one line on the row. A horizons warning (one raised
-#' with [warn_in_unit()]) is a package notice, so it is pinned. tune's own
+#' with [warn_in_unit()]) keeps its class, which the tree always shows
+#' ([render_notes()]). tune's own
 #' "All models failed" warning is left out: it is raised beside a result in
 #' which every model failed, and [check_tune_result()] records that as the
 #' failure, with its cause.
 #'
-#' A note ([note_in_unit()]) is a package notice too, pinned the same way.
+#' A note ([note_in_unit()]) is kept as a note, which the tree always shows
+#' too. Each record keeps the type and the root class the unit recorded.
 #'
 #' @param records Records shaped like [new_unit_records()]'s.
 #' @return Records shaped like [new_warning_log()]'s, one per warning or note.
@@ -313,11 +264,12 @@ unit_warning_records <- function(records) {
   tibble::tibble(
     cause   = warnings$cause,
     where   = warnings$where,
+    type    = warnings$type,
+    class   = warnings$class,
     n       = warnings$n,
     scope   = rep(NA_character_, nrow(warnings)),
     folds   = rep(list(character(0)), nrow(warnings)),
-    n_folds = rep(NA_integer_, nrow(warnings)),
-    pinned  = startsWith(warnings$class, "horizons_warning_") | warnings$type == "note"
+    n_folds = rep(NA_integer_, nrow(warnings))
   )
 
 }
@@ -332,9 +284,10 @@ unit_warning_records <- function(records) {
 #' @param candidate `NULL`, or the candidate the notes are read for, from
 #'   [candidate_of()]: only the notes that belong to it are kept (#109).
 #' @return Records shaped like [new_warning_log()]'s, one per distinct note
-#'   text; empty when there are none. Notes that cannot be read are one
-#'   pinned record saying so, with the cause, so a row never reads as clean
-#'   when its notes were lost.
+#'   text, each of its note's type, with no class (a note is text); empty
+#'   when there are none. Notes that cannot be read are one note record
+#'   saying so, with the cause, so a row never reads as clean when its notes
+#'   were lost.
 #' @keywords internal
 #' @noRd
 tune_note_records <- function(tune_results, type = "warning", scope = "cv",
@@ -384,11 +337,12 @@ tune_note_records <- function(tune_results, type = "warning", scope = "cv",
   tibble::tibble(
     cause   = vapply(parts, `[[`, character(1), "cause"),
     where   = vapply(parts, `[[`, character(1), "where"),
+    type    = notes$type[match(distinct, notes$note)],
+    class   = NA_character_,
     n       = tabulate(idx, nbins = length(distinct)),
     scope   = scope,
     folds   = unname(folds),
-    n_folds = as.integer(n_folds),
-    pinned  = FALSE
+    n_folds = as.integer(n_folds)
   )
 
 }
@@ -579,16 +533,21 @@ resample_ids <- function(x) {
 #' variants differ in their values. A test-set signal is labeled so it can
 #' never be read as a cross-validation one.
 #'
+#' A line is a note when every record in it is one, and otherwise takes the
+#' first type of its records that is not; its class is the first class its
+#' records know, so a warning caught as it was raised and tune's note of it
+#' are one line with the caught warning's class.
+#'
 #' @param records Records shaped like [new_warning_log()]'s.
 #' @return Tibble with one row per distinct message, in order of first
-#'   arrival: `line`, `n` (total arrivals) and `pinned`.
+#'   arrival: `line`, `type`, `class` and `n` (total arrivals).
 #' @keywords internal
 #' @noRd
 summarise_warning_records <- function(records) {
 
   if (nrow(records) == 0) {
 
-    return(tibble::tibble(line = character(0), n = integer(0), pinned = logical(0)))
+    return(tibble::tibble(line = character(0), type = character(0), class = character(0), n = integer(0)))
 
   }
 
@@ -639,20 +598,38 @@ summarise_warning_records <- function(records) {
 
   tibble::tibble(
     line   = lines,
-    n      = vapply(groups, function(i) sum(records$n[i]), integer(1), USE.NAMES = FALSE),
-    pinned = vapply(groups, function(i) any(records$pinned[i]), logical(1), USE.NAMES = FALSE)
+    type   = vapply(groups, function(i) {
+      types <- records$type[i]
+      if (all(types == "note")) "note" else types[types != "note"][1]
+    }, character(1), USE.NAMES = FALSE),
+    class  = vapply(groups, function(i) first_known(records$class[i]), character(1), USE.NAMES = FALSE),
+    n      = vapply(groups, function(i) sum(records$n[i]), integer(1), USE.NAMES = FALSE)
   )
 
 }
 
-#' The warnings a config reports
+#' The first value that is not `NA`
+#'
+#' @param x Character.
+#' @return Character(1): the first element of `x` that is not `NA`, or `NA`.
+#' @keywords internal
+#' @noRd
+first_known <- function(x) {
+
+  known <- x[!is.na(x)]
+
+  if (length(known) > 0) known[[1]] else NA_character_
+
+}
+
+#' The warnings a member or an ensemble reports
 #'
 #' @description
-#' One line per distinct message: the package's own notices first, then the
-#' `max_shown` messages that arrived most often, then one line counting the
-#' rest. A message carrying a value that differs per fold or per grid point
-#' would otherwise fill the list, and a config's warnings are read in a
-#' console tree and a results table.
+#' The lines [render_notes()] shows for a set of warning records: the
+#' package's own notices first, then the `max_shown` messages that arrived
+#' most often, then one line counting the rest. `fit()` and `ensemble()`
+#' keep these in their `warnings` cells; `evaluate()` keeps the notes
+#' themselves and renders them for its tree.
 #'
 #' @param records Records shaped like [new_warning_log()]'s.
 #' @param max_shown Integer. Distinct messages to show besides the notices.
@@ -661,24 +638,7 @@ summarise_warning_records <- function(records) {
 #' @noRd
 render_warning_log <- function(records, max_shown = 5L) {
 
-  lines <- summarise_warning_records(records)
-
-  if (nrow(lines) == 0) return(NULL)
-
-  notices <- lines$line[lines$pinned]
-  rest    <- lines[!lines$pinned, , drop = FALSE]
-  rest    <- rest$line[order(-rest$n, seq_len(nrow(rest)))]
-  n_more  <- length(rest) - max_shown
-
-  c(
-    notices,
-    utils::head(rest, max_shown),
-    if (n_more > 0) {
-
-      paste0(n_more, " more distinct warning", if (n_more > 1) "s", " not shown.")
-
-    }
-  )
+  render_notes(warning_notes(records, NA_character_, NA_character_), max_shown)
 
 }
 
@@ -958,7 +918,8 @@ config_metrics <- function(results) {
 #' say) would compare unlike quantities, so it is `NA`, and so is its
 #' standard error.
 #'
-#' @param summary From [summarise_folds()].
+#' @param summary From [summarise_folds()], or `candidates` rows, which hold
+#'   its `mean`, `std_err` and `n`.
 #' @param n_folds Integer(1). The folds drawn.
 #' @return `summary`, with `mean` and `std_err` `NA` where `n` is not
 #'   `n_folds`.
@@ -987,7 +948,7 @@ cv_na_line <- function(metrics, n_metrics) {
   if (length(metrics) == 0) return(NULL)
 
   if (length(metrics) == n_metrics) {
-    return("CV metrics at the selected hyperparameters could not be recovered; cv_* columns are NA.")
+    return("No cross-validated metric could be recovered at the selected hyperparameters.")
   }
 
   one   <- length(metrics) == 1L
@@ -1027,24 +988,51 @@ complete_configs <- function(results, metric, n_folds) {
 #' @description
 #' The messages name the metric, whichever it is, and say why for the
 #' metrics that can be undefined on a fold the fit made predictions on:
-#' `ccc`, `rsq_trad` and `rrmse`. `rmse` is missing on a fold only when the
-#' fit made no predictions there, which needs no reason.
+#' `ccc`, `rsq_trad` and `rrmse`. `rmse` is missing on a fold when the fit
+#' made no predictions there, which needs no reason, and is not finite on
+#' one where a back-transformed prediction overflowed ([overflowed()]), as
+#' `rrmse` and `mae` then are: for those three the words name the overflow.
 #'
 #' @param metric Character(1). The metric the candidates are compared on.
+#' @param overflowed Logical(1). Whether a candidate the words are about has
+#'   an infinite `rmse` on a fold ([overflowed()]).
 #' @return List with `scored` (`"scored on every fold by <metric>"`) and
 #'   `why` (Character(1), or `NULL`).
 #' @keywords internal
 #' @noRd
-fold_rule_words <- function(metric) {
+fold_rule_words <- function(metric, overflowed = FALSE) {
 
   list(
     scored = paste0("scored on every fold by ", metric),
-    why    = switch(metric,
-      ccc      = "ccc is undefined on a fold whose predictions or measured values are all the same",
-      rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same",
-      rrmse    = "rrmse is undefined on a fold whose measured values average 0"
-    )
+    why    = if (overflowed && metric %in% c("rmse", "rrmse", "mae")) {
+      paste0(metric, " is not finite on a fold where a back-transformed prediction overflowed")
+    } else {
+      switch(metric,
+        ccc      = "ccc is undefined on a fold whose predictions or measured values are all the same",
+        rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same",
+        rrmse    = "rrmse is undefined on a fold whose measured values average 0"
+      )
+    }
   )
+
+}
+
+#' Whether a candidate's back-transformed prediction overflowed on a fold
+#'
+#' @description
+#' The measured values are finite, so `rmse` is infinite on a fold only where
+#' a prediction is: a log or square-root back-transform overflowed, which a
+#' finite upper `outcome_range` prevents by clamping it. A fold the fit made
+#' no predictions on has `rmse` `NA` instead, which is not this.
+#'
+#' @param per_fold `tune::collect_metrics(summarize = FALSE)`'s table.
+#' @param configs Character: the `.config`s of the candidates to look at.
+#' @return Logical(1).
+#' @keywords internal
+#' @noRd
+overflowed <- function(per_fold, configs) {
+
+  any(is.infinite(per_fold$.estimate[per_fold$.metric == "rmse" & per_fold$.config %in% configs]))
 
 }
 
@@ -1065,7 +1053,8 @@ fold_rule_words <- function(metric) {
 #' @noRd
 abort_none_complete <- function(results, metric, what, call = rlang::caller_env()) {
 
-  words <- fold_rule_words(metric)
+  per_fold <- tune::collect_metrics(results, summarize = FALSE)
+  words    <- fold_rule_words(metric, overflowed(per_fold, per_fold$.config))
 
   abort_tune_failure(results,
                      paste0("no ", what, " was ", words$scored, if (!is.null(words$why)) paste0(": ", words$why)),
@@ -1079,11 +1068,13 @@ abort_none_complete <- function(results, metric, what, call = rlang::caller_env(
 #' tune's own order and tie rule, as `tune::select_best()` applies them
 #' (`tune::show_best()` with every candidate), restricted to the candidates
 #' with `metric` on every fold ([complete_configs()]). Under `debug` a
-#' candidate a fit made no predictions for on some fold (`rmse` missing
+#' candidate a fit made no predictions for on some fold (`rmse` `NA`
 #' there) stops the call rather than being left out, since leaving it out
 #' is containment. A candidate that lacks `metric` on a fold it was scored
-#' on (`ccc` on a fold whose predictions are constant) is left out under
-#' `debug` too: that is the fold rule, not a failure.
+#' on (`ccc` on a fold whose predictions are constant), or whose `rmse` is
+#' not finite there (a back-transformed prediction overflowed), is left out
+#' under `debug` too: that is the fold rule, not a failure, and there is no
+#' error to show.
 #'
 #' @param results A tune result (grid or Bayesian).
 #' @param metric Character(1). The metric to order by, in its own direction,
@@ -1097,9 +1088,13 @@ rank_complete <- function(results, metric, n_folds, debug = FALSE) {
 
   if (debug) {
 
-    scored <- unique(config_metrics(results)$.config)
+    ## Each candidate's folds with an rmse at all, finite or not
+    per_fold  <- tune::collect_metrics(results, summarize = FALSE)
+    has_rmse  <- per_fold$.metric == "rmse" & !is.na(per_fold$.estimate)
+    folds     <- split(resample_ids(per_fold)[has_rmse], per_fold$.config[has_rmse])
+    predicted <- names(folds)[lengths(lapply(folds, unique)) == n_folds]
 
-    if (!all(scored %in% complete_configs(results, "rmse", n_folds))) {
+    if (!all(unique(per_fold$.config) %in% predicted)) {
 
       abort_tune_failure(results, paste0("a candidate was not ", fold_rule_words("rmse")$scored))
 
@@ -1171,13 +1166,14 @@ incomplete_note <- function(results, metric, n_folds, n_grid, n_dropped = 0L) {
   }
   n_unscored <- max(as.integer(n_grid) - length(in_grid), 0L) + n_dropped
 
-  n_out <- length(setdiff(all, complete_configs(results, metric, n_folds))) + n_unscored
-  n_all <- length(all) + n_unscored
+  left_out <- setdiff(all, complete_configs(results, metric, n_folds))
+  n_out    <- length(left_out) + n_unscored
+  n_all    <- length(all) + n_unscored
 
   if (n_out == 0) return(NULL)
 
   cause <- tune_failure_cause(results)
-  words <- fold_rule_words(metric)
+  words <- fold_rule_words(metric, overflowed(per_fold, left_out))
 
   paste0(n_out, " of ", n_all, " candidate", if (n_all != 1) "s",
          if (n_out == 1) " was" else " were",

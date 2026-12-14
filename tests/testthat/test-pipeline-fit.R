@@ -86,12 +86,18 @@ describe("fit() - preflight validation", {
 
   it("aborts when no successful configs in evaluation", {
 
-    obj <- mfo()
-    obj$evaluation$results$status <- "failed"
+    ## Every configuration failed, as the tables of an evaluate() that
+    ## stopped in its all-failed abort hold them
+    obj     <- mfo()
+    ids     <- obj$evaluation$results$config_id
+    outcome <- obj$evaluation$results$outcome[1]
+
+    obj$evaluation[EVALUATION_TABLES] <- bind_slices(lapply(ids, failed_slice, outcome = outcome,
+                                                            message = "Grid search failed: mocked"))
 
     expect_error(
       fit(obj),
-      "No configuration in evaluation$results can be fitted", fixed = TRUE,
+      "No configuration in the evaluation can be fitted", fixed = TRUE,
       class = "horizons_error_input"
     )
 
@@ -212,16 +218,17 @@ describe("fit() - success path", {
 
   })
 
-  it("orders members by cv_<rank_metric> and records the top one as best_config, with the rank metric used", {
+  it("orders members by the cross-validated rank metric and records the top one as best_config, with the rank metric used", {
 
     shared <- fit60()
     obj    <- shared$obj
     result <- shared$fit
 
     ## Members are ranked on the cross-validated metric from
-    ## evaluation$results (#50)
-    successes <- obj$evaluation$results[obj$evaluation$results$status == "success", ]
-    expected  <- rank_configs_by_cv(successes, obj$evaluation$rank_metric)$config_id
+    ## evaluation$metrics (#50)
+    metric    <- obj$evaluation$metric
+    successes <- ranking_candidates(ranking_frame(obj$evaluation, metric))$rows
+    expected  <- rank_configs_by_cv(successes, metric)$config_id
 
     expect_equal(result$models$results$config_id, expected[seq_len(nrow(result$models$results))])
 
@@ -229,7 +236,7 @@ describe("fit() - success path", {
     ## first config in best-first workflow order, and a real fitted config.
     expect_equal(result$models$best_config, names(result$models$workflows)[1])
     expect_true(result$models$best_config %in% names(result$models$workflows))
-    expect_true(is.character(result$models$rank_metric))
+    expect_true(is.character(result$models$metric))
 
   })
 
@@ -825,8 +832,7 @@ describe("evaluate(), fit() and predict() - masked columns are never read", {
     clean <- run(base)
     wild  <- run(poison(base))
 
-    scores <- c("config_id", "rmse", "rsq_trad", "rpd", "cv_rmse", "cv_rpd")
-    expect_identical(wild$ev$evaluation$results[, scores], clean$ev$evaluation$results[, scores])
+    expect_identical(wild$ev$evaluation$metrics, clean$ev$evaluation$metrics)
     expect_identical(wild$ft$models$cv_predictions, clean$ft$models$cv_predictions)
     expect_identical(wild$ft$models$results[, c("config_id", "rmse", "rpd", "cv_rmse_mean")],
                      clean$ft$models$results[, c("config_id", "rmse", "rpd", "cv_rmse_mean")])
@@ -1049,18 +1055,20 @@ describe("fit() - member ranking (#50)", {
   ## The shared fit's two configurations rank the same on either metric, so
   ## it cannot tell the two rules apart. Here the evaluation's CV and test
   ## RMSEs disagree, and mocked members record the order fit() re-tunes them in.
-  it("re-tunes members in cv_<rank_metric> order when the test-set metric disagrees", {
+  it("re-tunes members in the cross-validated rank metric's order when the test-set metric disagrees", {
 
     obj <- mfo()
     res <- obj$evaluation$results
 
-    expect_identical(obj$evaluation$rank_metric, "rmse")
+    expect_identical(obj$evaluation$metric, "rmse")
     expect_identical(res$status, c("success", "success"))
 
     ## Best first by CV, worst first by the test set
-    res$cv_rmse <- c(1.0, 1.5)
-    res$rmse    <- c(3.0, 1.0)
-    obj$evaluation$results <- res
+    obj <- with_cv_value(obj, "rmse", c(1.0, 1.5), ids = res$config_id)
+    m   <- obj$evaluation$metrics
+    at  <- m$set == "test" & m$.metric == "rmse"
+    m$.estimate[at] <- c(3.0, 1.0)[match(m$config_id[at], res$config_id)]
+    obj$evaluation$metrics <- m
 
     seen <- character(0)
 
@@ -2334,11 +2342,10 @@ describe("the weight budget through evaluate() and fit()", {
     note <- "The weight budget capped hidden_units at 4, below the range's 10"
 
     evaluated <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L, control = control_horizons(verbose = FALSE)))
-    row       <- evaluated$evaluation$results
 
-    expect_identical(row$status, "success")
-    expect_lte(row$best_params[[1]]$hidden_units, 4L)
-    expect_identical(row$settings[[1]]$max_weights, 20)
+    expect_identical(status_of(evaluated$evaluation), "success")
+    expect_lte(chosen_params(evaluated$evaluation)$hidden_units, 4)
+    expect_identical(evaluated$evaluation$scoring$settings$max_weights, 20)
 
     logged <- evaluated$log[evaluated$log$verb == "evaluate" & grepl(note, evaluated$log$message, fixed = TRUE), ]
     expect_identical(nrow(logged), 1L)

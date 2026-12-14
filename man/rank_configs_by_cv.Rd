@@ -2,29 +2,32 @@
 % Please edit documentation in R/pipeline-evaluate.R
 \name{rank_configs_by_cv}
 \alias{rank_configs_by_cv}
-\title{Rank evaluation result rows on the cross-validated metric}
+\title{Rank configurations on the cross-validated metric}
 \usage{
-rank_configs_by_cv(results, metric)
+rank_configs_by_cv(frame, metric)
 }
 \arguments{
-\item{results}{Tibble of evaluation result rows (\code{evaluation$results}
-shape).}
+\item{frame}{The configurations as the ranking reads them
+(\code{ranking_frame()}), or its rows \code{ranking_candidates()} kept:
+\code{config_id}, \code{status} and \code{value}, the cross-validated value of
+\code{metric}.}
 
 \item{metric}{Bare metric name, e.g. \code{"rpd"}. Direction comes from
 \code{METRICS}.}
 }
 \value{
-\code{results} with unrankable rows removed, ordered best-first.
+\code{frame} with unrankable rows removed, ordered best-first.
 }
 \description{
-Orders result rows best-first by \verb{cv_<metric>}, the cross-validated mean at
-each config's selected hyperparameters. This is the single ranking rule for
-\code{evaluate()}'s \code{best_config} and \code{fit()}'s member selection, so the two can
-never disagree, and neither touches a test-set column (#50). A tie goes to
-the first \code{config_id} in radix order, whatever the session's locale.
+Orders configurations best-first by their cross-validated value of the
+metric, the mean at each config's selected hyperparameters. This is the
+single ranking rule for \code{evaluate()}'s \code{best_config} and \code{fit()}'s member
+selection, so the two can never disagree, and neither touches a test-set
+value (#50). A tie goes to the first \code{config_id} in radix order, whatever
+the session's locale.
 
-Rows whose \verb{cv_<metric>} is \code{NA} cannot be ranked and are left out,
+A configuration without a value cannot be ranked and is left out,
 silently: the verbs that rank say so once, with the ids, and the monitor
-only displays the ranking. When no row has a value the result has no rows.
+only displays the ranking. When none has a value the result has no rows.
 }
 \keyword{internal}

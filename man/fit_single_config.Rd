@@ -33,7 +33,7 @@ fit_single_config(
   keep_traces = FALSE,
   isolate = TRUE,
   threads = ENGINE_THREADS,
-  outside_warnings = character(0),
+  outside_warnings = new_warning_log(),
   fold_entries = NULL
 )
 }
@@ -52,9 +52,11 @@ calibration leakage.}
 
 \item{role_map}{Tibble with \code{variable} and \code{role} columns.}
 
-\item{best_params_eval}{Single-row tibble of best params from evaluate(),
-or NULL (\code{fit()}'s cold start), in which case the re-tune starts from a
-space-filling grid.}
+\item{best_params_eval}{Single-row tibble of the hyperparameters
+\code{evaluate()} chose, each a double as \code{evaluation$params} stores it
+(\code{params_point()}), re-typed here from the member's parameter set
+(\code{retype_params()}); or NULL (\code{fit()}'s cold start), in which case the
+re-tune starts from a space-filling grid.}
 
 \item{final_bayesian_iter}{Integer. Bayesian iterations for re-tuning, at
 least: \code{fit()} passes \code{configure()}'s \code{final_bayesian_iter} on the
@@ -152,10 +154,11 @@ argument fits on (\code{\link[=define_model_spec]{define_model_spec()}}): \code{
 on a run in the session, \code{ENGINE_THREADS} (one), the default, where tune
 runs the folds on daemons.}
 
-\item{outside_warnings}{Character. Warnings the caller caught outside the
-member's unit before it ran, as \code{condition_summary()} lines: the members
-axis's worker's, from loading the member's packages and rebuilding its
-rows (\code{fit_member_worker()}). They are rendered with the member's own,
+\item{outside_warnings}{Records shaped like \code{new_warning_log()}'s:
+warnings the caller caught outside the member's unit before it ran, each
+with its root class (\code{text_records()}): the members axis's worker's, from
+loading the member's packages and rebuilding its rows
+(\code{fit_member_worker()}). They are rendered with the member's own,
 deduplicated and capped as one list (#96), as
 \code{\link[=evaluate_single_config]{evaluate_single_config()}} renders a configuration's.}
 
@@ -184,7 +187,8 @@ space-filling grid, and \code{NA} (both) when the config failed before
 tuning. \code{start_grid_size} is the starting grid's points, \code{NA} with
 \code{warm_start} \code{TRUE} when the re-tune is off. \code{bayes_iter}
 and \code{bayes_stop} are the iterations the re-tune's Bayesian search began
-and why it ended (\code{"no_improve"}, \code{"budget"} or \code{"failed"}), both \code{NA}
+and why it ended (one of \code{BAYES_STOPS}: \code{"no_improve"}, \code{"completed"}
+or \code{"stopped_on_error"}), both \code{NA}
 when no search ran. \code{retune_moved} is \code{FALSE} when the member kept
 \code{evaluate()}'s parameters, clamped into its range, \code{TRUE} when the
 re-tune chose another candidate (one past the margin, or any when

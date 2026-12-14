@@ -302,13 +302,13 @@ FOLD_PREP_COST_SECONDS <- c(
 ## Metrics --------------------------------------------------------------------
 
 # The metrics every configuration and member is scored on, each with the
-# direction it is optimized in, in the order of the results tables' columns.
-# The one list of them: the metric set (tuning_metric_set(), which
-# compute_original_scale_metrics() scores test sets with too), the results
-# tables' test and cv_ columns, the validators and the verbs' `metric`
-# argument all read it, so a metric is added here and in
-# tuning_metric_set()'s registry of functions. Every metric can rank, by its
-# cv_<metric> column.
+# direction it is optimized in, in the order of the metrics table's rows and
+# the members' columns. The one list of them: the metric set
+# (tuning_metric_set(), which compute_original_scale_metrics() scores test
+# sets with too), the metrics table's test and cross-validated rows, the
+# validators and the verbs' `metric` argument all read it, so a metric is
+# added here and in tuning_metric_set()'s registry of functions. Every
+# metric can rank, by its cross-validated value.
 METRICS <- c(
   rmse     = "minimize",
   rrmse    = "minimize",
@@ -322,6 +322,36 @@ METRICS <- c(
 # ranks the configurations by, and fit() ranks and re-tunes its members by,
 # when none is given
 DEFAULT_METRIC <- "rmse"
+
+# Every status a configuration takes in evaluate()'s results: "success"
+# (scored, its search run); "search_skipped" (scored, its Bayesian search
+# skipped because its best grid RPD fell below prune_threshold; ranked only
+# when no configuration succeeded, #38); "failed" (a run failure ended it);
+# "not_evaluated" (fit()'s cold start, which evaluates nothing).
+EVAL_STATUSES <- c("success", "search_skipped", "failed", "not_evaluated")
+
+# Every reason a Bayesian search ended (bayes_stop), in evaluate() and in
+# fit()'s re-tune (bayes_search()): "no_improve" (the stopping rule ended it
+# before the last iteration asked for), "stopped_on_error" (an error ended
+# it, and the iterations it finished were kept; the configuration's own
+# status says whether it succeeded) and "completed" (every iteration asked
+# for ran). NA when no search ran.
+BAYES_STOPS <- c("no_improve", "stopped_on_error", "completed")
+
+# The tables evaluate() returns its results as, in the order they are stored
+# on the evaluation slot (empty_tables() holds their columns)
+EVALUATION_TABLES <- c("results", "metrics", "params", "search", "notes", "candidates")
+
+# Every set a row of the metrics table is scored on: "cv", the
+# cross-validated mean at the chosen hyperparameters, which ranks; "test",
+# the held-out test set, which is reported and never ranks
+METRIC_SETS <- c("cv", "test")
+
+# Every type of a row of the notes table: "error" (a configuration's
+# failure), "warning" (a warning, another package's or horizons', with its
+# class) and "note" (a line the package writes to explain a value or a count,
+# such as a metric left NA)
+NOTE_TYPES <- c("error", "warning", "note")
 
 ## Default Parameters ---------------------------------------------------------
 
@@ -503,7 +533,6 @@ SHARED_ARG_NAMES <- c(
   "outcome_range",
   "metric",
   "data_fp",
-  "settings",
   "fold_cache_dir",
   "keep_traces",
   "isolate",
@@ -642,10 +671,11 @@ CONFIG_ROW_EXPONENT <- c(
   svm_rbf = 1.44, mlp = 1, lightgbm = 0.86, mars = 1
 )
 
-# Scoring schema stamped into every evaluate() result row and checked when
-# checkpoints are resumed. Bump it whenever anything that moves the cv_*
-# panel changes, so rows scored under different regimes are never ranked
-# against each other. History:
+# Scoring schema recorded in every evaluate() run's scoring record
+# (evaluation$scoring$schema, and each checkpoint's copy) and checked when
+# checkpoints are resumed. Bump it whenever anything that moves a scored
+# value changes, so configurations scored under different regimes are never
+# ranked against each other. History:
 #   1  pre-2026-09-15: tune parallel_over = "everything" (recipe re-prepped
 #      per candidate x fold, so each candidate drew its own feature selection).
 #   2  2026-09-15: parallel_over = "resamples" (one prep per fold shared by
@@ -685,6 +715,17 @@ CONFIG_ROW_EXPONENT <- c(
 #      a recorded setting, so rows scored before either are re-evaluated.
 SCORING_SCHEMA <- 12L
 
+# The format of a checkpoint file, which the gate reads before anything else
+# in it, so a file of another format is named as one rather than read as a
+# scoring change. Bump it whenever a file's parts change, or the columns of
+# any of the results tables do (empty_tables()), so a file written in another
+# layout is evaluated again rather than read with a column missing. History:
+#   1  0.10.0 to 0.13.0: the configuration's one-row result, with no marker.
+#   2  0.14.0: a list of `format`, the configuration's `slice` of the results
+#      tables (its unit's records on it) and the run's `scoring` record.
+# A file of any other format is dropped and its configuration re-evaluated.
+CHECKPOINT_FORMAT <- 2L
+
 # Schema of eval_manifest.rds, which evaluate() writes at the start of every
 # run with an output_dir and monitor_evaluate() reads. Schema 4 (#42) records
 # the axis and its backend (`plan`: "sequential" or "mirai", and `workers`,
@@ -698,9 +739,13 @@ SCORING_SCHEMA <- 12L
 # `layout`, how the run was laid out across the daemons (parallel_layout(),
 # NULL when sequential), and `no_dispatcher`, from which the monitor prints
 # the run's plan line as the tree did, and drops the axis, `plan` and the
-# requested axes, which nothing reads now. Bump it when a field the monitor
-# reads changes; the monitor refuses a manifest of any other schema.
-EVAL_MANIFEST_SCHEMA <- 7L
+# requested axes, which nothing reads now. Schema 8 records the run's
+# `scoring` record (its scoring schema, settings and data), which the
+# monitor gates the checkpoints against, in place of `scoring_schema`,
+# `data_hash`, `data_n_rows`, `data_fields` and `settings`. Bump it when a
+# field the monitor reads changes; the monitor refuses a manifest of any
+# other schema.
+EVAL_MANIFEST_SCHEMA <- 8L
 
 # The smallest cross-validation assessment fold, in rows, below which
 # evaluate(), fit() and ensemble()'s meta-learner warn (quality) that the

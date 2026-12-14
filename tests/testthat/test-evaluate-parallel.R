@@ -262,24 +262,30 @@ describe("evaluate() parallel worker footprint", {
 
   })
 
-  it("stamps the row it returns, writing nothing beside its payload, and refuses a worker on another version", {
+  it("returns the configuration's slice as the unit gave it, stamping nothing and writing nothing beside its payload, and refuses a worker on another version", {
 
     shared <- worker_payload()
     path   <- worker_payload_file(shared)
+    given  <- horizons:::failed_slice("cfg_001", "SOC", "Grid search failed: mocked")
 
     testthat::local_mocked_bindings(
-      evaluate_single_config = function(...) tibble::tibble(config_id = "cfg_001", status = "failed"),
+      evaluate_single_config = function(...) given,
       .package = "horizons"
     )
 
-    row <- horizons:::evaluate_config_worker(1L, path)
+    ## The payload holds no settings: the session writes the run's scoring
+    ## record into each checkpoint itself
+    expect_false("settings" %in% names(shared))
+    expect_false("settings" %in% horizons:::SHARED_ARG_NAMES)
 
-    expect_identical(row$data_hash, shared$data_fp$data_hash)
-    expect_identical(row$settings[[1]], shared$settings)
-    ## What the row says of its inner daemons is the session's, which also
-    ## writes the row's checkpoint as it collects it
-    expect_identical(attr(row, "inner_daemons"),
+    slice <- horizons:::evaluate_config_worker(1L, path)
+
+    ## What the slice says of its inner daemons is the session's, which also
+    ## writes the configuration's checkpoint as it collects it
+    expect_identical(attr(slice, "inner_daemons"),
                      list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
+    attr(slice, "inner_daemons") <- NULL
+    expect_identical(slice, given)
     expect_identical(list.files(dirname(path), all.files = TRUE, no.. = TRUE), "payload.rds")
 
     ## Another version's worker is a dependency error, which no unit
@@ -460,11 +466,8 @@ describe("evaluate() parallel worker footprint", {
       class = "horizons_error_no_daemons"
     )
 
-    one <- create_failed_result("cfg_001", "failed")
-
-    expect_identical(nrow(err$results), 0L)
-    expect_identical(names(err$results), names(one))
-    expect_identical(vapply(err$results, typeof, character(1)), vapply(one, typeof, character(1)))
+    ## The tables, every one present and typed, with no configuration in them
+    expect_identical(err$results, empty_tables())
 
   })
 
@@ -561,8 +564,7 @@ describe("evaluate() - allow_par without a usable backend", {
     )
     par_result <- run$result
 
-    expect_equal(par_result$evaluation$results$rmse,
-                 seq_result$evaluation$results$rmse)
+    expect_equal(par_result$evaluation$metrics, seq_result$evaluation$metrics)
     expect_equal(par_result$evaluation$best_config,
                  seq_result$evaluation$best_config)
 
@@ -704,7 +706,7 @@ describe("evaluate() - the parallel axis's setup", {
 ## configurations' own work is a row of an earlier run.
 run_split <- function(connects = TRUE, pinned = TRUE, dies = FALSE, .env = parent.frame()) {
 
-  template <- allow_par_run()$result$evaluation$results[1, ]
+  template <- allow_par_run()$result$evaluation
   sent     <- integer(0)
 
   local_mocked_bindings(
@@ -716,9 +718,7 @@ run_split <- function(connects = TRUE, pinned = TRUE, dies = FALSE, .env = paren
     blas_pinnable           = function() pinned,
     start_inner_daemons     = function(...) connects,
     evaluate_single_config  = function(config_row, ...) {
-      row <- template
-      row$config_id <- config_row$config_id
-      row
+      template_slice(template, config_row$config_id)
     },
     .env = .env
   )
@@ -907,8 +907,6 @@ describe("evaluate() - the run's files without an output_dir", {
     skip_on_cran()
     skip_if_dev_package()
 
-    row_cols <- c("config_id", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-                  "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae", "best_params")
 
     obj <- make_eval_object(n = 60, n_configs = 4)
     obj$config$configs$model <- "plsr"
@@ -926,7 +924,7 @@ describe("evaluate() - the run's files without an output_dir", {
     par_result <- with_deadline(suppressWarnings(evaluate(obj, seed = 42L, control = ctrl)), 120)
 
     expect_identical(par_result$evaluation$layout$width, 1L)
-    expect_equal(par_result$evaluation$results[row_cols], seq_result$evaluation$results[row_cols])
+    expect_equal(scored_tables(par_result), scored_tables(seq_result))
     expect_identical(left(), before)
 
     ## An error inside a task, which is not a configuration's own and stops
@@ -1064,7 +1062,7 @@ build_configs_axis_run <- function(dir) {
 
 describe("evaluate() - configs axis", {
 
-  it("writes a schema-7 manifest describing the daemons, the layout, the data and the settings, one result and one checkpoint per config, and leaves the user's daemons exactly as it found them", {
+  it("writes a schema-8 manifest describing the daemons, the layout and the run's scoring record, one result and one checkpoint per config, and leaves the user's daemons exactly as it found them", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -1075,14 +1073,9 @@ describe("evaluate() - configs axis", {
     result <- run$value$result
 
     manifest <- readRDS(file.path(tmpdir, "eval_manifest.rds"))
-    expect_identical(manifest$schema_version, 7L)
-    expect_identical(manifest$data_hash, result$evaluation$results$data_hash[1])
-    expect_identical(manifest$data_n_rows, result$evaluation$n_train)
-
-    ## The worker stamps the record the parent sent, so rows written on the
-    ## configs axis carry the same settings as the manifest.
-    expect_true(all(vapply(result$evaluation$results$settings, identical,
-                           logical(1), manifest$settings)))
+    expect_identical(manifest$schema_version, 8L)
+    expect_identical(manifest$scoring, result$evaluation$scoring)
+    expect_identical(manifest$scoring$data$data_n_rows, result$evaluation$n_train)
     expect_identical(manifest$workers, 2L)
     expect_null(manifest$outer)
     expect_null(manifest$inner)
@@ -1104,12 +1097,16 @@ describe("evaluate() - configs axis", {
     checkpoint_files <- list.files(file.path(tmpdir, "checkpoints"), pattern = "\\.rds$")
     expect_equal(length(checkpoint_files), 4)
 
-    ## This session wrote each as it collected the row: the row returned,
-    ## its unit's records aside
+    ## This session wrote each as it collected the slice: the
+    ## configuration's rows of the tables returned, its unit's records aside,
+    ## with the run's scoring record, which no worker was sent
     for (id in result$evaluation$results$config_id) {
       stored <- readRDS(file.path(tmpdir, "checkpoints", paste0(id, ".rds")))
-      attr(stored, "unit_records") <- NULL
-      expect_identical(stored, result$evaluation$results[result$evaluation$results$config_id == id, ], label = id)
+      slice  <- stored$slice
+      attr(slice, "unit_records") <- NULL
+      expect_identical(stored$format, CHECKPOINT_FORMAT, label = id)
+      expect_identical(stored$scoring, result$evaluation$scoring, label = id)
+      expect_identical(slice, relabel_configs(result$evaluation[EVALUATION_TABLES], id, id), label = id)
     }
 
     ## The payload the daemons read was removed when the run returned
@@ -1324,7 +1321,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     ## Mocked as the tests above; what tmp/ holds is read as the task is
     ## sent, by when the manifest is written and the payload with it
-    template <- allow_par_run()$result$evaluation$results[1, ]
+    template <- allow_par_run()$result$evaluation
     seen     <- NULL
 
     local_mocked_bindings(
@@ -1362,19 +1359,18 @@ describe("evaluate() - the configs axis on mirai", {
     expect_setequal(seen$files, c(seen$own, "notes.txt"))
     expect_identical(list.files(tmp), "notes.txt")
 
-    ## A run refused at the gates, a row scored on other data in the store,
-    ## owns nothing and removes nothing
+    ## A run refused at the gates, a checkpoint scored on other data in the
+    ## store, owns nothing and removes nothing
     dir <- withr::local_tempdir()
     tmp <- leave(dir)
 
-    row <- template
-    row$config_id              <- "cfg_001"
-    row$data_fields[[1]]$ids   <- "0000deadbeef"
+    file <- list(format = CHECKPOINT_FORMAT, slice = template_slice(template, "cfg_001"), scoring = template$scoring)
+    file$scoring$data$data_fields$ids <- "0000deadbeef"
     dir.create(file.path(dir, "checkpoints"))
-    saveRDS(row, file.path(dir, "checkpoints", "cfg_001.rds"))
+    saveRDS(file, file.path(dir, "checkpoints", "cfg_001.rds"))
 
     err <- expect_error(run(dir), class = "horizons_error_input")
-    expect_match(gsub("\\s+", " ", conditionMessage(err)), "different training data", fixed = TRUE)
+    expect_match(gsub("\\s+", " ", conditionMessage(err)), "different data", fixed = TRUE)
     expect_setequal(list.files(tmp), left)
 
     ## A sequential run owns output_dir as well, and removes them too; it is
@@ -1400,7 +1396,7 @@ describe("evaluate() - the configs axis on mirai", {
     ## third, so the configs run below resumes them and has two to send.
     ## output_dir is relative, so the stops can be seen to name it as given,
     ## not as the absolute path the daemons are sent
-    template <- allow_par_run()$result$evaluation$results[1, ]
+    template <- allow_par_run()$result$evaluation
     obj      <- make_eval_object(n_configs = 4)
     base     <- withr::local_tempdir()
     dir      <- "out"
@@ -1414,9 +1410,7 @@ describe("evaluate() - the configs axis on mirai", {
       ),
       evaluate_single_config = function(config_row, ...) {
         if (config_row$config_id == "cfg_003") rlang::abort("stop", class = "third")
-        row <- template
-        row$config_id <- config_row$config_id
-        row
+        template_slice(template, config_row$config_id)
       }
     )
     expect_setequal(list.files(file.path(dir, "checkpoints")), c("cfg_001.rds", "cfg_002.rds"))
@@ -1455,7 +1449,7 @@ describe("evaluate() - the configs axis on mirai", {
     expect_match(msg, "`evaluate()` could not write to", fixed = TRUE)
     expect_match(msg, "could not write to \\W?out/tmp\\W")
     expect_match(msg, ".rds: the disk is full", fixed = TRUE)
-    expect_identical(err$results$config_id, c("cfg_001", "cfg_002"))
+    expect_identical(err$results$results$config_id, c("cfg_001", "cfg_002"))
     expect_identical(sent, 0L)
     expect_false(dir.exists(file.path(dir, "tmp")))
 
@@ -1469,7 +1463,7 @@ describe("evaluate() - the configs axis on mirai", {
     expect_match(msg, "`evaluate()` could not write to", fixed = TRUE)
     expect_match(msg, "could not write to \\W?out\\W")
     expect_match(msg, "tmp: ", fixed = TRUE)
-    expect_identical(err$results$config_id, c("cfg_001", "cfg_002"))
+    expect_identical(err$results$results$config_id, c("cfg_001", "cfg_002"))
     expect_identical(sent, 0L)
     expect_identical(readLines(file.path(dir, "tmp")), "the user's")
 
@@ -1642,7 +1636,7 @@ describe("evaluate() - the configs axis on mirai", {
     )
 
     expect_s3_class(err, "horizons_error_systemic")
-    expect_identical(err$results$config_id, c("cfg_001", "cfg_002"))
+    expect_identical(err$results$results$config_id, c("cfg_001", "cfg_002"))
 
     msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(msg, "No mirai daemon is connected, so `evaluate()` stopped with 1 configuration still to run.",
@@ -1695,7 +1689,7 @@ describe("evaluate() - the configs axis on mirai", {
     expect_match(msg, "resumes from them", fixed = TRUE)
     expect_match(msg, "in this error's results field", fixed = TRUE)
     expect_null(err$parent)
-    expect_identical(err$results$config_id, c("cfg_001", "cfg_002"))
+    expect_identical(err$results$results$config_id, c("cfg_001", "cfg_002"))
 
   })
 
@@ -1755,7 +1749,7 @@ describe("evaluate() - the configs axis on mirai", {
 
     ## The first configuration finished; the second was held, and the third
     ## had nothing to run on
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(err$results$results$config_id, "cfg_001")
 
   })
 
@@ -1836,8 +1830,6 @@ describe("evaluate() - the configs axis on mirai", {
     skip_on_cran()
     skip_if_dev_package()
 
-    row_cols <- c("config_id", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-                  "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 
     obj <- plsr_object(3)
     seq_result <- suppressWarnings(evaluate(obj, seed = 42L, control = control_horizons(verbose = FALSE)))
@@ -1869,7 +1861,7 @@ describe("evaluate() - the configs axis on mirai", {
     expect_identical(nrow(rows), 1L)
 
     expect_identical(got$value$evaluation$layout$width, 1L)
-    expect_identical(got$value$evaluation$results[row_cols], seq_result$evaluation$results[row_cols])
+    expect_identical(scored_tables(got$value), scored_tables(seq_result))
 
   })
 
@@ -1911,19 +1903,19 @@ describe("evaluate() - the configs axis on mirai", {
     local_mocked_bindings(
       evaluate_single_config = function(config_row, ..., outside_warnings) {
         handed <<- outside_warnings
-        tibble::tibble(config_id = config_row$config_id, status = "success",
-                       warnings = list("The rendered warnings."))
+        unevaluated_slice(config_row$config_id, "SOC")
       }
     )
 
-    expect_no_warning(row <- evaluate_config_worker(1L, worker_payload_file()))
-    expect_length(handed, 1L)
-    expect_match(handed, "A package warned while the folds were rebuilt.", fixed = TRUE)
-    expect_identical(row$warnings[[1]], "The rendered warnings.")
+    expect_no_warning(slice <- evaluate_config_worker(1L, worker_payload_file()))
+    expect_identical(nrow(handed), 1L)
+    expect_match(handed$cause, "A package warned while the folds were rebuilt.", fixed = TRUE)
+    expect_identical(handed$class, "simpleWarning")
+    expect_identical(slice$results$config_id, "cfg_001")
 
   })
 
-  it("keeps a warning raised outside a configuration's unit on its row, where mirai would drop it (installed build)", {
+  it("keeps a warning raised outside a configuration's unit in its notes, where mirai would drop it (installed build)", {
 
     skip_unless_slow_tier()
     skip_on_cran()
@@ -1945,8 +1937,9 @@ describe("evaluate() - the configs axis on mirai", {
                                                                              output_dir = withr::local_tempdir(),
                                                                              verbose = FALSE))), 120)
 
-    for (w in ev$evaluation$results$warnings) {
-      expect_true(any(grepl("A package warned while the folds were rebuilt.", w, fixed = TRUE)))
+    for (id in ev$evaluation$results$config_id) {
+      expect_true(any(grepl("A package warned while the folds were rebuilt.", warnings_of(ev$evaluation, id),
+                            fixed = TRUE)), label = id)
     }
 
   })
@@ -2097,7 +2090,7 @@ describe("evaluate() - a checkpoint the configs axis cannot write", {
     expect_match(msg, "cfg_002.rds: ", fixed = TRUE)
 
     ## The rows so far, the one whose checkpoint failed among them
-    expect_identical(err$results$config_id, c("cfg_001", "cfg_002"))
+    expect_identical(err$results$results$config_id, c("cfg_001", "cfg_002"))
 
     ## The third was canceled before it ended, and the fourth never sent
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 30)
@@ -2177,11 +2170,11 @@ describe("evaluate() - the circuit breaker on the configs axis", {
     ## Those it read, both models among them (the row that tripped it may
     ## have come in with another, which is among them unread), and none
     ## checkpointed, then or once the daemons are idle
-    n_read <- length(err$results$config_id)
+    n_read <- length(err$results$results$config_id)
     n_held <- as.integer(sub("^.*The first ([0-9]+) configurations.*$", "\\1", msg))
     expect_true(n_held >= 3L && n_held <= n_read && n_read < 6L)
-    expect_identical(unique(err$results$status), "failed")
-    expect_setequal(make_eval_object(n = 60, n_configs = 6)$config$configs$model[match(err$results$config_id, sprintf("cfg_%03d", 1:6))],
+    expect_identical(unique(err$results$results$status), "failed")
+    expect_setequal(make_eval_object(n = 60, n_configs = 6)$config$configs$model[match(err$results$results$config_id, sprintf("cfg_%03d", 1:6))],
                     c("rf", "cubist"))
     with_deadline(while (mirai::info()[["executing"]] > 0L) Sys.sleep(0.1), 30)
     expect_length(list.files(file.path(dir, "checkpoints")), 0L)
@@ -2232,7 +2225,7 @@ describe("evaluate() - the circuit breaker on the configs axis", {
     err <- expect_error(breaker_run(6, dir, breaker = FALSE), class = "horizons_error_all_configs_failed")
 
     expect_false(inherits(err, "horizons_error_systemic"))
-    expect_identical(err$results$config_id, sprintf("cfg_%03d", 1:6))
+    expect_identical(err$results$results$config_id, sprintf("cfg_%03d", 1:6))
     expect_setequal(list.files(file.path(dir, "checkpoints")), sprintf("cfg_%03d.rds", 1:6))
 
   })
@@ -2251,7 +2244,7 @@ describe("evaluate() - the circuit breaker on the configs axis", {
     err <- expect_error(breaker_run(3, dir), class = "horizons_error_all_configs_failed")
 
     expect_false(inherits(err, "horizons_error_systemic"))
-    expect_identical(err$results$config_id, sprintf("cfg_%03d", 1:3))
+    expect_identical(err$results$results$config_id, sprintf("cfg_%03d", 1:3))
     expect_setequal(list.files(file.path(dir, "checkpoints")), sprintf("cfg_%03d.rds", 1:3))
 
   })
@@ -2285,12 +2278,14 @@ describe("evaluate() - the circuit breaker on the configs axis", {
 
     dir  <- withr::local_tempdir()
     ev   <- grid_run(dir)
-    rows <- ev$evaluation$results
-    cars <- endsWith(rows$config_id, "_cars")
+    rows   <- ev$evaluation$results
+    cars   <- endsWith(rows$config_id, "_cars")
+    errors <- config_errors(ev$evaluation)
 
     expect_identical(rows$status[cars], rep("failed", 6L))
-    expect_length(unique(rows$error_message[cars]), 1L)
-    expect_match(rows$error_message[cars][1], "CARS found no fold to score its subsets on", fixed = TRUE)
+    expect_setequal(errors$config_id, rows$config_id[cars])
+    expect_length(unique(errors$error_message), 1L)
+    expect_match(errors$error_message[1], "CARS found no fold to score its subsets on", fixed = TRUE)
     expect_identical(rows$status[!cars], rep("success", 6L))
     expect_length(list.files(file.path(dir, "checkpoints")), 12L)
 
@@ -2320,8 +2315,8 @@ describe("evaluate() - the circuit breaker on the configs axis", {
     err <- expect_error(grid_run(dir), class = "horizons_error_systemic")
 
     got <- make_breaker_grid_object()$config$configs
-    got <- got[match(err$results$config_id, got$config_id), ]
-    expect_identical(unique(err$results$status), "failed")
+    got <- got[match(err$results$results$config_id, got$config_id), ]
+    expect_identical(unique(err$results$results$status), "failed")
     expect_gte(nrow(got), 3L)
     expect_lt(nrow(got), 12L)
     for (part in c("model", "preprocessing", "feature_selection")) expect_gte(length(unique(got[[part]])), 2L)
@@ -2350,7 +2345,7 @@ describe("evaluate() - the circuit breaker on the configs axis", {
 ## the result. rf costs more than plsr in the table.
 run_width <- function(w, n, optimize_order = TRUE, fail = FALSE, breaker = 3L, .env = parent.frame()) {
 
-  template <- allow_par_run()$result$evaluation$results[1, ]
+  template <- allow_par_run()$result$evaluation
   got      <- new.env(parent = emptyenv())
 
   got$started   <- character(0)
@@ -2367,10 +2362,8 @@ run_width <- function(w, n, optimize_order = TRUE, fail = FALSE, breaker = 3L, .
     evaluate_single_config  = function(config_row, ..., allow_par) {
       got$started   <- c(got$started, config_row$config_id)
       got$allow_par <- c(got$allow_par, allow_par)
-      if (fail) return(create_failed_result(config_row$config_id, "The engine failed."))
-      row <- template
-      row$config_id <- config_row$config_id
-      row
+      if (fail) return(failed_slice(config_row$config_id, "SOC", "The engine failed."))
+      template_slice(template, config_row$config_id)
     },
     .env = .env
   )
@@ -2480,9 +2473,8 @@ describe("evaluate() - inner daemons", {
       expect_identical(grid$started, sprintf("cfg_%03d", 1:4), label = w)
 
       ## The rows back in configuration order, the same rows either way
-      cols <- setdiff(names(longest$result$evaluation$results), "runtime_secs")
       expect_identical(longest$result$evaluation$results$config_id, sprintf("cfg_%03d", 1:4), label = w)
-      expect_identical(longest$result$evaluation$results[cols], grid$result$evaluation$results[cols], label = w)
+      expect_identical(scored_tables(longest$result), scored_tables(grid$result), label = w)
 
     }
 
@@ -2511,9 +2503,9 @@ describe("evaluate() - inner daemons", {
     expect_s3_class(tripped$result, "horizons_error_systemic")
     expect_identical(tripped$started, c("cfg_002", "cfg_004", "cfg_001"))
 
-    ## The stop carries the rows so far in configuration order, as every
+    ## The stop carries the tables so far in configuration order, as every
     ## width's does
-    expect_identical(tripped$result$results$config_id, c("cfg_001", "cfg_002", "cfg_004"))
+    expect_identical(tripped$result$results$results$config_id, c("cfg_001", "cfg_002", "cfg_004"))
 
   })
 
@@ -2538,7 +2530,7 @@ describe("evaluate() - inner daemons", {
 
     row <- evaluate_config_worker(1L, path, inner = 2L)
 
-    expect_identical(row$status, "success")
+    expect_identical(status_of(row), "success")
     expect_identical(attr(row, "inner_daemons"),
                      list(daemons = 2L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
     expect_false(mirai::daemons_set())
@@ -2568,9 +2560,7 @@ describe("evaluate() - inner daemons", {
     expect_identical(attr(split, "inner_daemons")$died, 0L)
     expect_false(mirai::daemons_set())
 
-    cols <- setdiff(names(split), "runtime_secs")
-    attr(split, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
-    expect_identical(split[cols], unsplit[cols])
+    expect_identical(scored_slice(split), scored_slice(unsplit))
 
   })
 
@@ -2615,9 +2605,7 @@ describe("evaluate() - inner daemons", {
     expect_type(record$oom_kills, "integer")
     expect_false(mirai::daemons_set())
 
-    cols <- setdiff(names(retried), "runtime_secs")
-    attr(retried, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
-    expect_identical(retried[cols], unsplit[cols])
+    expect_identical(scored_slice(retried), scored_slice(unsplit))
 
   })
 
@@ -2643,12 +2631,10 @@ describe("evaluate() - inner daemons", {
     unsplit <- with_deadline(evaluate_config_worker(1L, path, inner = 1L), 120)
 
     expect_true(attr(split, "inner_daemons")$started)
-    expect_identical(split$status, "success")
+    expect_identical(status_of(split), "success")
     expect_equal(c(after, RhpcBLASctl::blas_get_num_procs()), c(2, 2))
 
-    cols <- setdiff(names(split), "runtime_secs")
-    attr(split, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
-    expect_identical(split[cols], unsplit[cols])
+    expect_identical(scored_slice(split), scored_slice(unsplit))
 
   })
 
@@ -2681,7 +2667,7 @@ describe("evaluate() - inner daemons", {
     row <- with_deadline(evaluate_single_config(obj$config$configs[1, ], split, folds, obj$data$role_map,
                                                 grid_size = 2L, bayesian_iter = 0L, allow_par = TRUE, seed = 42L), 120)
 
-    expect_identical(row$status, "success")
+    expect_identical(status_of(row), "success")
     expect_gt(length(sizes$shared), 0L)
     expect_lt(max(sizes$shared), min(sizes$split) / 2)
 
@@ -2726,8 +2712,7 @@ describe("evaluate() - inner daemons", {
     expect_setequal(on_two, paste(c("cfg_001", "cfg_002", "cfg_003"), 2L))
     expect_false(any(grepl("did not connect", split$log$message, fixed = TRUE)))
 
-    cols <- setdiff(names(split$evaluation$results), "runtime_secs")
-    expect_identical(split$evaluation$results[cols], unsplit$evaluation$results[cols])
+    expect_identical(scored_tables(split), scored_tables(unsplit))
     expect_identical(split$evaluation$best_config, unsplit$evaluation$best_config)
 
     expect_false(any(profiles_left()))
@@ -3057,7 +3042,7 @@ describe("evaluate() - cross-mode checkpoint resume", {
     ## Four daemons, one worker each; each task runs here, its configuration
     ## scored by a stand-in
     run      <- seq_checkpoints()
-    template <- run$value$result$evaluation$results[1, ]
+    template <- run$value$result$evaluation
 
     local_mocked_bindings(
       running_under_load_all = function() FALSE,
@@ -3066,9 +3051,7 @@ describe("evaluate() - cross-mode checkpoint resume", {
       connected_daemons      = function() 4L,
       daemons_dispatch       = function() TRUE,
       evaluate_single_config = function(config_row, ...) {
-        row <- template
-        row$config_id <- config_row$config_id
-        row
+        template_slice(template, config_row$config_id)
       }
     )
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
@@ -3125,14 +3108,16 @@ describe("monitor_evaluate()", {
       layout = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L, order = "longest first",
                     reruns = 0L),
       pending_ids = sprintf("cfg_%03d", 1:4), cv_folds = 5L,
-      data_n_rows = 120, data_fields = list(outcome = "SOC"),
-      data_hash = "0123456789abcdef0123",
-      settings = list(grid_size = 10L, outcome_range = c(-Inf, Inf)),
+      scoring = list(schema = SCORING_SCHEMA,
+                     settings = list(grid_size = 10L, outcome_range = c(-Inf, Inf)),
+                     data = list(data_hash = "0123456789abcdef0123", data_n_rows = 120,
+                                 data_fields = list(outcome = "SOC"), test_n_rows = 30L)),
       metric = "rpd"
     )
     stats <- list(
       n_complete = 3, n_total = 4, pct = 75,
-      ignored = c(other_data = 1, other_settings = 1, earlier_schema = 2, not_in_grid = 0),
+      ignored = c(earlier_format = 3, later_format = 0, other_data = 1, other_settings = 1, earlier_schema = 2,
+                  not_in_grid = 0),
       unreadable = "cfg_009.rds", rate = 12.34, eta = "5 min",
       best_config = "cfg_002", best_metric = 2.3456,
       recent = c("cfg_002 RPD = 2.346", "cfg_003 failed")
@@ -3194,9 +3179,10 @@ describe("monitor_evaluate()", {
                           output, fixed = TRUE)))
 
     ## Two runs sharing one output_dir are otherwise indistinguishable here.
-    expect_true(any(grepl(paste0(manifest$data_n_rows, " training rows of SOC"),
+    expect_true(any(grepl(paste0(manifest$scoring$data$data_n_rows, " training and ",
+                                 manifest$scoring$data$test_n_rows, " test rows of SOC"),
                           output, fixed = TRUE)))
-    expect_true(any(grepl(substr(manifest$data_hash, 1, 12), output, fixed = TRUE)))
+    expect_true(any(grepl(substr(manifest$scoring$data$data_hash, 1, 12), output, fixed = TRUE)))
 
   })
 
@@ -3205,7 +3191,7 @@ describe("monitor_evaluate()", {
     skip_on_cran()
     run    <- seq_checkpoints()
     tmpdir <- run$dir
-    res    <- run$value$result$evaluation$results
+    ev     <- run$value$result$evaluation
     ckpt   <- file.path(tmpdir, "checkpoints")
     path   <- file.path(tmpdir, "eval_manifest.rds")
 
@@ -3225,9 +3211,8 @@ describe("monitor_evaluate()", {
     }
 
     ## The run's metric, by which the monitor ranks and reports
-    metric  <- run$value$result$evaluation$rank_metric
-    cv_col  <- paste0("cv_", metric)
-    cv_text <- function(id) paste0(id, " ", metric_label(metric), " = ", round(res[[cv_col]][res$config_id == id], 3))
+    metric  <- ev$metric
+    cv_text <- function(id) paste0(id, " ", metric_label(metric), " = ", round(metric_of(ev, metric, "cv", id), 3))
 
     ## A start in the future, as a monitor whose clock runs behind the
     ## machine running evaluate() reads it: no rate and no ETA
@@ -3244,18 +3229,18 @@ describe("monitor_evaluate()", {
     ## half a minute, and the ETAs below round as expected for 45 seconds.
     unlink(file.path(ckpt, "cfg_004.rds"))
     failed <- readRDS(file.path(ckpt, "cfg_002.rds"))
-    failed$status <- "failed"
-    failed[paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))] <- NA_real_
+    failed$slice <- failed_slice("cfg_002", "SOC", "Grid search failed: mocked")
     saveRDS(failed, file.path(ckpt, "cfg_002.rds"))
 
     three <- snapshot_at(Sys.time() - 3600)
-    best  <- rank_configs_by_cv(res[res$config_id %in% c("cfg_001", "cfg_003"), ], metric)
+    frame <- ranking_frame(ev, metric)
+    best  <- rank_configs_by_cv(frame[frame$config_id %in% c("cfg_001", "cfg_003"), ], metric)
 
     expect_identical(three$pct, 75)
     expect_equal(three$rate, 3, tolerance = 0.01)
     expect_identical(three$eta, "40 min")
     expect_identical(three$best_config, best$config_id[1])
-    expect_identical(three$best_metric, best[[cv_col]][1])
+    expect_identical(three$best_metric, best$value[1])
     expect_setequal(three$recent, c(cv_text("cfg_001"), "cfg_002 failed", cv_text("cfg_003")))
 
     ## Started half an hour ago: still a rate per hour
@@ -3333,6 +3318,31 @@ describe("monitor_evaluate()", {
 
   })
 
+  it("counts the checkpoints of another format or another scoring schema as ignored, and gates the rest against the manifest's scoring record", {
+
+    skip_on_cran()
+    run    <- seq_checkpoints()
+    tmpdir <- run$dir
+    ckpt   <- file.path(tmpdir, "checkpoints")
+
+    ## cfg_001 as 0.13.0 wrote it, cfg_002 by a later version, cfg_003 under
+    ## an earlier scoring schema; cfg_004 as this run wrote it
+    saveRDS(tibble::tibble(config_id = "cfg_001", status = "success"), file.path(ckpt, "cfg_001.rds"))
+    saveRDS(list(format = CHECKPOINT_FORMAT + 1L), file.path(ckpt, "cfg_002.rds"))
+    earlier <- readRDS(file.path(ckpt, "cfg_003.rds"))
+    earlier$scoring$schema <- SCORING_SCHEMA - 1L
+    saveRDS(earlier, file.path(ckpt, "cfg_003.rds"))
+
+    invisible(utils::capture.output(stats <- monitor_evaluate(tmpdir)))
+
+    expect_identical(stats$n_complete, 1L)
+    expect_identical(stats$ignored[c("earlier_format", "later_format", "earlier_schema")],
+                     c(earlier_format = 1L, later_format = 1L, earlier_schema = 1L))
+    expect_identical(sum(stats$ignored), 3L)
+    expect_identical(stats$best_config, "cfg_004")
+
+  })
+
   it("refuses a manifest of another schema, pointing at a new run", {
 
     tmpdir <- withr::local_tempdir()
@@ -3379,8 +3389,6 @@ build_axes_seq_run <- function() {
 
 describe("evaluate() - results are identical across axes", {
 
-  row_cols <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-                "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 
   it("resamples axis, at the full width on two daemons, matches the sequential run exactly (installed build)", {
 
@@ -3403,10 +3411,10 @@ describe("evaluate() - results are identical across axes", {
 
     expect_identical(par_result$evaluation$layout[c("width", "groups")], list(width = 2L, groups = 1L))
     expect_identical(par_result$evaluation$workers, 2L)
-    expect_equal(par_result$evaluation$results[row_cols],
-                 seq_result$evaluation$results[row_cols])
-    expect_equal(par_result$evaluation$results$best_params,
-                 seq_result$evaluation$results$best_params)
+    expect_equal(scored_tables(par_result),
+                 scored_tables(seq_result))
+    expect_equal(flat_results(par_result$evaluation)$best_params,
+                 flat_results(seq_result$evaluation)$best_params)
 
   })
 
@@ -3429,10 +3437,10 @@ describe("evaluate() - results are identical across axes", {
     ), 120)
 
     expect_identical(par_result$evaluation$layout$width, 1L)
-    expect_equal(par_result$evaluation$results[row_cols],
-                 seq_result$evaluation$results[row_cols])
-    expect_equal(par_result$evaluation$results$best_params,
-                 seq_result$evaluation$results$best_params)
+    expect_equal(scored_tables(par_result),
+                 scored_tables(seq_result))
+    expect_equal(flat_results(par_result$evaluation)$best_params,
+                 flat_results(seq_result$evaluation)$best_params)
 
   })
 
@@ -3455,9 +3463,6 @@ describe("evaluate() - recipe settings on the configs axis", {
     skip_unless_slow_tier()
     skip_on_cran()
     skip_if_dev_package()
-
-    row_cols <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-                  "cv_rmse", "cv_rrmse", "cv_rsq_trad", "cv_ccc", "cv_rpd", "cv_mae")
 
     obj <- make_eval_object(n = 60, n_wn = 20, n_configs = 1)
     obj$config$configs$model <- "plsr"
@@ -3483,10 +3488,10 @@ describe("evaluate() - recipe settings on the configs axis", {
     ), 120)
 
     expect_identical(par_result$evaluation$layout$width, 1L)
-    expect_equal(par_result$evaluation$results[row_cols],
-                 seq_result$evaluation$results[row_cols])
-    expect_false(isTRUE(all.equal(seq_result$evaluation$results$cv_rmse,
-                                  seq_default$evaluation$results$cv_rmse)))
+    expect_equal(scored_tables(par_result),
+                 scored_tables(seq_result))
+    expect_false(isTRUE(all.equal(metric_values(seq_result$evaluation, "cv", "rmse"),
+                                  metric_values(seq_default$evaluation, "cv", "rmse"))))
 
   })
 
@@ -3524,7 +3529,7 @@ describe("monitor_evaluate() - agrees with evaluate()", {
 
 describe("monitor_evaluate() - applies evaluate()'s checkpoint gates", {
 
-  it("neither counts nor ranks a row evaluate() would reject", {
+  it("neither counts nor ranks a configuration evaluate() would reject", {
 
     skip_on_cran()
     run    <- seq_checkpoints()
@@ -3540,31 +3545,31 @@ describe("monitor_evaluate() - applies evaluate()'s checkpoint gates", {
       saveRDS(edit(readRDS(f)), f)
     }
 
-    ## Each rejected row is made to look like the winner.
-    doctor("cfg_001", function(r) {        # scored on other training rows
-      r$data_hash <- "0000deadbeef"
-      r$data_fields[[1]]$ids <- "0000deadbeef"
-      r$cv_rpd    <- 999
-      r
+    ## A checkpoint whose configuration is made to look like the winner
+    winning <- function(f, value) {
+      f$slice <- set_cv_value(f$slice, "rpd", value)
+      f
+    }
+
+    ## Each rejected checkpoint is made to look like the winner.
+    doctor("cfg_001", function(f) {        # scored on other training rows
+      f$scoring$data$data_hash        <- "0000deadbeef"
+      f$scoring$data$data_fields$ids  <- "0000deadbeef"
+      winning(f, 999)
     })
-    doctor("cfg_002", function(r) {        # scored under an earlier schema
-      r$scoring_schema <- 1L
-      r$cv_rpd         <- 998
-      r
+    doctor("cfg_002", function(f) {        # scored under an earlier schema
+      f$scoring$schema <- 1L
+      winning(f, 998)
     })
-    doctor("cfg_004", function(r) {        # tuned under other settings
-      s <- r$settings[[1]]
-      s$grid_size <- 99
-      r$settings  <- list(s)
-      r$cv_rpd    <- 997
-      r
+    doctor("cfg_004", function(f) {        # tuned under other settings
+      f$scoring$settings$grid_size <- 99
+      winning(f, 997)
     })
 
     ## A config no longer in the grid, and a file that is not a checkpoint.
-    stale <- readRDS(file.path(ckpt, "cfg_003.rds"))
-    stale$config_id <- "cfg_999"
-    stale$cv_rpd    <- 996
-    saveRDS(stale, file.path(ckpt, "cfg_999.rds"))
+    elsewhere       <- winning(readRDS(file.path(ckpt, "cfg_003.rds")), 996)
+    elsewhere$slice <- relabel_configs(elsewhere$slice, "cfg_003", "cfg_999")
+    saveRDS(elsewhere, file.path(ckpt, "cfg_999.rds"))
     writeLines("not an rds file", file.path(ckpt, "cfg_005.rds"))
 
     output <- capture.output(stats <- monitor_evaluate(tmpdir))
@@ -3581,13 +3586,15 @@ describe("monitor_evaluate() - applies evaluate()'s checkpoint gates", {
     ## Each under its own reason: without the settings mismatch, the row
     ## scored on other training rows still counts as other data
     expect_equal(stats$ignored,
-                 c(other_data = 1, other_settings = 1, earlier_schema = 1, not_in_grid = 1))
+                 c(earlier_format = 0, later_format = 0, other_data = 1, other_settings = 1, earlier_schema = 1,
+                   not_in_grid = 1))
 
     unlink(file.path(ckpt, "cfg_004.rds"))
     invisible(capture.output(stats <- monitor_evaluate(tmpdir)))
 
     expect_equal(stats$ignored,
-                 c(other_data = 1, other_settings = 0, earlier_schema = 1, not_in_grid = 1))
+                 c(earlier_format = 0, later_format = 0, other_data = 1, other_settings = 0, earlier_schema = 1,
+                   not_in_grid = 1))
 
   })
 
@@ -3602,7 +3609,7 @@ describe("monitor_evaluate() - applies evaluate()'s checkpoint gates", {
     ## an earlier run with another grid_size wrote.
     second_run <- readRDS(path)
     first_run  <- second_run
-    first_run$settings$grid_size <- first_run$settings$grid_size + 1
+    first_run$scoring$settings$grid_size <- first_run$scoring$settings$grid_size + 1
     saveRDS(first_run, path)
 
     ## After the first poll, the second run starts and rewrites the manifest.
@@ -3766,7 +3773,7 @@ describe("evaluate() - the fold preparations on the daemons", {
     build_fold_stage(units, store, rebuilt$cv_folds$splits[[1]]$data, rebuilt$cv_folds, shared$role_map,
                      shared$seed, shared$sg_window, shared$pca_threshold, debug = FALSE, keep_traces = FALSE,
                      collector = log_open("evaluate"), output_dir = shared$fold_cache_dir,
-                     results = results_so_far(list()))
+                     results = bind_slices(list()))
 
     seen <- NULL
     testthat::local_mocked_bindings(
@@ -3939,7 +3946,7 @@ describe("evaluate() - the fold preparations on the daemons", {
     msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(msg, "The mirai daemon running the fold preparation \"raw/pca/Fold3\" stopped while it ran",
                  fixed = TRUE)
-    expect_identical(nrow(err$results), 0L)
+    expect_identical(nrow(err$results$results), 0L)
     expect_gt(length(list.files(tmp, pattern = "^fold-")), 0L)
     expect_length(list.files(tmp, pattern = "^payload-"), 0L)
 

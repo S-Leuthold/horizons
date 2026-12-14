@@ -258,8 +258,8 @@ check_reserved_columns <- function(columns,
 #' @section Specific errors:
 #' \describe{
 #'   \item{`horizons_error_all_configs_failed`}{(run) Every configuration
-#'     failed in [evaluate()]. The per-configuration results travel on the
-#'     condition as `results`.}
+#'     failed in [evaluate()]. Its results tables, each configuration's error
+#'     in `notes`, travel on the condition as `results`.}
 #'   \item{`horizons_error_all_members_failed`}{(run) Every member failed in
 #'     `fit()`. The per-member results travel as `results`.}
 #'   \item{`horizons_error_prediction_failed`}{(run) `predict()` had nothing
@@ -297,17 +297,17 @@ check_reserved_columns <- function(columns,
 #'     the run needs, or no mirai daemon was left to run its work
 #'     (`horizons_error_no_daemons`, below), or [evaluate()] could not write to its
 #'     `output_dir`, or a daemon could not read the configurations' data
-#'     the run wrote for it. The rows finished so far travel
-#'     as `results`; `NULL` from `ensemble()`, which has none before its
-#'     meta-learner is built.}
+#'     the run wrote for it. What finished so far travels as `results`:
+#'     [evaluate()]'s results tables, [fit()]'s members table, and `NULL`
+#'     from `ensemble()`, which has none before its meta-learner is built.}
 #'   \item{`horizons_error_no_daemons`}{(run, and `horizons_error_systemic`)
 #'     A parallel [evaluate()], [fit()] or [ensemble()] had work left and no
 #'     mirai daemon connected to run it, or fewer than two as a unit tune
 #'     runs on the daemons started (tune would run it sequentially): the
 #'     daemons exited under `maxtasks`, `idletime` or `walltime`, which mirai
-#'     does not restart them from, or were stopped. The rows finished so far
-#'     travel as `results`, a table with no rows when none had finished
-#'     (`NULL` from `ensemble()`).}
+#'     does not restart them from, or were stopped. What finished so far
+#'     travels as `results`, as for `horizons_error_systemic`, with no rows
+#'     when none had finished (`NULL` from `ensemble()`).}
 #'   \item{`horizons_error_process_died`}{(run) A process horizons started
 #'     for one piece of isolated work (`control_horizons(isolate = )`) ended
 #'     without returning its result: killed, most often by the system when

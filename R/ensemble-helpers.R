@@ -56,7 +56,7 @@ gather_members <- function(object) {
     members     = members,
     workflows   = models$workflows[members],
     best_config = models$best_config,
-    rank_metric = models$rank_metric
+    rank_metric = models[["metric"]]
   )
 
 }

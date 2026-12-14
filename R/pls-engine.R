@@ -481,7 +481,8 @@ pls_cap_records <- function(folds, best_params, outcome) {
     if (count$ncomp < requested) {
       text  <- pls_cap_message(count$ncomp, requested, n_predictors, n_rows, count$reason)
       parts <- condition_parts(text, max_chars = Inf)
-      tibble::tibble(cause = parts$cause, where = parts$where, fold = fold)
+      ### Its class unknown, as it is in the notes it stands in for
+      tibble::tibble(cause = parts$cause, where = parts$where, class = NA_character_, fold = fold)
     }
 
   }, folds$splits, resample_ids(folds))

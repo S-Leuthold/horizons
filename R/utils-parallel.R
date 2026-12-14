@@ -399,8 +399,11 @@ abort_no_daemons <- function(results, n_left = NULL, output_dir = NULL, verb = "
 
 #' Where a stopped run's finished work is, for its message
 #'
-#' @param results The rows finished so far, or `NULL` when the verb has none.
-#' @param output_dir The run's `output_dir`, or `NULL`.
+#' @param results The results finished so far, as the verb's stops carry them
+#'   ([n_finished()]), or `NULL` when the verb has none.
+#' @param output_dir The run's `output_dir`, or `NULL` (as the stops about a
+#'   file in it pass it, the failed write and the unread fold preparation,
+#'   which point to the `results` field alone).
 #' @return A named character vector of cli lines (`"i"`), empty when there is
 #'   nothing to point to, interpolated where the caller's `output_dir` and
 #'   `verb` are: the checkpoints when the run has an `output_dir`, and the
@@ -415,10 +418,29 @@ resume_hint <- function(results, output_dir) {
     if (!is.null(output_dir)) {
       c("i" = "The configurations finished are checkpointed in {.path {output_dir}}; calling {.fn {verb}} again with it resumes from them.")
     },
-    if (!is.null(results) && nrow(results) > 0) {
-      c("i" = "The rows finished so far are in this error's {.field results} field.")
+    if (n_finished(results) > 0) {
+      c("i" = "What {.fn {verb}} finished so far is in this error's {.field results} field.")
     }
   )
+
+}
+
+#' How many units a stop's results hold
+#'
+#' @description
+#' A stop carries the verb's results so far: `fit()`'s members table, one
+#' row per member, or `evaluate()`'s tables, whose `results` holds one row
+#' per configuration. The one place the two shapes are told apart.
+#'
+#' @param results A data frame, a list of tables with `results`, or `NULL`.
+#' @return Integer(1): the units finished; 0 for `NULL`.
+#' @keywords internal
+#' @noRd
+n_finished <- function(results) {
+
+  if (is.null(results)) return(0L)
+
+  nrow(if (is.data.frame(results)) results else results$results)
 
 }
 
@@ -1443,15 +1465,16 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 #' carries its configuration's index and the path of the file `evaluate()`
 #' wrote the payload to, which its daemon reads, so this session holds the
 #' configurations and the path, and none of the data a running configuration
-#' was given. A row is appended to `finished$rows` as it is collected, and
-#' what it says of its inner daemons ([evaluate_config_worker()]) to
-#' `finished$inner`, by configuration. Once a pass has collected every row
-#' that came in, each is handed to `finish`, which writes its checkpoint
-#' here, in this session, and may stop the run, the window canceling what is
-#' in flight as it exits: so a stop carries every row of the pass. Those that
-#' did not fail are handed first, so a success that came in with failures
-#' disarms the circuit breaker before they can trip it, and what the breaker
-#' reads does not depend on the order within a pass.
+#' was given. A configuration's slice is appended to `finished$slices` as it
+#' is collected, and what it says of its inner daemons
+#' ([evaluate_config_worker()]) to `finished$inner`, by configuration. Once a
+#' pass has collected every slice that came in, each is handed to `finish`,
+#' which writes its checkpoint here, in this session, and may stop the run,
+#' the window canceling what is in flight as it exits: so a stop carries
+#' every configuration of the pass. Those that did not fail
+#' ([slice_failure()]) are handed first, so a success that came in with
+#' failures disarms the circuit breaker before they can trip it, and what
+#' the breaker reads does not depend on the order within a pass.
 #'
 #' @param configs The configurations still to run, the payload's `configs`.
 #' @param order Integer: the positions of `configs` in the order to start
@@ -1461,18 +1484,19 @@ dispatch_units <- function(n, order, task, collect, label, rows_so_far, output_d
 #'   it takes.
 #' @param payload_path Character(1). The absolute path of the file holding
 #'   the payload every task reads ([evaluate_config_worker()]).
-#' @param finished An environment whose `rows` the window appends each row
-#'   to, in the order they finish, and `inner` each row's record of its
-#'   inner daemons, named by configuration.
-#' @param rows_so_far A function of no arguments returning the results table
-#'   a stop carries: the rows resumed and those in `finished$rows`.
+#' @param finished An environment whose `slices` the window appends each
+#'   configuration's slice to, in the order they finish, and `inner` each
+#'   one's record of its inner daemons, named by configuration.
+#' @param rows_so_far A function of no arguments returning the results
+#'   tables a stop carries: the configurations resumed and those in
+#'   `finished$slices`.
 #' @param finish A function of a configuration's position in `configs` and
-#'   its row, called once every row of its pass is in `finished$rows`:
-#'   `evaluate()`'s [finish_row()].
+#'   its slice, called once every slice of its pass is in `finished$slices`:
+#'   `evaluate()`'s [finish_config()].
 #' @param output_dir The run's `output_dir`, for a stop's message.
 #' @param call The frame a stop reports: the verb's.
-#' @return `NULL`, invisibly, once every configuration's row is in
-#'   `finished$rows`.
+#' @return `NULL`, invisibly, once every configuration's slice is in
+#'   `finished$slices`.
 #' @keywords internal
 #' @noRd
 dispatch_configs <- function(configs, order, payload_path, finished, rows_so_far, finish, output_dir = NULL,
@@ -1489,16 +1513,18 @@ dispatch_configs <- function(configs, order, payload_path, finished, rows_so_far
            args = list(worker = evaluate_config_worker, config_i = i, payload_path = payload_path,
                        inner = inner[[i]]))
     },
-    ## What the row says of its inner daemons is kept apart from it
-    collect = function(i, row) {
-      finished$inner <- c(finished$inner, stats::setNames(list(attr(row, "inner_daemons")), configs$config_id[i]))
-      attr(row, "inner_daemons") <- NULL
-      finished$rows <- c(finished$rows, list(row))
+    ## What the slice says of its inner daemons is kept apart from it
+    collect = function(i, slice) {
+      finished$inner  <- c(finished$inner, stats::setNames(list(attr(slice, "inner_daemons")), configs$config_id[i]))
+      attr(slice, "inner_daemons") <- NULL
+      finished$slices <- c(finished$slices, list(slice))
     },
-    ## The pass's rows are the last collected; those that did not fail first
+    ## The pass's slices are the last collected; those that did not fail
+    ## first
     pass    = function(collected) {
-      rows <- utils::tail(finished$rows, length(collected))
-      for (k in pass_finish_order(rows)) finish(collected[[k]], rows[[k]])
+      slices <- utils::tail(finished$slices, length(collected))
+      failed <- vapply(slices, function(slice) !is.null(slice_failure(slice)), logical(1))
+      for (k in pass_finish_order(failed)) finish(collected[[k]], slices[[k]])
     },
     label   = function(i) list(what = "configuration", id = configs$config_id[i]),
     rows_so_far = rows_so_far,
@@ -1520,14 +1546,14 @@ dispatch_configs <- function(configs, order, payload_path, finished, rows_so_far
 #' for both verbs' windows: `evaluate()`'s configurations
 #' ([dispatch_configs()]) and `fit()`'s members.
 #'
-#' @param units List of the pass's results, each with a `status`: a
-#'   configuration's row or a member.
-#' @return Integer: positions in `units`.
+#' @param failed Logical, one per unit of the pass in the order collected:
+#'   whether it failed, as the verb reads its own results.
+#' @return Integer: positions in the pass.
 #' @keywords internal
 #' @noRd
-pass_finish_order <- function(units) {
+pass_finish_order <- function(failed) {
 
-  order(vapply(units, function(unit) identical(unit$status, "failed"), logical(1)))
+  order(failed)
 
 }
 
@@ -1812,19 +1838,19 @@ run_on_inner_daemons <- function(run, inner, config_row) {
 
 }
 
-#' Rows in configuration order
+#' Configurations' slices in configuration order
 #'
-#' @param rows List of result rows, each with a `config_id`.
+#' @param slices List of configurations' slices.
 #' @param config_ids Character. Every configuration's id, in configuration
 #'   order.
-#' @return `rows`, ordered as `config_ids`.
+#' @return `slices`, ordered as `config_ids`.
 #' @keywords internal
 #' @noRd
-in_config_order <- function(rows, config_ids) {
+in_config_order <- function(slices, config_ids) {
 
-  ids <- vapply(rows, function(row) row$config_id, character(1))
+  ids <- vapply(slices, function(slice) slice$results$config_id, character(1))
 
-  rows[order(match(ids, config_ids))]
+  slices[order(match(ids, config_ids))]
 
 }
 

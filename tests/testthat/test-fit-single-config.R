@@ -302,7 +302,7 @@ describe("fit_single_config() - cv_metrics", {
     expect_true(all(is.na(cv_met$mean)))
     expect_true(all(is.na(cv_met$std_err)))
     expect_true(all(cv_met$n == 2L))
-    expect_true("CV metrics at the selected hyperparameters could not be recovered; cv_* columns are NA." %in%
+    expect_true("No cross-validated metric could be recovered at the selected hyperparameters." %in%
                   result$warnings)
 
   })
@@ -1289,7 +1289,7 @@ describe("fit_single_config() - a search space that fits the budget", {
 
     local_mocked_bindings(bayes_search = function(...) {
       searched <<- TRUE
-      list(results = list(...)$initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+      list(results = list(...)$initial, n_dropped = 0L, n_iter = 0L, stop = "completed")
     })
 
     result <- fit_single_config(
@@ -1678,7 +1678,7 @@ describe("fit_single_config() - a kept or moved member's out-of-fold predictions
     if (!is.null(lead)) {
       local_hand_scored_grid(lead_scores(incumbent, lead)$score)
       local_mocked_bindings(bayes_search = function(...) {
-        list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "budget")
+        list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "completed")
       })
     }
 
@@ -1758,7 +1758,7 @@ describe("fit_single_config() - the re-tune's stopping rule", {
     setup <- make_fit_setup()
     local_mocked_bindings(tune_warmstart_bayes = function(...) {
       list(tune_results = NULL, best_params = NULL, moved = TRUE, gain = 2, grid = NULL,
-           n_dropped = 0L, bayes_iter = 4L, bayes_stop = "budget")
+           n_dropped = 0L, bayes_iter = 4L, bayes_stop = "completed")
     })
 
     member <- fit_single_config(
@@ -1803,7 +1803,7 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     local_hand_scored_grid(scores$score)
     local_mocked_bindings(bayes_search = function(...) {
-      list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "budget")
+      list(results = list(...)$initial, n_dropped = 0L, n_iter = 1L, stop = "completed")
     })
 
     result <- fit_single_config(
@@ -1900,6 +1900,19 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
     expect_identical(result$retune_gain, NA_real_)
     expect_true(paste0("evaluate()'s hyperparameters were not scored on every fold by rmse in fit()'s ",
                        "re-tune, so the re-tune's best candidate was taken.") %in% result$warnings)
+
+  })
+
+  it("names the overflow when evaluate()'s point was left out for an infinite rmse on a fold", {
+
+    result <- run_whole(5L, 5L, c(LEAD_BASE[1:2], Inf))
+
+    expect_identical(result$status, "success")
+    expect_identical(result$best_params$num_comp, 3L)
+    expect_true(result$retune_moved)
+    expect_true(paste0("evaluate()'s hyperparameters were not scored on every fold by rmse in fit()'s ",
+                       "re-tune (rmse is not finite on a fold where a back-transformed prediction overflowed), ",
+                       "so the re-tune's best candidate was taken.") %in% result$warnings)
 
   })
 

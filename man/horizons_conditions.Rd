@@ -43,8 +43,8 @@ guarantees has not held. Please report it.}
 
 \describe{
 \item{\code{horizons_error_all_configs_failed}}{(run) Every configuration
-failed in \code{\link[=evaluate]{evaluate()}}. The per-configuration results travel on the
-condition as \code{results}.}
+failed in \code{\link[=evaluate]{evaluate()}}. Its results tables, each configuration's error
+in \code{notes}, travel on the condition as \code{results}.}
 \item{\code{horizons_error_all_members_failed}}{(run) Every member failed in
 \code{fit()}. The per-member results travel as \code{results}.}
 \item{\code{horizons_error_prediction_failed}}{(run) \code{predict()} had nothing
@@ -82,17 +82,17 @@ while it ran) or lacks a package
 the run needs, or no mirai daemon was left to run its work
 (\code{horizons_error_no_daemons}, below), or \code{\link[=evaluate]{evaluate()}} could not write to its
 \code{output_dir}, or a daemon could not read the configurations' data
-the run wrote for it. The rows finished so far travel
-as \code{results}; \code{NULL} from \code{ensemble()}, which has none before its
-meta-learner is built.}
+the run wrote for it. What finished so far travels as \code{results}:
+\code{\link[=evaluate]{evaluate()}}'s results tables, \code{\link[=fit]{fit()}}'s members table, and \code{NULL}
+from \code{ensemble()}, which has none before its meta-learner is built.}
 \item{\code{horizons_error_no_daemons}}{(run, and \code{horizons_error_systemic})
 A parallel \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}} or \code{\link[=ensemble]{ensemble()}} had work left and no
 mirai daemon connected to run it, or fewer than two as a unit tune
 runs on the daemons started (tune would run it sequentially): the
 daemons exited under \code{maxtasks}, \code{idletime} or \code{walltime}, which mirai
-does not restart them from, or were stopped. The rows finished so far
-travel as \code{results}, a table with no rows when none had finished
-(\code{NULL} from \code{ensemble()}).}
+does not restart them from, or were stopped. What finished so far
+travels as \code{results}, as for \code{horizons_error_systemic}, with no rows
+when none had finished (\code{NULL} from \code{ensemble()}).}
 \item{\code{horizons_error_process_died}}{(run) A process horizons started
 for one piece of isolated work (\code{control_horizons(isolate = )}) ended
 without returning its result: killed, most often by the system when

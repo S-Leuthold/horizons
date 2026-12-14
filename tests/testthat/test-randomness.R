@@ -246,12 +246,14 @@ rng_fit <- function(ev, ...) {
   suppressMessages(suppressWarnings(fit(ev, n_best = nrow(ev$config$configs), control = rng_fit_control, ...)))
 }
 
-## The configurations' results in evaluate(), by config_id
+## The configurations' results in evaluate(), by config_id: their readings,
+## and every candidate's scores and parameters
 eval_rows <- function(ev, ids = ev$evaluation$results$config_id) {
-  r <- ev$evaluation$results
-  r <- r[r$config_id %in% ids, c("config_id", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-                                  "cv_rmse", "cv_rpd", "best_params")]
-  r[order(r$config_id), ]
+  rows <- function(x) {
+    x <- x[x$config_id %in% ids, , drop = FALSE]
+    x[order(x$config_id), , drop = FALSE]
+  }
+  lapply(ev$evaluation[c("metrics", "params", "candidates")], rows)
 }
 
 ## The members' results in fit(), by config_id: their scores and parameters,

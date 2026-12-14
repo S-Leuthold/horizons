@@ -2,69 +2,6 @@
 ## Tests: Error handling utilities
 ## ---------------------------------------------------------------------------
 
-describe("create_failed_result()", {
-
-  it("creates a single-row tibble with expected columns", {
-
-    result <- create_failed_result(
-      config_id = "CFG_abc123",
-      error     = simpleError("model diverged")
-    )
-
-    expect_s3_class(result, "tbl_df")
-    expect_equal(nrow(result), 1)
-    expect_true("config_id" %in% names(result))
-    expect_true("status" %in% names(result))
-    expect_true("error_message" %in% names(result))
-
-    ## Status failed, the error's message kept, every metric and the
-    ## runtime a double NA (so the row binds with evaluate()'s scored rows),
-    ## and best_params a list holding NULL
-    expect_equal(result$status, "failed")
-    expect_equal(result$error_message, "model diverged")
-
-    for (col in c(names(METRICS), paste0("cv_", names(METRICS)), "runtime_secs")) {
-      expect_identical(result[[col]], NA_real_, info = col)
-    }
-
-    expect_true("best_params" %in% names(result))
-    expect_true(is.list(result$best_params))
-    expect_null(result$best_params[[1]])
-
-    ## The failure's class and backtrace, which a unit's failure fills in
-    expect_identical(result$class, "simpleError")
-    expect_true(is.list(result$trace))
-    expect_null(result$trace[[1]])
-
-  })
-
-  it("handles NULL error gracefully", {
-
-    result <- create_failed_result(
-      config_id = "CFG_001",
-      error     = NULL
-    )
-
-    expect_equal(result$status, "failed")
-    expect_identical(result$error_message, NA_character_)
-
-  })
-
-  it("records a string error as it is, and any other value as text", {
-
-    result <- create_failed_result(
-      config_id = "CFG_001",
-      error     = "something went wrong"
-    )
-
-    expect_equal(result$error_message, "something went wrong")
-
-    expect_identical(create_failed_result("CFG_001", 42)$error_message, "42")
-
-  })
-
-})
-
 ## ---------------------------------------------------------------------------
 ## distinct_config_errors() — finished, brace-safe cli bullets
 ## ---------------------------------------------------------------------------

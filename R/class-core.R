@@ -169,9 +169,16 @@ new_horizons_data <- function(analysis = NULL,
 
     ## Populated by evaluate(); keys mirror what it writes. fit()'s cold start
     ## (#45) writes the same keys less the run provenance, with screened FALSE.
-    evaluation = list(results          = NULL,  ## tibble: one row per config
+    ## The six results tables are empty_tables()'s (R/utils-tables.R).
+    evaluation = list(results          = NULL,  ## tibble: one row per config: status, runtime_secs
+                      metrics          = NULL,  ## tibble: cv and test value of each metric, twelve rows per scored config
+                      params           = NULL,  ## tibble: every candidate's tuned parameters, the chosen one marked
+                      search           = NULL,  ## tibble: one row per config: the prune gate's reading, the Bayesian search's iterations and end
+                      notes            = NULL,  ## tibble: each config's error, distinct warnings and the package's notes
+                      candidates       = NULL,  ## tibble: every candidate's cross-validated metrics, the chosen one marked
+                      scoring          = NULL,  ## list: schema, settings and data the configs were scored under; NULL on a cold start
                       best_config      = NULL,  ## character: top config_id
-                      rank_metric      = NULL,  ## character: metric configs were ranked by
+                      metric           = NULL,  ## character: the metric configs were tuned and ranked by; read with [["metric"]], since $ partially matches metrics when it is missing
                       screened         = NULL,  ## logical: TRUE if evaluate() ranked the configs, FALSE for fit()'s cold start
                       split            = NULL,  ## rsplit: train/test partition fit() reuses, less any training rows response_trim trimmed; its data only the id and outcome columns (rebuild_split() restores the rows)
                       n_train          = NULL,  ## integer: training rows after any trim
@@ -194,7 +201,7 @@ new_horizons_data <- function(analysis = NULL,
     models = list(workflows         = NULL,  ## list of butchered fitted workflows
                   n_models          = NULL,  ## integer
                   best_config       = NULL,  ## character: top config_id (best-first order)
-                  rank_metric       = NULL,  ## character: metric configs were ranked by
+                  metric            = NULL,  ## character: the metric members were ranked and re-tuned by
                   predictor_schema  = NULL,  ## character: training-axis predictor columns
                   response_bound    = NULL,  ## numeric: deploy-time winsorization bound (compute_response_bound(): max + 0.5 * (max - anchor), capped at a finite upper bound of outcome_range)
                   cv_predictions    = NULL,  ## tibble: .row, sample_id, .fold, config_id, .pred_trans, truth, .pred
@@ -1806,6 +1813,29 @@ layout_findings <- function(layout) {
 }
 
 
+#' The finding on a column whose values must come from a fixed set
+#'
+#' @param x The column.
+#' @param allowed Character: every value it takes.
+#' @param field Character(1). How the finding names the column.
+#' @param na_ok Logical(1). Whether `NA` is one of its values.
+#' @return Character(1) naming the values outside `allowed` and the values
+#'   it takes, or `character(0)` when every value is one of them.
+#' @noRd
+value_findings <- function(x, allowed, field, na_ok = FALSE) {
+
+  bad <- unique(x[!(x %in% allowed | (na_ok & is.na(x)))])
+
+  if (length(bad) == 0) return(character(0))
+
+  shown <- paste(vapply(bad, function(v) if (is.na(v)) "NA" else encodeString(v, quote = "\""), character(1)),
+                 collapse = ", ")
+  takes <- if (na_ok) c(encodeString(allowed, quote = "\""), "NA") else encodeString(allowed, quote = "\"")
+
+  cli::format_inline("{.field {field}} holds {shown}; it takes {.or {takes}}")
+
+}
+
 #' The findings on a slot's seed record
 #'
 #' @description
@@ -2222,10 +2252,10 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #' Structural validation of the `$evaluation` slot written by [evaluate()]
 #' (see `pipeline-evaluate.R`, "Store evaluation metadata"). Called once at
 #' the end of [evaluate()] so every promoted `horizons_eval` is certified
-#' against invariant I5 (`evaluation$results` complete; `best_config` is a
+#' against invariant I5 (the results tables complete; `best_config` is a
 #' real config). All checks are structural (types, columns, key membership) —
 #' nothing refits, so the cost is the base validator's one pass over the
-#' table.
+#' tables.
 #'
 #' @details
 #' Gate checks (abort immediately, with class `horizons_error_validation`):
@@ -2238,8 +2268,10 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #' Accumulated checks (reported together, in one condition):
 #'
 #' 1. **Slot completeness**: every key [new_horizons_data()] declares for
-#'    the `evaluation` slot is present (see [contract_keys()]): `results`,
-#'    `best_config`, `rank_metric`, `screened`, `split`, `n_train`, `n_test`,
+#'    the `evaluation` slot is present (see [contract_keys()]): the six
+#'    results tables (`results`, `metrics`, `params`, `search`, `notes`,
+#'    `candidates`), `scoring`, `best_config`, `metric`, `screened`,
+#'    `split`, `n_train`, `n_test`,
 #'    `response_trim`, `recipe`, `seed`, `seed_rule`, `control`,
 #'    `runtime_secs`, `timestamp`. `seed` must be a single whole number and
 #'    `seed_rule` one of at least 1 ([seed_record_findings()]); an
@@ -2260,21 +2292,25 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    `skipped` a single character (`NA` when fences were drawn), and `lower`
 #'    and `upper` single numbers, finite whenever rows were trimmed, since
 #'    the CV-above-test check reads them.
-#' 2. **results**: data frame carrying `config_id`, `status`, and the six
-#'    metric columns (`rmse`, `rrmse`, `rsq_trad`, `ccc`, `rpd`, `mae`); the prune
-#'    gate's reading (`below_prune_threshold`, logical, and `prune_threshold`,
-#'    numeric) and, when `screened`, the `settings` list column `evaluate()`
-#'    stamps on every row; at least
-#'    one row; `config_id` values unique; and `config_id` set-equal to
-#'    `x$config$configs$config_id`. Failed, pruned and
-#'    not-evaluated configs keep their rows, so a config with no row was
-#'    lost, and a row with no config describes a config that isn't there.
-#'    The grid itself is required (#212): the base validator checks the
-#'    configuration only on an object that has one.
+#' 2. **The results tables and `scoring`** ([table_findings()]): each table
+#'    with exactly its columns and types; `results` one row for each
+#'    configuration of `x$config$configs` and no other (failed,
+#'    search-skipped and not-evaluated configs keep their rows, so a config
+#'    with no row was lost, and a row with no config describes a config that
+#'    isn't there), its `status` one of `EVAL_STATUSES`; every table's
+#'    `outcome` the role map's outcome column; twelve pooled `metrics` rows
+#'    for each scored configuration and none for any other; one `search` row
+#'    per configuration, its `bayes_stop` one of `BAYES_STOPS` or `NA`; one
+#'    `error` note for each failed configuration; one chosen candidate for
+#'    each scored configuration, the same in `params` and `candidates`; and,
+#'    when `screened`, a `scoring` record of the schema, the settings (its
+#'    `metric` the slot's) and the data, `NULL` otherwise. The grid itself is
+#'    required (#212): the base validator checks the configuration only on
+#'    an object that has one.
 #' 3. **best_config** (I5): a length-1 character, `NA` when no
 #'    configuration has the ranking metric, otherwise present in
 #'    `results$config_id` and in `x$config$configs$config_id`.
-#' 4. **rank_metric**: a length-1 character naming one of the metrics of
+#' 4. **metric**: a length-1 character naming one of the metrics of
 #'    `METRICS`: the one that chose the hyperparameters and ranked.
 #' 5. **split**: an `rsplit` (the train/test partition `fit()` reuses) whose
 #'    `data` holds exactly the id and outcome columns ([split_columns()]),
@@ -2427,139 +2463,16 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   }
 
-  ## results (I5: complete metric table) ----------------------------------------
+  ## The results tables and the scoring record (I5: complete tables) -----------
+  ## One finding per rule broken (table_findings()). A missing grid is
+  ## reported above, and the tables are then held to no grid.
 
-  metric_cols  <- names(METRICS)
-  res          <- ev$results
-  res_valid    <- is.data.frame(res) &&
-                    all(c("config_id", "status", metric_cols) %in% names(res))
+  role_map    <- x$data$role_map
+  outcome_col <- role_map$variable[role_map$role %in% "outcome"]
 
-  if (!res_valid) {
-
-    errors <- c(errors, cli::format_inline("{.field results} must be a data frame with {.field config_id}, {.field status}, and a column per metric ({paste(metric_cols, collapse = ', ')})"))
-
-  } else {
-
-    if (nrow(res) == 0) {
-
-      errors <- c(errors, cli::format_inline("{.field results} has no rows; {.fn evaluate} must record at least one config"))
-
-    }
-
-    if (anyDuplicated(res$config_id) > 0) {
-
-      errors <- c(errors, cli::format_inline("Duplicate {.field config_id} values in {.field results}"))
-
-    }
-
-    ## The root class of each failure, NA for a row that succeeded
-    if (!"class" %in% names(res) || !is.character(res$class)) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field results} has no character {.field class} column for its failures"
-      ))
-
-    }
-
-    ## fit() ranks the configs by their cross-validated metrics
-    missing_cv <- setdiff(paste0("cv_", metric_cols), names(res))
-
-    if (length(missing_cv) > 0) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field results} has no cross-validated {cli::qty(length(missing_cv))}column{?s} {.field {missing_cv}}, which {.fn fit} ranks by"
-      ))
-
-    }
-
-    ## The prune gate's reading, which every row writer records (NA when the
-    ## gate did not run) and fit() reads to say when every member fell below
-    ## the threshold
-    if (!"below_prune_threshold" %in% names(res) || !is.logical(res$below_prune_threshold)) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field results} has no logical {.field below_prune_threshold} column, the prune gate's reading"
-      ))
-
-    }
-
-    if (!"prune_threshold" %in% names(res) || !is.numeric(res$prune_threshold)) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field results} has no numeric {.field prune_threshold} column, the threshold the prune gate read"
-      ))
-
-    }
-
-    ## The Bayesian search's record, which every row writer records too (NA
-    ## when no search ran) and evaluate() counts its early stops from
-    if (!"bayes_iter" %in% names(res) || !is.integer(res$bayes_iter)) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field results} has no integer {.field bayes_iter} column, the iterations each Bayesian search began"
-      ))
-
-    }
-
-    if (!"bayes_stop" %in% names(res) || !is.character(res$bayes_stop)) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field results} has no character {.field bayes_stop} column, why each Bayesian search ended"
-      ))
-
-    }
-
-    ## Each row of a screened evaluation records the settings evaluate()
-    ## scored it under, which fit() compares its outcome range with. fit()'s
-    ## cold start scores nothing, so its unscreened evaluation has none.
-    if (isTRUE(ev$screened) && (!"settings" %in% names(res) || !is.list(res$settings))) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field results} has no {.field settings} list column, the settings {.fn evaluate} scored each row under"
-      ))
-
-    }
-
-  }
-
-  ## results cover the config table exactly -------------------------------------
-  ## Failed, pruned and not-evaluated configs keep their rows with a status, so
-  ## a config with no row was lost, and a row with no config describes one the
-  ## table no longer holds. Ids are listed five at a time: a lost batch of a
-  ## large grid would otherwise flood the report. A missing grid is reported
-  ## above.
-
-  if (res_valid && !is.null(x$config$configs) &&
-      !setequal(res$config_id, cfg_ids)) {
-
-    show_ids <- function(ids) {
-
-      shown <- paste(utils::head(ids, 5), collapse = ", ")
-
-      if (length(ids) > 5) paste0(shown, ", and ", length(ids) - 5, " more") else shown
-
-    }
-
-    lost    <- setdiff(cfg_ids, res$config_id)
-    foreign <- setdiff(res$config_id, cfg_ids)
-
-    if (length(lost) > 0) {
-
-      errors <- c(errors, cli::format_inline(
-        "{cli::qty(length(lost))}Config{?s} in {.field config$configs} with no row in {.field results}: {show_ids(lost)}"
-      ))
-
-    }
-
-    if (length(foreign) > 0) {
-
-      errors <- c(errors, cli::format_inline(
-        "{cli::qty(length(foreign))}{.field results} row{?s} for config{?s} not in {.field config$configs}: {show_ids(foreign)}"
-      ))
-
-    }
-
-  }
+  errors <- c(errors, table_findings(ev,
+                                     config_ids = if (is.data.frame(x$config$configs)) cfg_ids,
+                                     outcome    = if (length(outcome_col) == 1L) outcome_col))
 
   ## best_config (I5: names a real config) --------------------------------------
 
@@ -2573,7 +2486,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   } else if (!is.na(bc)) {
 
-    if (res_valid && !bc %in% res$config_id) {
+    if (is.data.frame(ev$results) && !bc %in% ev$results$config_id) {
 
       errors <- c(errors, cli::format_inline("{.field best_config} ({bc}) is not present in {.field results$config_id}"))
 
@@ -2594,13 +2507,13 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   errors <- c(errors, control_finding(ev$control, "evaluation"))
 
-  ## rank_metric ----------------------------------------------------------------
+  ## metric ---------------------------------------------------------------------
 
-  rm <- ev$rank_metric
+  rm <- ev[["metric"]]
 
   if (!is.character(rm) || length(rm) != 1 || !rm %in% names(METRICS)) {
 
-    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
+    errors <- c(errors, cli::format_inline("{.field metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
 
   }
 
@@ -2706,7 +2619,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #'
 #' 1. **Slot completeness**: every key [new_horizons_data()] declares for
 #'    the `models` slot is present (see [contract_keys()]), 18 in all:
-#'    `workflows`, `n_models`, `best_config`, `rank_metric`,
+#'    `workflows`, `n_models`, `best_config`, `metric`,
 #'    `predictor_schema`, `response_bound`, `cv_predictions`, `results`,
 #'    `uq`, `ad`, `selection_present`, `seed`, `seed_rule`, `workers`,
 #'    `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
@@ -2715,7 +2628,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #'    and `layout` are checked as `evaluation`'s are.
 #' 2. **workflows**: a non-empty named list; `n_models` equals its length.
 #' 3. **best_config**: a length-1 character that is one of the workflow keys.
-#' 4. **rank_metric**: a length-1 character naming one of the metrics of
+#' 4. **metric**: a length-1 character naming one of the metrics of
 #'    `METRICS`: the one the members were ranked, and re-tuned, by.
 #' 5. **predictor_schema**: a non-empty character vector (the training-axis
 #'    columns the predict() schema gate reads).
@@ -2837,12 +2750,13 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   errors <- c(errors, run_provenance_findings(md))
 
-  ## rank_metric ----------------------------------------------------------------
+  ## metric ---------------------------------------------------------------------
 
-  if (!is.character(md$rank_metric) || length(md$rank_metric) != 1 ||
-      !md$rank_metric %in% names(METRICS)) {
+  rm <- md[["metric"]]
 
-    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
+  if (!is.character(rm) || length(rm) != 1 || !rm %in% names(METRICS)) {
+
+    errors <- c(errors, cli::format_inline("{.field metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
 
   }
 
@@ -2981,6 +2895,15 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
                        collapse = "; ")
       errors  <- c(errors, cli::format_inline("{.field results} has columns of the wrong type: {details}"))
 
+    }
+
+    ## A member succeeds or fails; its search ends as evaluate()'s do
+    if (is.character(fit_res$status)) {
+      errors <- c(errors, value_findings(fit_res$status, c("success", "failed"), "status"))
+    }
+
+    if (is.character(fit_res$bayes_stop)) {
+      errors <- c(errors, value_findings(fit_res$bayes_stop, BAYES_STOPS, "bayes_stop", na_ok = TRUE))
     }
 
   }
@@ -3507,16 +3430,19 @@ summary_log <- function(log) {
 #' test value, each labeled: one line both methods print, so the two cannot
 #' give one "Best" two unlabeled values.
 #'
-#' @param best_row One-row data frame: the best configuration's row of
-#'   `evaluation$results`, holding `metric` and `cv_<metric>`.
+#' @param evaluation The `evaluation` slot, holding the results tables.
+#' @param best_id Character(1). The best configuration's id.
 #' @param metric Character(1). The rank metric.
 #' @return Character(1), e.g. `"CV RMSE = 1.84 (test RMSE = 2.1)"`.
 #' @keywords internal
 #' @noRd
-best_config_score <- function(best_row, metric) {
+best_config_score <- function(evaluation, best_id, metric) {
 
-  paste0("CV ", metric_label(metric), " = ", round(best_row[[paste0("cv_", metric)]], 3),
-         " (test ", metric_label(metric), " = ", round(best_row[[metric]], 3), ")")
+  cv   <- metric_values(evaluation, "cv", metric)[[best_id]]
+  test <- metric_values(evaluation, "test", metric)[[best_id]]
+
+  paste0("CV ", metric_label(metric), " = ", round(cv, 3),
+         " (test ", metric_label(metric), " = ", round(test, 3), ")")
 
 }
 
@@ -3687,15 +3613,13 @@ print.horizons_data <- function(x, ...) {
     n_success <- sum(eval_res$status == "success", na.rm = TRUE)
     n_total   <- nrow(eval_res)
 
-    ## The Best line prints only when a configuration succeeded and its row
-    ## carries the rank metric. Whichever line is last closes the branch; the
-    ## Best line used to stay open on a fitted object, and Successful did
-    ## whenever nothing succeeded.
+    ## The Best line prints only when a configuration succeeded and is the
+    ## best. Whichever line is last closes the branch; the Best line used to
+    ## stay open on a fitted object, and Successful did whenever nothing
+    ## succeeded.
     best_id   <- x$evaluation$best_config
-    metric    <- x$evaluation$rank_metric %||% DEFAULT_METRIC
-    best_row  <- eval_res[eval_res$config_id %in% best_id, ]
-    show_best <- n_success > 0 && length(best_id) == 1 &&
-                   nrow(best_row) > 0 && metric %in% names(best_row)
+    metric    <- x$evaluation[["metric"]] %||% DEFAULT_METRIC
+    show_best <- n_success > 0 && length(best_id) == 1 && isTRUE(best_id %in% eval_res$config_id)
 
     cat(paste0("   \u251C\u2500 Configs evaluated: ", n_total, "\n"))
     cat(paste0("   ", if (show_best) "\u251C\u2500" else "\u2514\u2500",
@@ -3707,7 +3631,7 @@ print.horizons_data <- function(x, ...) {
       ## Ranking is on the CV metric (#50), which the eval validator
       ## requires; the held-out test value goes beside it.
       cat(paste0("   \u2514\u2500 Best: ", best_id, " \u2014 ",
-                 best_config_score(best_row, metric), "\n"))
+                 best_config_score(x$evaluation, best_id, metric), "\n"))
 
     }
 
@@ -4068,27 +3992,26 @@ summary.horizons_data <- function(object, ...) {
 
     eval_res  <- x$evaluation$results
     n_success <- sum(eval_res$status == "success", na.rm = TRUE)
-    n_pruned  <- sum(eval_res$status == "pruned", na.rm = TRUE)
+    n_skipped <- sum(eval_res$status == "search_skipped", na.rm = TRUE)
     n_failed  <- sum(eval_res$status == "failed", na.rm = TRUE)
     n_total   <- nrow(eval_res)
 
     cat(paste0("   \u251C\u2500 Configs evaluated: ", n_total, "\n"))
     cat(paste0("   \u251C\u2500 Results: ",
                cli::col_green(paste0(n_success, " success")), ", ",
-               n_pruned, " pruned, ",
+               n_skipped, " search skipped, ",
                cli::col_red(paste0(n_failed, " failed")), "\n"))
 
-    metric <- x$evaluation$rank_metric %||% DEFAULT_METRIC
+    metric <- x$evaluation[["metric"]] %||% DEFAULT_METRIC
     cat(paste0("   \u251C\u2500 Rank metric: ", metric_label(metric), "\n"))
 
     ## Best config with metrics. NA when no configuration has the ranking
     ## metric, which the eval validator allows.
     if (n_success > 0 && !is.null(x$evaluation$best_config) && !is.na(x$evaluation$best_config)) {
 
-      best_id  <- x$evaluation$best_config
-      best_row <- eval_res[eval_res$config_id %in% best_id, ]
+      best_id <- x$evaluation$best_config
 
-      if (nrow(best_row) > 0) {
+      if (best_id %in% eval_res$config_id) {
 
         ## Look up model display name from configs
         cfg_row    <- x$config$configs[x$config$configs$config_id == best_id, ]
@@ -4101,18 +4024,14 @@ summary.horizons_data <- function(object, ...) {
         ## The rank metric's CV value, which ranked it, and its test value,
         ## as print() shows them, whatever the metric; then the other key
         ## test metrics, labeled as test metrics
-        lines <- character(0)
+        lines <- best_config_score(x$evaluation, best_id, metric)
 
-        if (metric %in% names(best_row)) {
-          lines <- best_config_score(best_row, metric)
-        }
-
-        metric_cols <- intersect(setdiff(c("rmse", "rpd", "rsq_trad", "ccc"), metric), names(best_row))
+        metric_cols <- setdiff(c("rmse", "rpd", "rsq_trad", "ccc"), metric)
 
         if (length(metric_cols) > 0) {
 
           metric_strs <- vapply(metric_cols, function(m) {
-            paste0(metric_label(m), " = ", round(best_row[[m]], 3))
+            paste0(metric_label(m), " = ", round(metric_values(x$evaluation, "test", m)[[best_id]], 3))
           }, character(1))
 
           lines <- c(lines, paste0("Test ", paste(metric_strs, collapse = ", ")))

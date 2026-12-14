@@ -519,6 +519,36 @@ choose_member_params <- function(results, incumbent, metric, n_folds, debug = FA
 }
 
 
+#' The member's note that evaluate()'s point took no part in the re-tune
+#'
+#' @description
+#' evaluate()'s hyperparameters, the re-tune's incumbent, lacked `metric` on
+#' a fold of fit()'s (#101), so [choose_member_params()] took the re-tune's
+#' best candidate. The note words the fold rule as [incomplete_note()] does,
+#' naming the overflow when the incumbent's `rmse` is infinite on a fold
+#' ([overflowed()]). The incumbent's rows are found by its tuned parameters
+#' ([point_matches()]), as the choice finds it.
+#'
+#' @param results The re-tune's result.
+#' @param incumbent Single-row tibble of evaluate()'s tuned parameters,
+#'   clamped ([clamp_best_params()]).
+#' @param metric Character(1). The metric that chose.
+#' @return Character(1).
+#' @keywords internal
+#' @noRd
+retune_left_out_line <- function(results, incumbent, metric) {
+
+  per_fold <- tune::collect_metrics(results, summarize = FALSE)
+  mine     <- point_matches(incumbent, per_fold[names(incumbent)])
+  words    <- fold_rule_words(metric, overflowed(per_fold, unique(per_fold$.config[mine])))
+
+  paste0("evaluate()'s hyperparameters were not ", words$scored, " in fit()'s re-tune",
+         if (!is.null(words$why)) paste0(" (", words$why, ")"),
+         ", so the re-tune's best candidate was taken.")
+
+}
+
+
 #' Run a Bayesian search from a grid, keeping what it finished
 #'
 #' @description
@@ -593,9 +623,10 @@ choose_member_params <- function(results, incumbent, metric, n_folds, debug = FA
 #'   search's when it ran an iteration, else `initial`), `n_dropped` (the
 #'   candidates it proposed that tune dropped, scored on no fold), `n_iter`
 #'   (the iterations it began; 0 when it failed before its first) and `stop`
-#'   (why it ended: `"no_improve"`, the stopping rule, before the last
-#'   iteration asked for; `"failed"`, an error it kept what it finished from;
-#'   or `"budget"`, every iteration asked for).
+#'   (why it ended, one of `BAYES_STOPS`: `"no_improve"`, the stopping rule,
+#'   before the last iteration asked for; `"stopped_on_error"`, an error it
+#'   kept what it finished from; or `"completed"`, every iteration asked
+#'   for).
 #' @keywords internal
 #' @noRd
 bayes_search <- function(workflow,
@@ -720,11 +751,11 @@ bayes_search <- function(workflow,
   ## rule after every iteration, the last included, so the rule ended the
   ## search only when it stopped short of the iterations asked for
   ended <- if (!is.null(cause)) {
-    "failed"
+    "stopped_on_error"
   } else if (no_better && n_entered < iter) {
     "no_improve"
   } else {
-    "budget"
+    "completed"
   }
 
   if (n_kept > 0) {

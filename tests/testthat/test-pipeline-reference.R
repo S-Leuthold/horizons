@@ -399,7 +399,7 @@ describe("evaluate() rebuilt by hand", {
     ref     <- reference()
     hand    <- reference_hand()
     parts   <- eval_partitions(ref)
-    results <- ref$evaluated$evaluation$results
+    results <- flat_results(ref$evaluated$evaluation)
     configs <- ref$configured$config$configs
 
     expect_documented_settings(ref)
@@ -463,7 +463,7 @@ describe("evaluate() rebuilt by hand", {
     ref     <- reference()
     hand    <- reference_hand()
     parts   <- eval_partitions(ref)
-    results <- ref$evaluated$evaluation$results
+    results <- flat_results(ref$evaluated$evaluation)
     configs <- ref$configured$config$configs
 
     expect_documented_settings(ref)
@@ -523,7 +523,7 @@ describe("fit() rebuilt by hand", {
 
     ## Distinct, so the order is the ranking's
     expect_false(anyDuplicated(sort(cv_rmse)[1:3]) > 0)
-    expect_identical(fitted$models$rank_metric, "rmse")
+    expect_identical(fitted$models$metric, "rmse")
     expect_identical(fitted$models$results$config_id, best)
     expect_identical(fitted$models$best_config, best[1])
 

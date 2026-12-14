@@ -1079,7 +1079,7 @@ describe("configure() and the object contract", {
     obj$ensemble$method         <- "weighted"
 
     ## Keys the old hand-kept clear list missed (#70)
-    obj$evaluation$rank_metric  <- "rpd"
+    obj$evaluation$metric       <- "rpd"
     obj$evaluation$n_train      <- 30L
     obj$evaluation$runtime_secs <- 1
     obj$models$results          <- tibble::tibble(config_id = "cfg_a")
@@ -1241,11 +1241,10 @@ describe("configure() and the object contract", {
     via_fit   <- run_evaluate(run_configure(fit_clay, "oc"))
     via_plain <- run_evaluate(run_configure(plain, "oc"))
 
-    ## Timing columns are the only thing allowed to differ
-    untimed <- function(results) results[, setdiff(names(results), "runtime_secs")]
-
+    ## Run times are the only thing allowed to differ (scored_tables(),
+    ## helper-parallel.R)
     expect_identical(via_fit$evaluation$split$in_id, via_plain$evaluation$split$in_id)
-    expect_equal(untimed(via_fit$evaluation$results), untimed(via_plain$evaluation$results))
+    expect_equal(scored_tables(via_fit), scored_tables(via_plain))
     expect_identical(via_fit$evaluation$best_config, via_plain$evaluation$best_config)
     expect_identical(via_fit$models, via_plain$models)
 

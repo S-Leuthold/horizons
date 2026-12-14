@@ -56,30 +56,34 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
 
   obj$validation$passed <- TRUE
 
-  evaluation <- list(
-    results     = tibble::tibble(config_id = "cfg_001", status = "success",
-                                 ## the prune gate's reading, as prune = FALSE writes it
-                                 below_prune_threshold = NA, prune_threshold = NA_real_,
-                                 ## no Bayesian search ran
-                                 bayes_iter = NA_integer_, bayes_stop = NA_character_,
-                                 rmse = 0.4, rrmse = 0.1, rsq_trad = 0.8,
-                                 ccc = 0.85, rpd = 1.5, mae = 0.3,
-                                 ## fit() ranks on the CV panel (#50)
-                                 cv_rmse = 0.45, cv_rrmse = 0.11, cv_rsq_trad = 0.78,
-                                 cv_ccc = 0.83, cv_rpd = 1.4, cv_mae = 0.33,
-                                 class = NA_character_,
-                                 ## the settings evaluate() stamps on every row
-                                 settings = list(eval_settings(
-                                   cv_folds = 3L, grid_size = 3L, bayesian_iter = 0L,
-                                   prune = FALSE, prune_threshold = NA_real_, seed = seed,
-                                   seed_rule = SEED_RULE,
-                                   sg_window = DEFAULT_SG_WINDOW,
-                                   pca_threshold = DEFAULT_PCA_THRESHOLD,
-                                   outcome_range = DEFAULT_OUTCOME_RANGE,
-                                   response_threshold = NA_real_
-                                 ))),
+  ## The results tables of one scored configuration (helper-fixtures.R),
+  ## which fit() ranks on the cross-validated readings (#50). Its chosen
+  ## point names one of rf's two tuned parameters, so fit() starts from its
+  ## space-filling grid as it does with no point at all.
+  tables <- bind_slices(list(hand_scored_slice("cfg_001", "SOC",
+                                               test = c(0.4, 0.1, 0.8, 0.85, 1.5, 0.3),
+                                               cv   = c(0.45, 0.11, 0.78, 0.83, 1.4, 0.33))))
+
+  ## The settings and data evaluate() records once
+  scoring <- list(
+    schema   = SCORING_SCHEMA,
+    settings = eval_settings(
+      cv_folds = 3L, grid_size = 3L, bayesian_iter = 0L, metric = "rpd",
+      prune = FALSE, prune_threshold = NA_real_, seed = seed,
+      seed_rule = SEED_RULE,
+      sg_window = DEFAULT_SG_WINDOW,
+      pca_threshold = DEFAULT_PCA_THRESHOLD,
+      outcome_range = DEFAULT_OUTCOME_RANGE,
+      response_threshold = NA_real_
+    ),
+    data     = list(data_hash = "h", data_n_rows = as.integer(round(n * 0.8)), data_fields = list(outcome = "SOC"),
+                    test_n_rows = as.integer(n - round(n * 0.8)), test_fields = list(ids = "t"))
+  )
+
+  evaluation <- c(tables, list(
+    scoring     = scoring,
     best_config = "cfg_001",
-    rank_metric = "rpd",
+    metric      = "rpd",
     screened    = TRUE,
     layout       = NULL,
     workers      = 1L,
@@ -94,7 +98,7 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
     seed_rule    = SEED_RULE,
     runtime_secs = 1,
     timestamp    = Sys.time()
-  )
+  ))
   obj$evaluation[names(evaluation)] <- evaluation
 
   class(obj) <- c("horizons_eval", "horizons_data", "list")
@@ -134,9 +138,12 @@ add_member_copy <- function(fit, config_id = "cfg_002") {
     dplyr::bind_rows(tbl, row)
   }
 
-  fit$config$configs     <- copy_row(fit$config$configs)
-  fit$config$n_configs   <- nrow(fit$config$configs)
-  fit$evaluation$results <- copy_row(fit$evaluation$results)
+  fit$config$configs   <- copy_row(fit$config$configs)
+  fit$config$n_configs <- nrow(fit$config$configs)
+
+  ids <- fit$evaluation$results$config_id
+  fit$evaluation[EVALUATION_TABLES] <- relabel_configs(fit$evaluation[EVALUATION_TABLES], c(ids, from),
+                                                       c(ids, config_id))
 
   validate_horizons_fit(fit)
 

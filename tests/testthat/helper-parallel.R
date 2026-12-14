@@ -230,13 +230,33 @@ worker_payload <- function() {
     metric          = DEFAULT_METRIC,
     data_fp         = horizons:::eval_data_fingerprint(rsample::training(split),
                                                        obj$data$role_map),
-    settings        = horizons:::eval_settings(sg_window = 13L, pca_threshold = 0.9,
-                                               outcome_range = c(-Inf, Inf)),
     fold_cache_dir  = NULL,
     keep_traces     = FALSE,
     isolate         = TRUE,
     pkg_version     = as.character(utils::packageVersion("horizons"))
   )
+
+}
+
+## What an evaluation scored, for comparing two runs of it: the results
+## tables less the run time, which differs from run to run, and less the
+## notes, which the two kinds of run can capture differently
+scored_tables <- function(x) {
+
+  tables <- x$evaluation[c("results", "metrics", "params", "search", "candidates")]
+  tables$results$runtime_secs <- NULL
+  tables
+
+}
+
+## What a configuration's slice scored, for comparing two runs of it: its
+## tables less the run time, without the attributes a worker or a unit puts
+## on it
+scored_slice <- function(slice) {
+
+  slice <- slice[EVALUATION_TABLES]
+  slice$results$runtime_secs <- NULL
+  slice
 
 }
 

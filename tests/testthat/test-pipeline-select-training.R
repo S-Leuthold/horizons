@@ -2985,14 +2985,17 @@ test_that("permuting the pool's responses collapses the evaluated CV", {
       cfg <- validate(cfg)
     })
 
-    ev  <- suppressWarnings(evaluate(cfg, prune = FALSE))
-    res <- ev$evaluation$results
-    res <- res[res$status == "success", , drop = FALSE]
+    ev <- suppressWarnings(evaluate(cfg, prune = FALSE))$evaluation
+    id <- ev$results$config_id[ev$results$status == "success"]
 
-    expect_identical(nrow(res), 1L)
-    expect_true(all(c("rpd", "cv_rpd") %in% names(res)))
+    expect_identical(length(id), 1L)
 
-    c(cv = max(res$cv_rpd, na.rm = TRUE), test = max(res$rpd, na.rm = TRUE))
+    scores <- c(cv = metric_of(ev, "rpd", "cv", id), test = metric_of(ev, "rpd", "test", id))
+
+    ## Both readings are there, so the bounds below compare values
+    expect_false(anyNA(scores))
+
+    scores
 
   }
 

@@ -47,12 +47,6 @@ make_eval_config <- function(model             = "rf",
 
 }
 
-## Expected columns in the result tibble
-EXPECTED_RESULT_COLS <- c(
-  "config_id", "status", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-  "best_params", "error_message", "warnings", "runtime_secs"
-)
-
 ## =========================================================================
 ## Shared evaluation (helper-memo.R)
 ## =========================================================================
@@ -85,68 +79,73 @@ esc <- function() memo_fixture("esc", build_esc)
 
 describe("evaluate_single_config() - success path", {
 
-  it("is a single-row tibble with every expected column, a best_params list, no error, a positive runtime and its config_id", {
+  it("returns its slice of the results tables, which hold one configuration as the validator's rules require", {
 
     result <- esc()
-    expect_s3_class(result, "tbl_df")
-    expect_equal(nrow(result), 1)
-    expect_true(all(EXPECTED_RESULT_COLS %in% names(result)))
-    expect_true(is.list(result$best_params))
-    expect_false(is.null(result$best_params[[1]]))
-    ## A character NA, as a failed row's message is a string, so rows bind
-    ## into one character column whatever their statuses
-    expect_identical(result$error_message, NA_character_)
-    expect_true(result$runtime_secs > 0)
-    expect_equal(result$config_id, "test_cfg_001")
-    ## A clean run has no warning to record
-    expect_null(result$warnings[[1]])
+
+    expect_identical(names(result), EVALUATION_TABLES)
+    expect_identical(table_findings(result, "test_cfg_001", "SOC"), character(0))
+    expect_identical(result$results$config_id, "test_cfg_001")
+    expect_identical(result$results$status, "success")
+    expect_true(result$results$runtime_secs > 0)
+
+    ## Twelve readings, the six metrics cross-validated then on the test set,
+    ## every one of them a value here
+    expect_identical(result$metrics$set, rep(c("cv", "test"), each = 6L))
+    expect_identical(result$metrics$.metric, rep(names(METRICS), 2L))
+    expect_false(anyNA(result$metrics$.estimate))
+
+    ## A clean run has no error and no warning to record
+    expect_identical(nrow(result$notes), 0L)
+    expect_identical(nrow(result$search), 1L)
 
   })
 
-  it("sets status to 'success'", {
+  it("marks one candidate chosen, whose cross-validated rows are its metrics' cv rows and whose parameters are its params' (#50)", {
 
     result <- esc()
-    expect_equal(result$status, "success")
+    chosen <- result$candidates[result$candidates$chosen, , drop = FALSE]
 
-  })
+    expect_identical(length(unique(chosen$candidate)), 1L)
+    expect_identical(unique(result$params$candidate[result$params$chosen]), chosen$candidate[1])
 
-  it("has non-NA values for all six metrics", {
+    ## The chosen candidate is the search's choice: the best by rmse, the
+    ## metric that chose, among the candidates scored on every fold
+    by_rmse <- result$candidates[result$candidates$.metric == "rmse" & result$candidates$n == 3L, , drop = FALSE]
+    expect_identical(chosen$candidate[1], by_rmse$candidate[which.min(by_rmse$mean)])
 
-    result <- esc()
-    expect_false(is.na(result$rmse))
-    expect_false(is.na(result$rrmse))
-    expect_false(is.na(result$rsq_trad))
-    expect_false(is.na(result$ccc))
-    expect_false(is.na(result$rpd))
-    expect_false(is.na(result$mae))
-
-  })
-
-  it("records the six cross-validated means at the selected hyperparameters (#50)", {
-
-    result  <- esc()
-    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
-
-    expect_true(all(cv_cols %in% names(result)))
-
-    ## rmse / rpd are always defined; ccc may be NA on a degenerate fold
-    expect_true(is.finite(result$cv_rmse))
-    expect_true(is.finite(result$cv_rpd))
+    ## Every metric of this run covers every fold, so the chosen candidate's
+    ## means are the cross-validated readings
+    cv <- result$metrics[result$metrics$set == "cv", , drop = FALSE]
+    expect_true(all(chosen$n == 3L))
+    expect_identical(chosen$mean[match(cv$.metric, chosen$.metric)], cv$.estimate)
 
     ## The CV panel and the test panel are different quantities; if they were
     ## ever identical the lookup would be reading the wrong thing.
-    expect_false(isTRUE(all.equal(result$cv_rmse, result$rmse)))
+    expect_false(isTRUE(all.equal(metric_of(result, "rmse", "cv"), metric_of(result, "rmse", "test"))))
+
+    ## The chosen point, as fit() reads it, is the chosen candidate's
+    ## parameters, tune's .config label not kept
+    point <- chosen_params(result)
+    expect_identical(names(point), result$params$parameter[result$params$chosen])
+    expect_identical(unname(unlist(point)), result$params$value[result$params$chosen])
+    expect_false(".config" %in% names(point))
 
   })
 
-  it("keeps .config on best_params so the CV panel can be looked up", {
+  it("keeps tune's standard error of each cross-validated mean for the chosen candidate", {
 
     result <- esc()
-    expect_true(".config" %in% names(result$best_params[[1]]))
+    cv     <- result$metrics[result$metrics$set == "cv", , drop = FALSE]
+    chosen <- result$candidates[result$candidates$chosen, , drop = FALSE]
+
+    expect_identical(chosen$std_err[match(cv$.metric, chosen$.metric)], cv$std_err)
+    expect_true(all(is.finite(cv$std_err)))
+    expect_true(all(is.na(result$metrics$std_err[result$metrics$set == "test"])))
 
   })
 
-  it("writes nothing to the console, on either stream, leaving what it has to say on the row", {
+  it("writes nothing to the console, on either stream, leaving what it has to say on its notes", {
 
     ## rf preps the recipe for its mtry bound, and collects that prep's
     ## garbage before tuning, and again after its Bayesian search: the
@@ -172,8 +171,8 @@ describe("evaluate_single_config() - success path", {
       type = "message"
     )
 
-    expect_identical(result$status, "success")
-    expect_gt(result$bayes_iter, 0L)
+    expect_identical(status_of(result), "success")
+    expect_gt(result$search$bayes_iter, 0L)
     expect_identical(stdout_lines, character(0))
     expect_identical(stderr_lines, character(0))
 
@@ -182,10 +181,10 @@ describe("evaluate_single_config() - success path", {
 })
 
 ## =========================================================================
-## cv_panel_at()
+## The cross-validated rows: the chosen candidate's (chosen_cv_rows())
 ## =========================================================================
 
-describe("cv_panel_at()", {
+describe("the cross-validated rows", {
 
   ## A real tune_grid() result on a tiny workflow, so the panel lookup is
   ## checked against tune's own collect_metrics() rather than a mock.
@@ -207,15 +206,29 @@ describe("cv_panel_at()", {
                         metrics = tuning_metric_set("none"))
   best <- tune::select_best(tr, metric = "rmse")
 
-  it("returns the collect_metrics() means at best_params$.config", {
+  ## The rows of the candidate `best` names, as the unit reads them from
+  ## the candidates table
+  rows_of <- function(tr, best, n_folds = 3L) {
+    chosen_cv_rows(candidate_tables(tr, best, "cfg_001", "y")$candidates, n_folds)
+  }
 
-    panel <- cv_panel_at(tr, best)
-    cm    <- tune::collect_metrics(tr)
-    cm    <- cm[cm$.config == best$.config, ]
+  ## The rows' estimates, named by metric
+  panel_of <- function(...) {
+    rows <- rows_of(...)
+    as.list(stats::setNames(rows$.estimate, rows$.metric))
+  }
+
+  it("returns the collect_metrics() means and standard errors at best_params$.config", {
+
+    rows <- rows_of(tr, best)
+    cm   <- tune::collect_metrics(tr)
+    cm   <- cm[cm$.config == best$.config, ]
+
+    expect_identical(rows$.metric, names(METRICS))
 
     for (m in names(METRICS)) {
-      expect_equal(panel[[paste0("cv_", m)]], cm$mean[cm$.metric == m],
-                   info = m)
+      expect_equal(rows$.estimate[rows$.metric == m], cm$mean[cm$.metric == m], info = m)
+      expect_equal(rows$std_err[rows$.metric == m], cm$std_err[cm$.metric == m], info = m)
     }
 
   })
@@ -233,14 +246,10 @@ describe("cv_panel_at()", {
       if (summarize) real_metrics(x, ...) else per_fold
     }, .package = "tune")
 
-    panel <- cv_panel_at(tr, best, n_folds = 3L)
+    panel <- panel_of(tr, best, n_folds = 3L)
 
-    expect_true(is.na(panel$cv_ccc))
-    expect_equal(panel$cv_rmse, mean(per_fold$.estimate[mine & per_fold$.metric == "rmse"]))
-
-    ## Without the folds drawn, the mean over the folds with a value is kept
-    expect_equal(cv_panel_at(tr, best)$cv_ccc,
-                 mean(per_fold$.estimate[mine & per_fold$.metric == "ccc"], na.rm = TRUE))
+    expect_true(is.na(panel$ccc))
+    expect_equal(panel$rmse, mean(per_fold$.estimate[mine & per_fold$.metric == "rmse"]))
 
   })
 
@@ -259,12 +268,12 @@ describe("cv_panel_at()", {
       if (summarize) real_metrics(x, ...) else per_fold
     }, .package = "tune")
 
-    panel <- cv_panel_at(tr, best, n_folds = 3L)
+    panel <- panel_of(tr, best, n_folds = 3L)
 
-    expect_true(is.na(panel$cv_ccc))
-    expect_equal(panel$cv_rsq_trad, mean(per_fold$.estimate[mine & per_fold$.metric == "rsq_trad"]))
+    expect_true(is.na(panel$ccc))
+    expect_equal(panel$rsq_trad, mean(per_fold$.estimate[mine & per_fold$.metric == "rsq_trad"]))
     expect_identical(
-      cv_na_line(sub("^cv_", "", names(panel)[is.na(unlist(panel))]), length(panel)),
+      cv_na_line(names(panel)[is.na(unlist(panel))], length(panel)),
       "Cross-validated ccc is NA: it could not be computed on every fold, and a cross-validated mean is kept only over every fold."
     )
 
@@ -272,7 +281,7 @@ describe("cv_panel_at()", {
     ## (SST is 0), which is no value, so there is no mean over every fold
     per_fold$.estimate[mine & per_fold$id == "Fold2" & per_fold$.metric == "rsq_trad"] <- -Inf
 
-    expect_true(is.na(cv_panel_at(tr, best, n_folds = 3L)$cv_rsq_trad))
+    expect_true(is.na(panel_of(tr, best, n_folds = 3L)$rsq_trad))
 
   })
 
@@ -385,7 +394,7 @@ describe("cv_panel_at()", {
 
     expect_setequal(complete_configs(tr, "rmse", 3L), unique(tune::collect_metrics(tr)$.config))
     expect_null(incomplete_note(tr, "rmse", 3L, n_grid = 2L))
-    expect_true(is.finite(cv_panel_at(tr, best, n_folds = 3L)$cv_rmse))
+    expect_true(is.finite(panel_of(tr, best, n_folds = 3L)$rmse))
 
   })
 
@@ -418,7 +427,7 @@ describe("cv_panel_at()", {
     expect_match(cv_na_line(c("rsq_trad", "ccc"), 6L), "^Cross-validated rsq_trad and ccc are NA: they could not")
     expect_identical(
       cv_na_line(c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"), 6L),
-      "CV metrics at the selected hyperparameters could not be recovered; cv_* columns are NA."
+      "No cross-validated metric could be recovered at the selected hyperparameters."
     )
 
   })
@@ -428,57 +437,7 @@ describe("cv_panel_at()", {
     local_mocked_bindings(collect_metrics = function(...) stop("metrics unreadable"),
                           .package = "tune")
 
-    expect_error(cv_panel_at(tr, best), "metrics unreadable", fixed = TRUE)
-
-  })
-
-  it("returns a column per metric, all NA, rather than erroring when the lookup is impossible", {
-
-    ## The same one-row shape as a panel that was looked up, so the row is
-    ## built the same way either way
-    all_na <- tibble::as_tibble(stats::setNames(
-      as.list(rep(NA_real_, length(METRICS))),
-      paste0("cv_", names(METRICS))
-    ))
-
-    expect_identical(cv_panel_at(NULL, best), all_na)
-    expect_identical(cv_panel_at(tr, best[, setdiff(names(best), ".config")]), all_na)
-    expect_identical(cv_panel_at(tr, best[0, ]), all_na)
-    expect_identical(cv_panel_at(tr, NULL), all_na)
-
-  })
-
-})
-
-## =========================================================================
-## The rows that are not scored carry the columns of the rows that are
-## =========================================================================
-## A configuration's row has a test column and a cv_ column per metric of
-## METRICS, in its order, whether it was scored, failed, or is a cold start's
-## unmeasured row, so the rows bind into one table and a metric added to the
-## constant reaches every one of them.
-
-describe("the metric columns of every kind of results row", {
-
-  test_cols <- names(METRICS)
-  cv_cols   <- paste0("cv_", names(METRICS))
-
-  metric_cols_of <- function(row) names(row)[names(row) %in% c(test_cols, cv_cols)]
-
-  it("gives a failed row, a cold start's row and the CV panel one test column and one cv_ column per metric", {
-
-    failed <- create_failed_result("cfg_001", "The engine failed.")
-    expect_identical(metric_cols_of(failed), c(test_cols, cv_cols))
-    expect_true(all(vapply(failed[c(test_cols, cv_cols)], identical, logical(1), NA_real_)))
-
-    ## fit()'s cold start writes the row evaluate() would have, unmeasured
-    obj  <- make_eval_object(n = 40, n_configs = 1)
-    cold <- cold_start_evaluation(obj, NULL, 42L, log_open("fit"))$evaluation$results
-    expect_identical(metric_cols_of(cold), c(test_cols, cv_cols))
-    expect_identical(names(cold), setdiff(names(failed), "scoring_schema"))
-
-    ## The panel a scored row's cv_ columns are read from, looked up or not
-    expect_identical(names(cv_panel_at(NULL, NULL)), cv_cols)
+    expect_error(rows_of(tr, best), "metrics unreadable", fixed = TRUE)
 
   })
 
@@ -509,9 +468,9 @@ describe("evaluate_single_config() - failure paths", {
       seed          = 42L
     )
 
-    expect_equal(result$status, "failed")
-    expect_true(grepl("Model specification failed", result$error_message))
-    expect_true(grepl("no spec for this model", result$error_message, fixed = TRUE))
+    expect_equal(status_of(result), "failed")
+    expect_true(grepl("Model specification failed", error_of(result)))
+    expect_true(grepl("no spec for this model", error_of(result), fixed = TRUE))
 
   })
 
@@ -530,9 +489,9 @@ describe("evaluate_single_config() - failure paths", {
       seed          = 42L
     )
 
-    expect_equal(result$status, "failed")
-    expect_true(grepl("Recipe building failed", result$error_message))
-    expect_true(grepl("no recipe for this config", result$error_message, fixed = TRUE))
+    expect_equal(status_of(result), "failed")
+    expect_true(grepl("Recipe building failed", error_of(result)))
+    expect_true(grepl("no recipe for this config", error_of(result), fixed = TRUE))
 
   })
 
@@ -564,20 +523,69 @@ describe("evaluate_single_config() - failure paths", {
         seed          = 42L
       )
 
-      expect_equal(result$status, "failed", label = model)
-      expect_true(is.na(result$cv_rmse), label = model)
+      expect_equal(status_of(result), "failed", label = model)
+      expect_true(is.na(metric_of(result, "rmse", "cv")), label = model)
 
       ## The step's own class and words on the row, not Boruta's error's
-      expect_identical(result$class, "horizons_error_boruta", label = model)
-      expect_match(result$error_message, step[[model]], label = model)
-      expect_match(result$error_message, "Boruta feature selection failed: Boruta could not run",
+      expect_identical(error_note(result)$class, "horizons_error_boruta", label = model)
+      expect_match(error_of(result), step[[model]], label = model)
+      expect_match(error_of(result), "Boruta feature selection failed: Boruta could not run",
                    fixed = TRUE, label = model)
 
     }
 
   })
 
-  it("returns matching column structure and NA metrics on failure", {
+  it("keeps a failure's root class on its error note, and its backtrace there only under keep_traces", {
+
+    local_mocked_bindings(define_model_spec = function(...) stop("no spec for this model"))
+
+    run <- function(keep_traces) {
+      evaluate_single_config(config_row = make_eval_config(), split = setup$split, cv_folds = setup$folds,
+                             role_map = setup$role_map, grid_size = 2, bayesian_iter = 0, seed = 42L,
+                             keep_traces = keep_traces)
+    }
+
+    kept  <- run(TRUE)
+    plain <- run(FALSE)
+
+    expect_identical(error_note(kept)$class, "simpleError")
+    expect_type(error_note(kept)$trace[[1]], "character")
+    expect_gt(length(error_note(kept)$trace[[1]]), 0L)
+
+    expect_identical(error_note(plain)$class, "simpleError")
+    expect_null(error_note(plain)$trace[[1]])
+
+  })
+
+  it("keeps a caught warning's root class on its notes row, and NA on a warning known only from tune's notes", {
+
+    real_recipe <- build_recipe
+    local_mocked_bindings(
+      build_recipe      = function(...) {
+        warning("the recipe stage warned", call. = FALSE)
+        real_recipe(...)
+      },
+      ## A warning a fit raised inside tune reaches the configuration only
+      ## as the text tune kept
+      tune_note_records = function(...) text_records("a fold's fit warned")
+    )
+
+    row <- evaluate_single_config(config_row = make_eval_config(), split = setup$split, cv_folds = setup$folds,
+                                  role_map = setup$role_map, grid_size = 2, bayesian_iter = 0, prune = FALSE,
+                                  seed = 42L)
+
+    caught <- row$notes[grepl("the recipe stage warned", row$notes$note, fixed = TRUE), , drop = FALSE]
+    noted  <- row$notes[grepl("a fold's fit warned", row$notes$note, fixed = TRUE), , drop = FALSE]
+
+    expect_identical(status_of(row), "success")
+    expect_identical(c(caught$type, noted$type), c("warning", "warning"))
+    expect_identical(caught$class, "simpleWarning")
+    expect_identical(noted$class, NA_character_)
+
+  })
+
+  it("returns a slice of the six tables with no reading, parameter or candidate on failure", {
 
     ## A spec that fails as it is built: an unknown model is refused at the
     ## door, and one reaching the builder is an internal error
@@ -594,15 +602,15 @@ describe("evaluate_single_config() - failure paths", {
       seed          = 42L
     )
 
-    expect_true(is.na(result$rmse))
-    expect_true(is.na(result$rpd))
-    expect_true(is.na(result$rsq_trad))
-    expect_true(all(EXPECTED_RESULT_COLS %in% names(result)))
-
-    ## cv_* columns exist on failure too, as NA, so bind_rows() is clean
-    cv_cols <- paste0("cv_", c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
-    expect_true(all(cv_cols %in% names(result)))
-    expect_true(all(is.na(unlist(result[cv_cols]))))
+    ## A reading that was not taken is not a row, so the slice binds with
+    ## the scored ones into tables with no gap to fill
+    expect_identical(names(result), EVALUATION_TABLES)
+    expect_identical(c(nrow(result$metrics), nrow(result$params), nrow(result$candidates)), c(0L, 0L, 0L))
+    expect_identical(c(nrow(result$results), nrow(result$search)), c(1L, 1L))
+    expect_identical(result$notes$type, "error")
+    expect_identical(table_findings(result, "test_cfg_001", "SOC"), character(0))
+    expect_true(is.na(metric_of(result, "rmse")))
+    expect_null(chosen_params(result))
 
   })
 
@@ -641,25 +649,24 @@ describe("evaluate_single_config() - pruning", {
     .package = "tune"
   )
 
-  it("returns 'pruned' status when grid RPD is below threshold, and skips the Bayesian stage", {
+  it("returns 'search_skipped' status when grid RPD is below threshold, and skips the Bayesian stage", {
 
-    expect_equal(result$status, "pruned")
+    expect_equal(status_of(result), "search_skipped")
     expect_false(bayes_ran)
 
   })
 
-  it("still computes metrics when pruned (from grid search)", {
+  it("still computes metrics when its search is skipped (from grid search)", {
 
-    ## Pruned configs still get last_fit metrics — they just skip Bayesian
-    expect_false(is.na(result$rmse))
-    expect_false(is.na(result$rsq_trad))
+    ## Configs whose search was skipped still get last_fit metrics
+    expect_false(is.na(metric_of(result, "rmse")))
+    expect_false(is.na(metric_of(result, "rsq_trad")))
 
   })
 
-  it("records the gate's reading and the threshold it was taken against", {
+  it("records the gate's reading in its search row (the threshold is the run's setting)", {
 
-    expect_identical(result$below_prune_threshold, TRUE)
-    expect_identical(result$prune_threshold, 9999)
+    expect_identical(result$search$below_prune_threshold, TRUE)
 
   })
 
@@ -721,8 +728,8 @@ describe("evaluate_single_config() - the prune gate under the fold rule (#101)",
 
     result <- run(prune_threshold = mean(rpd$mean[1:2]))
 
-    expect_identical(result$below_prune_threshold, TRUE)
-    expect_identical(result$status, "pruned")
+    expect_identical(result$search$below_prune_threshold, TRUE)
+    expect_identical(status_of(result), "search_skipped")
 
     ## Under debug a candidate missing a fold stops the call, since leaving
     ## it out is containment
@@ -786,10 +793,10 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
     by_rmse <- run_scored("rmse", disagree)
     by_rpd  <- run_scored("rpd", disagree)
 
-    expect_identical(c(by_rmse$status, by_rpd$status), c("success", "success"))
-    expect_equal(c(by_rmse$cv_rmse, by_rmse$cv_rpd), c(1, 1))
-    expect_equal(c(by_rpd$cv_rmse, by_rpd$cv_rpd), c(2, 3))
-    expect_false(identical(by_rmse$best_params[[1]]$.config, by_rpd$best_params[[1]]$.config))
+    expect_identical(c(status_of(by_rmse), status_of(by_rpd)), c("success", "success"))
+    expect_equal(c(metric_of(by_rmse, "rmse", "cv"), metric_of(by_rmse, "rpd", "cv")), c(1, 1))
+    expect_equal(c(metric_of(by_rpd, "rmse", "cv"), metric_of(by_rpd, "rpd", "cv")), c(2, 3))
+    expect_false(identical(chosen_params(by_rmse), chosen_params(by_rpd)))
 
   })
 
@@ -798,7 +805,7 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
     seen <- list()
     local_mocked_bindings(bayes_search = function(..., initial, metrics) {
       seen[[length(seen) + 1L]] <<- names(attributes(metrics)$metrics)
-      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "completed")
     })
 
     for (m in c("ccc", DEFAULT_METRIC)) {
@@ -824,19 +831,19 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
 
     row <- run_scored("ccc", no_ccc)
 
-    expect_identical(row$status, "failed")
-    expect_match(row$error_message,
+    expect_identical(status_of(row), "failed")
+    expect_match(error_of(row),
                  "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions or measured values are all the same",
                  fixed = TRUE)
-    expect_identical(row$cv_ccc, NA_real_)
+    expect_identical(metric_of(row, "ccc", "cv"), NA_real_)
 
     ## The same grid under RMSE chooses: the fold rule reads the metric that
     ## chooses, and the row's ccc is NA, which its line says
     ok <- run_scored("rmse", no_ccc)
 
-    expect_identical(ok$status, "success")
-    expect_identical(ok$cv_ccc, NA_real_)
-    expect_match(ok$warnings[[1]], "Cross-validated ccc is NA", fixed = TRUE, all = FALSE)
+    expect_identical(status_of(ok), "success")
+    expect_identical(metric_of(ok, "ccc", "cv"), NA_real_)
+    expect_match(warnings_of(ok), "Cross-validated ccc is NA", fixed = TRUE, all = FALSE)
 
   })
 
@@ -851,11 +858,11 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
 
     row <- run_scored("ccc", never_ccc)
 
-    expect_identical(row$status, "failed")
-    expect_match(row$error_message,
+    expect_identical(status_of(row), "failed")
+    expect_match(error_of(row),
                  "no grid candidate was scored on every fold by ccc: ccc is undefined on a fold whose predictions or measured values are all the same",
                  fixed = TRUE)
-    expect_identical(row$class, "horizons_error_run")
+    expect_identical(error_note(row)$class, "horizons_error_run")
 
   })
 
@@ -870,11 +877,11 @@ describe("evaluate_single_config() - the metric it is given chooses the hyperpar
 
     row <- run_scored("rsq_trad", flat_fold)
 
-    expect_identical(row$status, "failed")
-    expect_match(row$error_message,
+    expect_identical(status_of(row), "failed")
+    expect_match(error_of(row),
                  "no grid candidate was scored on every fold by rsq_trad: rsq_trad is undefined on a fold whose measured values are all the same",
                  fixed = TRUE)
-    expect_identical(row$cv_rsq_trad, NA_real_)
+    expect_identical(metric_of(row, "rsq_trad", "cv"), NA_real_)
 
   })
 
@@ -935,7 +942,8 @@ describe("evaluate_single_config() - a Bayesian search that repeats a grid point
     chosen <- select_complete(bayes, "rmse", 5L)
     expect_identical(chosen$.config, tune::select_best(bayes, metric = "rmse")$.config)
     expect_null(incomplete_note(bayes, "rmse", 5L, n_grid = nrow(grid)))
-    expect_false(anyNA(unlist(cv_panel_at(bayes, chosen, 5L)[c("cv_rmse", "cv_rpd")])))
+    cv <- chosen_cv_rows(candidate_tables(bayes, chosen, "cfg_001", "y")$candidates, 5L)
+    expect_false(anyNA(cv$.estimate[cv$.metric %in% c("rmse", "rpd")]))
 
   })
 
@@ -1011,7 +1019,7 @@ describe("evaluate_single_config() - tuning on the original scale", {
 
   it("does not prune a healthy log-transformed config at prune_threshold = 1.0", {
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result), "success")
 
     ## Not pruned, so the Bayesian stage ran and its results were kept: the
     ## choice was made from tune_bayes() iteration results, the grid's
@@ -1023,7 +1031,7 @@ describe("evaluate_single_config() - tuning on the original scale", {
 
   it("reports an original-scale test RPD consistent with the strong signal", {
 
-    expect_gt(result$rpd, 1.5)
+    expect_gt(metric_of(result, "rpd"), 1.5)
 
   })
 
@@ -1058,7 +1066,7 @@ describe("evaluate_single_config() - prune gate at bayesian_iter = 0 (#38)", {
 
   it("labels the config a success, since no Bayesian stage was skipped", {
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result), "success")
 
   })
 
@@ -1066,8 +1074,7 @@ describe("evaluate_single_config() - prune gate at bayesian_iter = 0 (#38)", {
 
     ## The quality signal is kept apart from the status label, so fit() can
     ## warn at bayesian_iter = 0, where nothing is pruned.
-    expect_identical(result$below_prune_threshold, TRUE)
-    expect_identical(result$prune_threshold, 9999)
+    expect_identical(result$search$below_prune_threshold, TRUE)
 
   })
 
@@ -1077,8 +1084,7 @@ describe("evaluate_single_config() - prune gate at bayesian_iter = 0 (#38)", {
     ## prune = FALSE
     unpruned <- esc()
 
-    expect_identical(unpruned$below_prune_threshold, NA)
-    expect_identical(unpruned$prune_threshold, NA_real_)
+    expect_identical(unpruned$search$below_prune_threshold, NA)
 
   })
 
@@ -1134,15 +1140,15 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     result <- run(grid_size = 1)
 
     expect_true(bayes_ran)
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result), "success")
     expect_true(any(grepl(
       "The Bayesian search failed, so the hyperparameters were chosen from the grid alone",
-      result$warnings[[1]], fixed = TRUE
+      warnings_of(result), fixed = TRUE
     )))
 
     ## The row's record of the search: it failed before its first iteration
-    expect_identical(result$bayes_stop, "failed")
-    expect_identical(result$bayes_iter, 0L)
+    expect_identical(result$search$bayes_stop, "stopped_on_error")
+    expect_identical(result$search$bayes_iter, 0L)
 
     ## A substitution warning of the unit's, which evaluate() lifts to its log
     records <- attr(result, "unit_records")
@@ -1193,15 +1199,15 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
 
     result <- run(grid_size = 2)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result), "success")
     expect_identical(max(chosen_from$.iter), 1L)
 
     ## It began a second iteration, which failed, and kept the first
-    expect_identical(result$bayes_stop, "failed")
-    expect_identical(result$bayes_iter, 2L)
+    expect_identical(result$search$bayes_stop, "stopped_on_error")
+    expect_identical(result$search$bayes_iter, 2L)
     expect_true(any(grepl(
       "The Bayesian search stopped early, after 1 iteration, so the hyperparameters were chosen from those and the grid: the GP broke",
-      result$warnings[[1]], fixed = TRUE
+      warnings_of(result), fixed = TRUE
     )))
 
     records <- attr(result, "unit_records")
@@ -1287,8 +1293,8 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     }
 
     contained <- search(debug = FALSE)
-    expect_equal(contained$status, "success")
-    expect_true(any(grepl("The Bayesian search produced no results", contained$warnings[[1]], fixed = TRUE)))
+    expect_equal(status_of(contained), "success")
+    expect_true(any(grepl("The Bayesian search produced no results", warnings_of(contained), fixed = TRUE)))
 
     expect_error(search(debug = TRUE), "failed in every fold, and tune keeps no record of why: All models failed for:",
                  fixed = TRUE, class = "horizons_error_run")
@@ -1367,10 +1373,10 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
     ))
 
     ## Both iterations' candidates, beside the grid's three
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result), "success")
     expect_true(any(grepl(
       "2 of 5 candidates were left out of the choice of hyperparameters, not being scored on every fold by rmse.",
-      result$warnings[[1]], fixed = TRUE
+      warnings_of(result), fixed = TRUE
     )))
 
   })
@@ -1397,11 +1403,11 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
 
     result <- run(grid_size = 2)
 
-    expect_equal(result$status, "success")
-    expect_true(any(grepl("The Bayesian search failed", result$warnings[[1]], fixed = TRUE)))
+    expect_equal(status_of(result), "success")
+    expect_true(any(grepl("The Bayesian search failed", warnings_of(result), fixed = TRUE)))
     expect_true(any(grepl(
       "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse.",
-      result$warnings[[1]], fixed = TRUE
+      warnings_of(result), fixed = TRUE
     )))
 
   })
@@ -1427,8 +1433,8 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
 
     result <- run(grid_size = 2)
 
-    expect_equal(result$status, "success")
-    expect_true("the search warned" %in% result$warnings[[1]])
+    expect_equal(status_of(result), "success")
+    expect_true("the search warned" %in% warnings_of(result))
 
   })
 
@@ -1443,15 +1449,15 @@ describe("evaluate_single_config() - a Bayesian search that fails (#209)", {
 
     result <- run(grid_size = 2)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result), "success")
     expect_true(any(grepl(
       "The Bayesian search produced no results, so the hyperparameters were chosen from the grid alone.",
-      result$warnings[[1]], fixed = TRUE
+      warnings_of(result), fixed = TRUE
     )))
 
     ## Every iteration it was given began, and no error ended it
-    expect_identical(result$bayes_stop, "budget")
-    expect_identical(result$bayes_iter, 2L)
+    expect_identical(result$search$bayes_stop, "completed")
+    expect_identical(result$search$bayes_iter, 2L)
 
   })
 
@@ -1467,7 +1473,7 @@ describe("evaluate_single_config() - the Bayesian budget per tuned parameter", {
     asked <- list()
     local_mocked_bindings(bayes_search = function(..., initial, iter) {
       asked[[length(asked) + 1L]] <<- iter
-      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "budget")
+      list(results = initial, n_dropped = 0L, n_iter = 0L, stop = "completed")
     })
 
     setup <- make_eval_setup(n = 40, n_wn = 12)
@@ -1477,11 +1483,11 @@ describe("evaluate_single_config() - the Bayesian budget per tuned parameter", {
                                               bayesian_iter = 3, seed = 42L, isolate = FALSE))
     }
 
-    expect_identical(run("cubist")$status, "success")
+    expect_identical(status_of(run("cubist")), "success")
     expect_identical(asked[[1]], 28L)
 
     ## rf tunes two: 20 points less the grid
-    expect_identical(run("rf")$status, "success")
+    expect_identical(status_of(run("rf")), "success")
     expect_identical(asked[[2]], 18L)
 
   })
@@ -1521,9 +1527,9 @@ describe("evaluate_single_config() - the Bayesian search's stopping rule", {
   it("stops by the rule and records the iterations it began, and with FALSE runs every one", {
 
     stopped <- run_rf(1L, 20)
-    n_iter  <- stopped$row$bayes_iter
-    expect_identical(stopped$row$status, "success")
-    expect_identical(stopped$row$bayes_stop, "no_improve")
+    n_iter  <- stopped$row$search$bayes_iter
+    expect_identical(status_of(stopped$row), "success")
+    expect_identical(stopped$row$search$bayes_stop, "no_improve")
     expect_gte(n_iter, 1L)
     expect_lt(n_iter, 20L)
 
@@ -1533,17 +1539,17 @@ describe("evaluate_single_config() - the Bayesian search's stopping rule", {
 
     ## FALSE runs past where the limit stopped, to every iteration asked for
     full <- run_rf(FALSE, n_iter + 2L)
-    expect_identical(full$row$status, "success")
-    expect_identical(full$row$bayes_stop, "budget")
-    expect_identical(full$row$bayes_iter, n_iter + 2L)
+    expect_identical(status_of(full$row), "success")
+    expect_identical(full$row$search$bayes_stop, "completed")
+    expect_identical(full$row$search$bayes_iter, n_iter + 2L)
 
   })
 
   it("records no search on a row that ran none", {
 
     row <- esc()
-    expect_identical(row$bayes_iter, NA_integer_)
-    expect_identical(row$bayes_stop, NA_character_)
+    expect_identical(row$search$bayes_iter, NA_integer_)
+    expect_identical(row$search$bayes_stop, NA_character_)
 
   })
 
@@ -1561,9 +1567,9 @@ describe("evaluate_single_config() - the Bayesian search's stopping rule", {
       role_map = setup$role_map, grid_size = 2, bayesian_iter = 20, seed = 42L
     ))
 
-    expect_identical(row$status, "failed")
-    expect_identical(row$bayes_iter, 4L)
-    expect_identical(row$bayes_stop, "no_improve")
+    expect_identical(status_of(row), "failed")
+    expect_identical(row$search$bayes_iter, 4L)
+    expect_identical(row$search$bayes_stop, "no_improve")
 
   })
 
@@ -1598,10 +1604,11 @@ describe("evaluate_single_config() - each stage's failure exit", {
 
   expect_failed_at <- function(result, stage, cause) {
 
-    expect_equal(result$status, "failed")
-    expect_match(result$error_message, paste0("^", stage, " failed: "))
-    expect_match(result$error_message, cause, fixed = TRUE)
-    expect_true(all(is.na(unlist(result[c("rmse", "rpd", "cv_rmse", "cv_rpd")]))))
+    expect_equal(status_of(result), "failed")
+    expect_match(error_of(result), paste0("^", stage, " failed: "))
+    expect_match(error_of(result), cause, fixed = TRUE)
+    ## A reading that was not taken is not a row
+    for (table in c("metrics", "params", "candidates")) expect_identical(nrow(result[[table]]), 0L, label = table)
 
   }
 
@@ -1647,8 +1654,8 @@ describe("evaluate_single_config() - each stage's failure exit", {
     result <- run_on_shared()
 
     expect_failed_at(result, "Grid search", "the grid broke")
-    expect_identical(result$class, "simpleError")
-    expect_true(result$runtime_secs > 0)
+    expect_identical(error_note(result)$class, "simpleError")
+    expect_true(result$results$runtime_secs > 0)
 
   })
 
@@ -1691,7 +1698,7 @@ describe("evaluate_single_config() - each stage's failure exit", {
 
   it("names the cross-validated metrics when they cannot be read", {
 
-    local_mocked_bindings(cv_panel_at = function(...) stop("metrics unreadable"))
+    local_mocked_bindings(chosen_cv_rows = function(...) stop("metrics unreadable"))
 
     expect_failed_at(run_on_shared(), "Cross-validated metrics", "metrics unreadable")
 
@@ -1783,14 +1790,15 @@ describe("evaluate_single_config() - each stage's failure exit", {
 ## =========================================================================
 ## A run whose stages warn and whose test metrics cannot be computed
 ## =========================================================================
-## One run, read by four tests: every stage's warnings reach the row's log
-## (#96); test metrics that cannot be computed come back as six NAs; a CV
-## panel with two metrics NA names them on the row (the line for all six,
-## cv_na_line()'s other wording, is checked with cv_panel_at()); and tune's
-## parallel_over = "everything" is accepted (a refusal would fail the build,
-## and every test below with it). render_warning_log() shows five lines
-## besides pinned notes, most frequent first, and tune adds notes of its own,
-## so each stage's warning is raised ten times, more than any note can arrive.
+## One run, read by four tests: every stage's warnings reach the
+## configuration's notes (#96); test metrics that cannot be computed come
+## back as six NA readings; a CV metric left NA is named in a note (the line
+## for all six, cv_na_line()'s other wording, is checked on its own); and
+## tune's parallel_over = "everything" is accepted (a
+## refusal would fail the build, and every test below with it).
+## render_notes() shows five lines besides the package's notes, most
+## frequent first, and tune adds notes of its own, so each stage's warning
+## is raised ten times, more than any note can arrive.
 
 build_esc_mocked <- function() {
 
@@ -1838,9 +1846,10 @@ build_esc_mocked <- function() {
     },
     ## ccc undefined on a fold, as with constant predictions there; the
     ## other five covered every fold
-    cv_panel_at = function(...) {
-      tibble::tibble(cv_rmse = 0.7, cv_rrmse = 35, cv_rsq_trad = 0.4,
-                     cv_ccc = NA_real_, cv_rpd = 1.1, cv_mae = 0.6)
+    chosen_cv_rows = function(...) {
+      tibble::tibble(.metric   = c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"),
+                     .estimate = c(0.7, 35, 0.4, NA_real_, 1.1, 0.6),
+                     std_err   = c(0.1, 5, 0.1, NA_real_, 0.2, 0.1))
     }
   )
 
@@ -1855,37 +1864,39 @@ describe("evaluate_single_config() - a run on parallel_over = 'everything' whose
   it("carries every stage's warnings into the row's log (#96)", {
 
     result <- esc_mocked()$result
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result), "success")
 
     for (message in c("the recipe stage warned", "the model stage warned",
                       "the finalize stage warned", "the grid stage warned",
                       "the test-set stage warned")) {
-      expect_true(any(grepl(message, result$warnings[[1]], fixed = TRUE)), label = message)
+      expect_true(any(grepl(message, warnings_of(result), fixed = TRUE)), label = message)
     }
 
   })
 
-  it("reports all six test metrics as NA when they cannot be computed, and says why on the row", {
+  it("reports all six test metrics as NA readings when they cannot be computed, and says why in a note", {
 
     result <- esc_mocked()$result
-    expect_true(all(is.na(unlist(result[c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae")]))))
-    expect_true(all(vapply(result[c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae")],
-                           is.double, logical(1))))
+    test   <- result$metrics[result$metrics$set == "test", , drop = FALSE]
+
+    expect_identical(test$.metric, names(METRICS))
+    expect_identical(test$.estimate, rep(NA_real_, 6L))
+    expect_identical(result$notes$type[startsWith(result$notes$note, "The test-set metrics are NA")], "note")
     expect_true(
       "The test-set metrics are NA: 1 test row has both an observed value and a prediction, and they need two." %in%
-        result$warnings[[1]]
+        warnings_of(result)
     )
 
   })
 
-  it("names on the row the cross-validated metrics left NA at the selected parameters", {
+  it("names in a note the cross-validated metrics left NA at the selected parameters", {
 
     result <- esc_mocked()$result
 
-    expect_identical(result$cv_ccc, NA_real_)
+    expect_identical(metric_of(result, "ccc", "cv"), NA_real_)
     expect_true(paste0("Cross-validated ccc is NA: it could not be computed on every fold, ",
                        "and a cross-validated mean is kept only over every fold.") %in%
-                  result$warnings[[1]])
+                  warnings_of(result))
 
   })
 
@@ -1894,26 +1905,32 @@ describe("evaluate_single_config() - a run on parallel_over = 'everything' whose
 
 describe("evaluate_single_config() - warnings its caller caught outside the unit", {
 
-  it("renders them with the row's own, deduplicated and capped as one list (#96)", {
+  it("keeps them in its notes with its own, deduplicated, and the tree's lines capped (#96)", {
 
-    ## The configuration fails at once, so the row's warnings are the
-    ## caller's alone: seven distinct, one of them twice
+    ## The configuration fails at once, so its warnings are the caller's
+    ## alone: seven distinct, one of them twice
     setup <- make_eval_setup()
     local_mocked_bindings(build_recipe = function(...) stop("no recipe"))
 
-    outside <- c(rep("A package warned while it loaded.", 2),
-                 paste("Another package warned:", c("alpha", "beta", "gamma", "delta", "epsilon", "zeta")))
+    outside <- text_records(c(rep("A package warned while it loaded.", 2),
+                              paste("Another package warned:", c("alpha", "beta", "gamma", "delta", "epsilon",
+                                                                  "zeta"))))
 
     row <- evaluate_single_config(config_row = make_eval_config(), split = setup$split,
                                   cv_folds = setup$folds, role_map = setup$role_map,
                                   seed = 42L, outside_warnings = outside)
 
-    expect_identical(row$status, "failed")
-    expect_identical(row$warnings[[1]], c(
+    expect_identical(status_of(row), "failed")
+    expect_identical(warnings_of(row), c(
       "A package warned while it loaded.",
       paste("Another package warned:", c("alpha", "beta", "gamma", "delta")),
       "2 more distinct warnings not shown."
     ))
+
+    ## The notes hold every one, with its count
+    warned <- row$notes[row$notes$type == "warning", , drop = FALSE]
+    expect_identical(nrow(warned), 7L)
+    expect_identical(warned$n, c(2L, rep(1L, 6L)))
 
   })
 
@@ -1968,8 +1985,10 @@ describe("evaluate_single_config() - the stages' units", {
       seed          = 42L
     ))
 
-    cols <- c("rmse", "rpd", "cv_rmse", "cv_rpd")
-    expect_identical(result[cols], esc()[cols])
+    readings <- function(x) {
+      c(metric_of(x, "rmse"), metric_of(x, "rpd"), metric_of(x, "rmse", "cv"), metric_of(x, "rpd", "cv"))
+    }
+    expect_identical(readings(result), readings(esc()))
 
   })
 
@@ -2004,7 +2023,7 @@ describe("evaluate_single_config() - the stages' units", {
                                    .rng_normal_kind = "Inversion", .rng_sample_kind = "Rejection",
                                    get(".Random.seed", envir = globalenv()))
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result), "success")
     expect_false(is.null(at_search))
     expect_identical(at_search, pinned)
     expect_identical(args$control$seed, bayes_seed)
@@ -2043,7 +2062,7 @@ describe("evaluate_single_config() - the stages' units", {
     }
     started <- function(name) any(vapply(starts, identical, logical(1), pinned(name)))
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result), "success")
 
     for (unit in c(setup$folds$id, "training")) {
       expect_true(started(c("evaluate", "prep", "raw", "pca", unit)), label = unit)
@@ -2088,8 +2107,8 @@ describe("evaluate_single_config() - run time", {
       .package = "base"
     )
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$runtime_secs, 90)
+    expect_identical(status_of(result), "failed")
+    expect_identical(result$results$runtime_secs, 90)
 
   })
 
@@ -2225,10 +2244,10 @@ describe("evaluate_single_config() - the warnings of the chosen candidate (#109)
 
     result <- run_fixed_grid()
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params[[1]]$mtry, 2L)
-    expect_false(any(grepl("columns were requested", result$warnings[[1]], fixed = TRUE)))
-    expect_true(any(grepl("Non-positive values in selected variable", result$warnings[[1]], fixed = TRUE)))
+    expect_identical(status_of(result), "success")
+    expect_identical(chosen_params(result)$mtry, 2)
+    expect_false(any(grepl("columns were requested", warnings_of(result), fixed = TRUE)))
+    expect_true(any(grepl("Non-positive values in selected variable", warnings_of(result), fixed = TRUE)))
 
   })
 
@@ -2238,10 +2257,10 @@ describe("evaluate_single_config() - the warnings of the chosen candidate (#109)
       stop("tune's grid schedule has no model_stage column", call. = FALSE)
     })
 
-    expect_identical(result$status, "success")
-    expect_true(any(grepl("columns were requested", result$warnings[[1]], fixed = TRUE)))
+    expect_identical(status_of(result), "success")
+    expect_true(any(grepl("columns were requested", warnings_of(result), fixed = TRUE)))
     expect_true(paste0("The warnings of every grid candidate are shown, not only the chosen one's: ",
-                       "tune's grid schedule has no model_stage column.") %in% result$warnings[[1]])
+                       "tune's grid schedule has no model_stage column.") %in% warnings_of(result))
 
   })
 
@@ -2347,10 +2366,10 @@ describe("evaluate_single_config() - a search space that fits the budget", {
     ## num_comp takes 4 values against a budget of 2 + 3
     got <- run_plsr(make_eval_setup(n = 60, n_wn = 12))
 
-    expect_identical(got$row$status, "success")
+    expect_identical(status_of(got$row), "success")
     expect_identical(got$grid$num_comp, 1:4)
     expect_false(got$bayes)
-    expect_false(any(grepl("Bayesian", got$row$warnings[[1]], fixed = TRUE)))
+    expect_false(any(grepl("Bayesian", warnings_of(got$row), fixed = TRUE)))
 
     records <- attr(got$row, "unit_records")
     expect_false(any(startsWith(records$class, "horizons_warning_")))
@@ -2369,9 +2388,9 @@ describe("evaluate_single_config() - a search space that fits the budget", {
       role_map = setup$role_map, seed = 42L
     ))
 
-    expect_identical(row$status, "success")
-    expect_identical(row$bayes_iter, NA_integer_)
-    expect_true(row$best_params[[1]]$num_comp %in% 1:30)
+    expect_identical(status_of(row), "success")
+    expect_identical(row$search$bayes_iter, NA_integer_)
+    expect_true(chosen_params(row)$num_comp %in% 1:30)
 
   })
 
@@ -2383,7 +2402,7 @@ describe("evaluate_single_config() - a search space that fits the budget", {
     local_mocked_bindings(BAYES_POINTS_PER_PARAM = 0L)
     got <- run_plsr(make_eval_setup(n = 60, n_wn = 12), model = "rf", bayesian_iter = 1)
 
-    expect_identical(got$row$status, "success")
+    expect_identical(status_of(got$row), "success")
     expect_identical(nrow(got$grid), 2L)
     expect_true(got$bayes)
 
@@ -2397,10 +2416,10 @@ describe("evaluate_single_config() - a search space that fits the budget", {
     got <- run_plsr(make_eval_setup(n = 60, n_wn = 12), model = "rf", bayesian_iter = 3,
                     tune_ranges = list(min_n = c(2, 5)))
 
-    expect_identical(got$row$status, "success")
+    expect_identical(status_of(got$row), "success")
     expect_identical(nrow(got$grid), 16L)
     expect_false(got$bayes)
-    expect_identical(got$row$bayes_iter, NA_integer_)
+    expect_identical(got$row$search$bayes_iter, NA_integer_)
 
   })
 
@@ -2443,9 +2462,9 @@ describe("evaluate_single_config() - a PLS config", {
     ))
 
     expect_identical(degenerate, nrow(setup$folds))
-    expect_identical(row$status, "success")
-    expect_identical(row$best_params[[1]]$num_comp, 1L)
-    expect_false(any(grepl("candidate", row$warnings[[1]], fixed = TRUE)))
+    expect_identical(status_of(row), "success")
+    expect_identical(chosen_params(row)$num_comp, 1)
+    expect_false(any(grepl("candidate", warnings_of(row), fixed = TRUE)))
 
     cm <- tune::collect_metrics(seen$result)
     cm <- cm[cm$.metric == "rmse", ]
@@ -2529,10 +2548,10 @@ describe("evaluate_single_config() - the ranges searched (tune_ranges)", {
 
     got <- run_cubist(list(committees = c(1, 8)))
 
-    expect_identical(got$row$status, "success")
+    expect_identical(status_of(got$row), "success")
     expect_true(all(got$grid >= 1 & got$grid <= 8))
     expect_true(all(got$searched >= 1 & got$searched <= 8))
-    expect_lte(got$row$best_params[[1]]$committees, 8)
+    expect_lte(chosen_params(got$row)$committees, 8)
 
   })
 
@@ -2540,7 +2559,7 @@ describe("evaluate_single_config() - the ranges searched (tune_ranges)", {
 
     got <- run_cubist(TUNE_RANGES)
 
-    expect_identical(got$row$status, "success")
+    expect_identical(status_of(got$row), "success")
     expect_true(all(got$grid <= 25))
     expect_true(all(got$searched <= 25))
 
@@ -2568,9 +2587,9 @@ describe("evaluate_single_config() - the ranges searched (tune_ranges)", {
                                   bayesian_iter = 0, tune_ranges = list(num_comp = c(10, 30)),
                                   seed = 42L)
 
-    expect_identical(row$status, "failed")
-    expect_match(row$error_message, "Parameter finalization")
-    expect_match(row$error_message, "num_comp.* range 10 to 30 holds no value the data can fit: at most 4")
+    expect_identical(status_of(row), "failed")
+    expect_match(error_of(row), "Parameter finalization")
+    expect_match(error_of(row), "num_comp.* range 10 to 30 holds no value the data can fit: at most 4")
 
   })
 
@@ -2615,17 +2634,17 @@ describe("evaluate_single_config() - a PLS row's warnings when one fit serves ev
 
     row <- run_capped(2L)
 
-    expect_identical(row$status, "success")
-    expect_false(any(grepl("PLS fitted", row$warnings[[1]], fixed = TRUE)))
+    expect_identical(status_of(row), "success")
+    expect_false(any(grepl("PLS fitted", warnings_of(row), fixed = TRUE)))
 
   })
 
   it("says once, for the chosen count, which folds could not hold it", {
 
     row   <- run_capped(10L)
-    lines <- row$warnings[[1]][grepl("PLS fitted", row$warnings[[1]], fixed = TRUE)]
+    lines <- warnings_of(row)[grepl("PLS fitted", warnings_of(row), fixed = TRUE)]
 
-    expect_identical(row$status, "success")
+    expect_identical(status_of(row), "success")
     expect_true(any(grepl("PLS fitted 8 components, not the 10 asked for: .*3 of 3 folds", lines)))
     expect_false(any(grepl("the 12 asked for", lines, fixed = TRUE)))
 
@@ -2694,10 +2713,10 @@ describe("evaluate_single_config() - the bounds every fold's prep sets", {
       ## over it silently
       expect_gt(got$training, 3L, label = model)
       expect_equal(range_of(got$param_info, id)[2], 3, label = model)
-      expect_identical(got$row$status, "success", label = model)
+      expect_identical(status_of(got$row), "success", label = model)
       expect_false(any(grepl("left out of the choice|columns were requested|feature_fraction",
-                             got$row$warnings[[1]])), label = model)
-      expect_lte(got$row$best_params[[1]][[id]], 3, label = model)
+                             warnings_of(got$row))), label = model)
+      expect_lte(chosen_params(got$row)[[id]], 3, label = model)
 
     }
 
@@ -2729,11 +2748,11 @@ describe("evaluate_single_config() - the bounds every fold's prep sets", {
     row <- mlp_row(20)
 
     expect_equal(range_of(seen$param_info, "hidden_units"), c(1, 4))
-    expect_identical(row$status, "success")
-    expect_false(any(grepl("left out of the choice", row$warnings[[1]], fixed = TRUE)))
+    expect_identical(status_of(row), "success")
+    expect_false(any(grepl("left out of the choice", warnings_of(row), fixed = TRUE)))
 
     note <- "The weight budget capped hidden_units at 4, below the range's 10: a network of more units on 2 predictors holds more than 20 weights."
-    expect_true(any(grepl(note, row$warnings[[1]], fixed = TRUE)))
+    expect_true(any(grepl(note, warnings_of(row), fixed = TRUE)))
 
     ## and its unit records it as a note, for the verb's log
     records <- attr(row, "unit_records")
@@ -2743,8 +2762,8 @@ describe("evaluate_single_config() - the bounds every fold's prep sets", {
     row <- mlp_row(Inf)
 
     expect_equal(range_of(seen$param_info, "hidden_units"), c(1, 10))
-    expect_identical(row$status, "success")
-    expect_false(any(grepl("weight budget", row$warnings[[1]], fixed = TRUE)))
+    expect_identical(status_of(row), "success")
+    expect_false(any(grepl("weight budget", warnings_of(row), fixed = TRUE)))
 
   })
 
@@ -2802,10 +2821,10 @@ describe("evaluate_single_config() - the final fit selects what the bounds were 
 
       got <- run_selection("rf", selection)
 
-      expect_identical(got$row$status, "success", label = selection)
+      expect_identical(status_of(got$row), "success", label = selection)
       expect_gt(length(got$training), 0L)
       expect_setequal(got$final, got$training)
-      expect_false(any(grepl("(test set)", got$row$warnings[[1]], fixed = TRUE)), label = selection)
+      expect_false(any(grepl("(test set)", warnings_of(got$row), fixed = TRUE)), label = selection)
 
     }
 
@@ -2819,8 +2838,8 @@ describe("evaluate_single_config() - the final fit selects what the bounds were 
 
     got <- run_selection("lightgbm", "boruta", tune_ranges = list(mtry = c(7, 10)))
 
-    expect_identical(got$row$status, "success")
-    expect_identical(got$row$best_params[[1]]$mtry, 7L)
+    expect_identical(status_of(got$row), "success")
+    expect_identical(chosen_params(got$row)$mtry, 7)
     expect_gte(length(got$final), 7L)
 
   })
@@ -2857,7 +2876,7 @@ describe("evaluate_single_config() - a selection step's warning comes from the f
       rec <- attr(result, "unit_records")
       hit <- rec[rec$type == "warning" & rec$class == "horizons_warning_substitution", , drop = FALSE]
 
-      expect_identical(result$status, "success", label = model)
+      expect_identical(status_of(result), "success", label = model)
       expect_identical(nrow(hit), 1L, label = model)
       expect_identical(hit$step, "selection_record", label = model)
       expect_match(hit$message, "Boruta rejected all", fixed = TRUE, label = model)
@@ -2932,7 +2951,7 @@ describe("evaluate_single_config() - each fold's recipe prepped once", {
     setup <- make_eval_setup(n = 60, n_wn = 30)
     got   <- grid_as_before(make_eval_config(model = "elastic_net", feature_selection = "pca"), setup)
 
-    expect_identical(got$row$status, "success")
+    expect_identical(status_of(got$row), "success")
     expect_identical(got$now, got$before)
 
   })
@@ -2947,7 +2966,7 @@ describe("evaluate_single_config() - each fold's recipe prepped once", {
 
       got <- grid_as_before(make_eval_config(model = "elastic_net", feature_selection = selection), setup)
 
-      expect_identical(got$row$status, "success", label = selection)
+      expect_identical(status_of(got$row), "success", label = selection)
       expect_identical(got$now, got$before, label = selection)
 
     }
@@ -2961,7 +2980,7 @@ describe("evaluate_single_config() - each fold's recipe prepped once", {
 
     got <- grid_as_before(make_eval_config(model = "elastic_net", transformation = "log"), setup)
 
-    expect_identical(got$row$status, "success")
+    expect_identical(status_of(got$row), "success")
     expect_identical(got$now, got$before)
 
     for (i in seq_len(nrow(setup$folds))) {
@@ -2997,7 +3016,7 @@ describe("evaluate_single_config() - each fold's recipe prepped once", {
       seed          = 42L
     )
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result), "success")
     expect_identical(preps, nrow(setup$folds) + 2L)
 
   })
@@ -3032,7 +3051,7 @@ describe("evaluate_single_config() - each fold's recipe prepped once", {
         seed          = 42L
       )
 
-      expect_identical(result$status, "success", label = model)
+      expect_identical(status_of(result), "success", label = model)
 
     }
 
