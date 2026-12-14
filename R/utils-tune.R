@@ -1076,24 +1076,51 @@ complete_configs <- function(results, metric, n_folds) {
 #' @description
 #' The messages name the metric, whichever it is, and say why for the
 #' metrics that can be undefined on a fold the fit made predictions on:
-#' `ccc`, `rsq_trad` and `rrmse`. `rmse` is missing on a fold only when the
-#' fit made no predictions there, which needs no reason.
+#' `ccc`, `rsq_trad` and `rrmse`. `rmse` is missing on a fold when the fit
+#' made no predictions there, which needs no reason, and is not finite on
+#' one where a back-transformed prediction overflowed ([overflowed()]), as
+#' `rrmse` and `mae` then are: for those three the words name the overflow.
 #'
 #' @param metric Character(1). The metric the candidates are compared on.
+#' @param overflowed Logical(1). Whether a candidate the words are about has
+#'   an infinite `rmse` on a fold ([overflowed()]).
 #' @return List with `scored` (`"scored on every fold by <metric>"`) and
 #'   `why` (Character(1), or `NULL`).
 #' @keywords internal
 #' @noRd
-fold_rule_words <- function(metric) {
+fold_rule_words <- function(metric, overflowed = FALSE) {
 
   list(
     scored = paste0("scored on every fold by ", metric),
-    why    = switch(metric,
-      ccc      = "ccc is undefined on a fold whose predictions or measured values are all the same",
-      rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same",
-      rrmse    = "rrmse is undefined on a fold whose measured values average 0"
-    )
+    why    = if (overflowed && metric %in% c("rmse", "rrmse", "mae")) {
+      paste0(metric, " is not finite on a fold where a back-transformed prediction overflowed")
+    } else {
+      switch(metric,
+        ccc      = "ccc is undefined on a fold whose predictions or measured values are all the same",
+        rsq_trad = "rsq_trad is undefined on a fold whose measured values are all the same",
+        rrmse    = "rrmse is undefined on a fold whose measured values average 0"
+      )
+    }
   )
+
+}
+
+#' Whether a candidate's back-transformed prediction overflowed on a fold
+#'
+#' @description
+#' The measured values are finite, so `rmse` is infinite on a fold only where
+#' a prediction is: a log or square-root back-transform overflowed, which a
+#' finite upper `outcome_range` prevents by clamping it. A fold the fit made
+#' no predictions on has `rmse` `NA` instead, which is not this.
+#'
+#' @param per_fold `tune::collect_metrics(summarize = FALSE)`'s table.
+#' @param configs Character: the `.config`s of the candidates to look at.
+#' @return Logical(1).
+#' @keywords internal
+#' @noRd
+overflowed <- function(per_fold, configs) {
+
+  any(is.infinite(per_fold$.estimate[per_fold$.metric == "rmse" & per_fold$.config %in% configs]))
 
 }
 
@@ -1114,7 +1141,8 @@ fold_rule_words <- function(metric) {
 #' @noRd
 abort_none_complete <- function(results, metric, what, call = rlang::caller_env()) {
 
-  words <- fold_rule_words(metric)
+  per_fold <- tune::collect_metrics(results, summarize = FALSE)
+  words    <- fold_rule_words(metric, overflowed(per_fold, per_fold$.config))
 
   abort_tune_failure(results,
                      paste0("no ", what, " was ", words$scored, if (!is.null(words$why)) paste0(": ", words$why)),
@@ -1128,11 +1156,13 @@ abort_none_complete <- function(results, metric, what, call = rlang::caller_env(
 #' tune's own order and tie rule, as `tune::select_best()` applies them
 #' (`tune::show_best()` with every candidate), restricted to the candidates
 #' with `metric` on every fold ([complete_configs()]). Under `debug` a
-#' candidate a fit made no predictions for on some fold (`rmse` missing
+#' candidate a fit made no predictions for on some fold (`rmse` `NA`
 #' there) stops the call rather than being left out, since leaving it out
 #' is containment. A candidate that lacks `metric` on a fold it was scored
-#' on (`ccc` on a fold whose predictions are constant) is left out under
-#' `debug` too: that is the fold rule, not a failure.
+#' on (`ccc` on a fold whose predictions are constant), or whose `rmse` is
+#' not finite there (a back-transformed prediction overflowed), is left out
+#' under `debug` too: that is the fold rule, not a failure, and there is no
+#' error to show.
 #'
 #' @param results A tune result (grid or Bayesian).
 #' @param metric Character(1). The metric to order by, in its own direction,
@@ -1146,9 +1176,13 @@ rank_complete <- function(results, metric, n_folds, debug = FALSE) {
 
   if (debug) {
 
-    scored <- unique(config_metrics(results)$.config)
+    ## Each candidate's folds with an rmse at all, finite or not
+    per_fold  <- tune::collect_metrics(results, summarize = FALSE)
+    has_rmse  <- per_fold$.metric == "rmse" & !is.na(per_fold$.estimate)
+    folds     <- split(resample_ids(per_fold)[has_rmse], per_fold$.config[has_rmse])
+    predicted <- names(folds)[lengths(lapply(folds, unique)) == n_folds]
 
-    if (!all(scored %in% complete_configs(results, "rmse", n_folds))) {
+    if (!all(unique(per_fold$.config) %in% predicted)) {
 
       abort_tune_failure(results, paste0("a candidate was not ", fold_rule_words("rmse")$scored))
 
@@ -1220,13 +1254,14 @@ incomplete_note <- function(results, metric, n_folds, n_grid, n_dropped = 0L) {
   }
   n_unscored <- max(as.integer(n_grid) - length(in_grid), 0L) + n_dropped
 
-  n_out <- length(setdiff(all, complete_configs(results, metric, n_folds))) + n_unscored
-  n_all <- length(all) + n_unscored
+  left_out <- setdiff(all, complete_configs(results, metric, n_folds))
+  n_out    <- length(left_out) + n_unscored
+  n_all    <- length(all) + n_unscored
 
   if (n_out == 0) return(NULL)
 
   cause <- tune_failure_cause(results)
-  words <- fold_rule_words(metric)
+  words <- fold_rule_words(metric, overflowed(per_fold, left_out))
 
   paste0(n_out, " of ", n_all, " candidate", if (n_all != 1) "s",
          if (n_out == 1) " was" else " were",

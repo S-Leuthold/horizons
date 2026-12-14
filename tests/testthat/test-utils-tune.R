@@ -56,8 +56,9 @@ describe("fold_warning_records()", {
   it("keeps each group's location and the folds that raised it", {
 
     recs <- fold_warning_records(list(
-      tibble::tibble(cause = "a step warned", where = "`step_foo()`", fold = "Fold1"),
-      tibble::tibble(cause = c("a step warned", "another"), where = c("`step_foo()`", NA), fold = "Fold3")
+      tibble::tibble(cause = "a step warned", where = "`step_foo()`", class = "simpleWarning", fold = "Fold1"),
+      tibble::tibble(cause = c("a step warned", "another"), where = c("`step_foo()`", NA), class = "simpleWarning",
+                     fold = "Fold3")
     ), 3L)
 
     expect_identical(recs$cause, c("a step warned", "another"))
@@ -156,6 +157,104 @@ describe("summarise_warning_records()", {
     expect_identical(recs$class, c("first_warning", NA))
     expect_identical(recs$type, c("warning", "warning"))
     expect_identical(text_records("a line", pinned = TRUE)$type, "note")
+
+  })
+
+})
+
+## ---------------------------------------------------------------------------
+## A prediction that overflowed its back-transform on a fold
+## ---------------------------------------------------------------------------
+## A log or square-root back-transform that overflows gives an infinite
+## prediction, so rmse, rrmse and mae are infinite on that fold; a fold with
+## no predictions has them NA. The per-fold metrics of a real tune result are
+## edited by hand.
+
+describe("the fold rule on a fold whose rmse is not finite", {
+
+  set.seed(4903)
+  d <- tibble::tibble(x1 = stats::rnorm(40), x2 = stats::rnorm(40))
+  d$y <- 1 + 2 * d$x1 + stats::rnorm(40, sd = 0.3)
+  folds <- rsample::vfold_cv(d, v = 3)
+
+  wf <- workflows::workflow() |>
+    workflows::add_recipe(recipes::recipe(y ~ ., d)) |>
+    workflows::add_model(parsnip::rand_forest(mtry = tune::tune(), trees = 50) |>
+                           parsnip::set_engine("ranger") |>
+                           parsnip::set_mode("regression"))
+
+  ps <- dials::finalize(workflows::extract_parameter_set_dials(wf), d[, 1:2])
+
+  set.seed(4904)
+  tr <- tune::tune_grid(wf, folds, grid = 2, param_info = ps, metrics = tuning_metric_set("none"))
+
+  by_rmse   <- tune::show_best(tr, metric = "rmse", n = Inf)$.config
+  tune_fold <- tune::collect_metrics(tr, summarize = FALSE)
+
+  ## The per-fold metrics with `metrics` of the candidates `configs` set to
+  ## `value` on Fold1, read by every caller for the calling test
+  local_fold_values <- function(configs, metrics, value, .env = parent.frame()) {
+    per_fold <- tune_fold
+    hit      <- per_fold$.config %in% configs & per_fold$id == "Fold1" & per_fold$.metric %in% metrics
+    per_fold$.estimate[hit] <- value
+    real_metrics <- tune::collect_metrics
+    testthat::local_mocked_bindings(collect_metrics = function(x, ..., summarize = TRUE) {
+      if (summarize) real_metrics(x, ...) else per_fold
+    }, .package = "tune", .env = .env)
+  }
+
+  overflow <- c("rmse", "rrmse", "mae")
+
+  it("names the overflow when a candidate left out has an infinite rmse on a fold, and gives no reason when it is NA", {
+
+    local_fold_values(by_rmse[1], overflow, Inf)
+
+    expect_identical(
+      incomplete_note(tr, "rmse", 3L, n_grid = 2L),
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse (rmse is not finite on a fold where a back-transformed prediction overflowed)."
+    )
+    expect_identical(select_complete(tr, "rmse", 3L)$.config, by_rmse[2])
+
+    ## With every candidate overflowed there is none to choose, and the
+    ## failure says why
+    local_fold_values(by_rmse, overflow, Inf)
+    err <- expect_error(abort_none_complete(tr, "rmse", "grid candidate"), class = "horizons_error_run")
+    expect_match(conditionMessage(err),
+                 "no grid candidate was scored on every fold by rmse: rmse is not finite on a fold where a back-transformed prediction overflowed",
+                 fixed = TRUE)
+
+    ## A fold with no predictions is not an overflow
+    local_fold_values(by_rmse[1], overflow, NA_real_)
+    expect_identical(
+      incomplete_note(tr, "rmse", 3L, n_grid = 2L),
+      "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse."
+    )
+
+  })
+
+  it("names the overflow under mae and rrmse as the choosing metric too", {
+
+    local_fold_values(by_rmse[1], overflow, Inf)
+
+    for (m in c("mae", "rrmse")) {
+      expect_identical(
+        incomplete_note(tr, m, 3L, n_grid = 2L),
+        paste0("1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by ",
+               m, " (", m, " is not finite on a fold where a back-transformed prediction overflowed)."),
+        info = m
+      )
+    }
+
+  })
+
+  it("under debug, leaves out a candidate whose rmse is infinite on a fold and goes on, and stops for one with no rmse there", {
+
+    local_fold_values(by_rmse[1], overflow, Inf)
+    expect_identical(rank_complete(tr, "rmse", 3L, debug = TRUE)$.config, by_rmse[2])
+
+    local_fold_values(by_rmse[1], overflow, NA_real_)
+    err <- expect_error(rank_complete(tr, "rmse", 3L, debug = TRUE), class = "horizons_error_run")
+    expect_match(conditionMessage(err), "a candidate was not scored on every fold by rmse", fixed = TRUE)
 
   })
 
