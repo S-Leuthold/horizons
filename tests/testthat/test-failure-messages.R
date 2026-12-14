@@ -726,7 +726,8 @@ describe("evaluate_single_config() fails a configuration whose final fit fails (
     expect_identical(error_of(result),
                      "Recipe preparation failed: boom on the full training set (in `step_mutate()`)")
     expect_identical(error_note(result)$class, "simpleError")
-    expect_true(all(is.na(unlist(result[c("rmse", "rpd", "cv_rmse", "cv_rpd")]))))
+    expect_true(all(is.na(c(metric_of(result, "rmse"), metric_of(result, "rpd"),
+                            metric_of(result, "rmse", "cv"), metric_of(result, "rpd", "cv")))))
 
   })
 

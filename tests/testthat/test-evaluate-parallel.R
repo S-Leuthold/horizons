@@ -3413,8 +3413,8 @@ describe("evaluate() - results are identical across axes", {
     expect_identical(par_result$evaluation$workers, 2L)
     expect_equal(scored_tables(par_result),
                  scored_tables(seq_result))
-    expect_equal(par_result$evaluation$results$best_params,
-                 seq_result$evaluation$results$best_params)
+    expect_equal(flat_results(par_result$evaluation)$best_params,
+                 flat_results(seq_result$evaluation)$best_params)
 
   })
 
@@ -3439,8 +3439,8 @@ describe("evaluate() - results are identical across axes", {
     expect_identical(par_result$evaluation$layout$width, 1L)
     expect_equal(scored_tables(par_result),
                  scored_tables(seq_result))
-    expect_equal(par_result$evaluation$results$best_params,
-                 seq_result$evaluation$results$best_params)
+    expect_equal(flat_results(par_result$evaluation)$best_params,
+                 flat_results(seq_result$evaluation)$best_params)
 
   })
 

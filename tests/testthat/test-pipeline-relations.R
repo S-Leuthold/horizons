@@ -651,8 +651,9 @@ describe("relations - noise at rounding scale", {
 
     ## Every fit asked for 5 or more components stopped at the 2 the spectra
     ## hold, and recovered the outcome to rounding
-    for (results in list(exact_results, rounded_results)) {
-      expect_match(paste(unlist(results$warnings), collapse = "\n"), "PLS fitted 2 components", fixed = TRUE)
+    for (evaluation in list(exact$evaluation, rounded$evaluation)) {
+      lines <- unlist(lapply(evaluation$results$config_id, function(id) warnings_of(evaluation, id)))
+      expect_match(paste(lines, collapse = "\n"), "PLS fitted 2 components", fixed = TRUE)
     }
     expect_lt(exact_results$rmse, 1e-8 * sd_y)
 

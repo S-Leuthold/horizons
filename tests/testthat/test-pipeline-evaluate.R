@@ -2028,8 +2028,7 @@ describe("evaluate() - no window method across a gap in the axis", {
     err <- testthat::with_mocked_bindings(
       evaluate_single_config = function(...) {
         ran <<- ran + 1L
-        tibble::tibble(config_id = list(...)$config_row$config_id,
-                       status = "failed", error_message = "mocked")
+        failed_slice(list(...)$config_row$config_id, "SOC", "mocked")
       },
       tryCatch(suppressWarnings(evaluate(obj, seed = 42L)), error = function(e) e),
       .package = "horizons"
@@ -5357,10 +5356,10 @@ describe("evaluate() - each fold's prep built once per run", {
 
     template <- ev60()$evaluation$results[1, ]
     failing  <- function(config_row, ...) {
-      row <- mock_eval_row(template, config_row$config_id, "failed",
-                           error = "Recipe building failed: no recipe at 42 rows")
-      row$class <- "simpleError"
-      row
+      slice <- mock_eval_row(template, config_row$config_id, "failed",
+                             error = "Recipe building failed: no recipe at 42 rows")
+      slice$notes$class[slice$notes$type == "error"] <- "simpleError"
+      slice
     }
     preps_in <- function(dir) list.files(file.path(dir, "tmp"), pattern = "^fold-")
 

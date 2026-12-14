@@ -1613,7 +1613,8 @@ describe("evaluate_single_config() - each stage's failure exit", {
     expect_equal(status_of(result), "failed")
     expect_match(error_of(result), paste0("^", stage, " failed: "))
     expect_match(error_of(result), cause, fixed = TRUE)
-    expect_true(all(is.na(unlist(result[c("rmse", "rpd", "cv_rmse", "cv_rpd")]))))
+    expect_true(all(is.na(c(metric_of(result, "rmse"), metric_of(result, "rpd"),
+                            metric_of(result, "rmse", "cv"), metric_of(result, "rpd", "cv")))))
 
   }
 
@@ -1990,8 +1991,10 @@ describe("evaluate_single_config() - the stages' units", {
       seed          = 42L
     ))
 
-    cols <- c("rmse", "rpd", "cv_rmse", "cv_rpd")
-    expect_identical(result[cols], esc()[cols])
+    readings <- function(x) {
+      c(metric_of(x, "rmse"), metric_of(x, "rpd"), metric_of(x, "rmse", "cv"), metric_of(x, "rpd", "cv"))
+    }
+    expect_identical(readings(result), readings(esc()))
 
   })
 

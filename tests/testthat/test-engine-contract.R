@@ -455,8 +455,9 @@ describe("the engine contract: (c) a fresh daemon", {
       ## engine with parsnip only once loaded.
       res <- with_deadline(horizons:::run_isolated(quote({
         before <- intersect(packages, loadedNamespaces())
-        row    <- suppressWarnings(horizons:::evaluate_config_worker(1L, payload_path))
-        list(before = before, status = row$status, error = row$error_message)
+        slice  <- suppressWarnings(horizons:::evaluate_config_worker(1L, payload_path))
+        list(before = before, status = slice$results$status,
+             error = horizons:::config_errors(slice)$error_message)
       }), args = list(packages = MODEL_SPECS[[model]]$packages, payload_path = worker_payload_file(shared)),
       what = paste("a", model, "worker")), 120)
 
