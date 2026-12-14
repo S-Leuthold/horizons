@@ -417,7 +417,7 @@ resume_hint <- function(results, output_dir) {
       c("i" = "The configurations finished are checkpointed in {.path {output_dir}}; calling {.fn {verb}} again with it resumes from them.")
     },
     if (n_finished(results) > 0) {
-      c("i" = "The rows finished so far are in this error's {.field results} field.")
+      c("i" = "What {.fn {verb}} finished so far is in this error's {.field results} field.")
     }
   )
 

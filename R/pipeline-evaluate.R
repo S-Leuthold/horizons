@@ -2555,7 +2555,7 @@ abort_output_write <- function(path, reason, results, call = rlang::caller_env()
   abort_horizons(c(
     "{.fn evaluate} could not write to {.path {dir}}, so the run cannot go on.",
     "x" = "{name}: {reason}",
-    "i" = "The tables of the configurations finished so far are in this error's {.field results} field.",
+    "i" = "What {.fn evaluate} finished so far is in this error's {.field results} field.",
     "i" = "Make {.path {dir}} writable, or set another {.code control_horizons(output_dir = )}."
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 
@@ -2796,9 +2796,9 @@ abort_breaker_trip <- function(breaker,
     "The first {n_failed} {units} to run all failed the same way{across}, so {.fn {verb}} stopped rather than run the other {n_left}.",
     "x" = "{cause}",
     "i" = if (checkpoints) {
-      "Their rows are in this error's {.field results} field and were not checkpointed, so a run after the fix evaluates them."
+      "They are in this error's {.field results} field and were not checkpointed, so a run after the fix evaluates them."
     } else {
-      "Their rows are in this error's {.field results} field."
+      "They are in this error's {.field results} field."
     },
     "i" = "To run every one anyway, use {.code control_horizons(breaker = FALSE)}; to see the first failure's backtrace, {.code control_horizons(debug = TRUE)}."
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)

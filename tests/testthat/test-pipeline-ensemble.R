@@ -689,7 +689,7 @@ describe("ensemble() - the meta-learner as one unit", {
     ## ensemble() has no rows before its meta-learner is built, so it
     ## carries none and promises none
     expect_null(err$results)
-    expect_no_match(conditionMessage(err), "rows finished so far", fixed = TRUE)
+    expect_no_match(conditionMessage(err), "finished so far", fixed = TRUE)
 
   })
 

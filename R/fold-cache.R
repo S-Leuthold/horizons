@@ -1149,7 +1149,7 @@ abort_fold_entry_unread <- function(path, reason, results, verb = "evaluate", ca
   abort_horizons(c(
     "{.fn {verb}} could not read a fold preparation it wrote to {.path {dir}}, so the run cannot go on.",
     "x" = "{name}: {reason}",
-    "i" = "The rows finished so far are in this error's {.field results} field.",
+    "i" = "What {.fn {verb}} finished so far is in this error's {.field results} field.",
     "i" = "One {.arg output_dir} serves one run at a time, and a run started into it removes what an earlier run left."
   ), kind = "run", class = "horizons_error_systemic", results = results, call = call)
 

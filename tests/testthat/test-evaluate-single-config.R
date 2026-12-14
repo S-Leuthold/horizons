@@ -420,7 +420,7 @@ describe("cv_metric_rows()", {
     expect_match(cv_na_line(c("rsq_trad", "ccc"), 6L), "^Cross-validated rsq_trad and ccc are NA: they could not")
     expect_identical(
       cv_na_line(c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"), 6L),
-      "CV metrics at the selected hyperparameters could not be recovered; cv_* columns are NA."
+      "No cross-validated metric could be recovered at the selected hyperparameters."
     )
 
   })

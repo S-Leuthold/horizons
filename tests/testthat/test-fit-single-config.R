@@ -302,7 +302,7 @@ describe("fit_single_config() - cv_metrics", {
     expect_true(all(is.na(cv_met$mean)))
     expect_true(all(is.na(cv_met$std_err)))
     expect_true(all(cv_met$n == 2L))
-    expect_true("CV metrics at the selected hyperparameters could not be recovered; cv_* columns are NA." %in%
+    expect_true("No cross-validated metric could be recovered at the selected hyperparameters." %in%
                   result$warnings)
 
   })

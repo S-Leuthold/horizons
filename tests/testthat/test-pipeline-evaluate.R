@@ -4107,6 +4107,17 @@ describe("evaluate() - the circuit breaker", {
     expect_match(conditionMessage(err), "breaker = FALSE", fixed = TRUE)
     expect_length(list.files(file.path(dir, "checkpoints")), 0L)
 
+    ## Where the failures are, in words true for either verb's results
+    expect_match(flat_message(err), "They are in this error's results field and were not checkpointed", fixed = TRUE)
+
+    held <- list(held = as.list(1:3), cause = "boom", factors = character(0), values = list())
+    fit_err <- tryCatch(abort_breaker_trip(held, tibble::tibble(config_id = "cfg_001"), 2L, verb = "fit",
+                                           units = "members", checkpoints = FALSE),
+                        horizons_error_systemic = function(e) e)
+    expect_match(flat_message(fit_err), "`fit()` stopped rather than run the other 2.", fixed = TRUE)
+    expect_match(flat_message(fit_err), "They are in this error's results field.", fixed = TRUE)
+    expect_no_match(flat_message(fit_err), "checkpointed", fixed = TRUE)
+
   })
 
   it("does not stop when the identical failures share one model of the grid's, and checkpoints them at the end", {

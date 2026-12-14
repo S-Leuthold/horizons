@@ -998,7 +998,7 @@ cv_na_line <- function(metrics, n_metrics) {
   if (length(metrics) == 0) return(NULL)
 
   if (length(metrics) == n_metrics) {
-    return("CV metrics at the selected hyperparameters could not be recovered; cv_* columns are NA.")
+    return("No cross-validated metric could be recovered at the selected hyperparameters.")
   }
 
   one   <- length(metrics) == 1L
