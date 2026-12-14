@@ -1917,8 +1917,9 @@ describe("evaluate() - the configs axis on mirai", {
     )
 
     expect_no_warning(row <- evaluate_config_worker(1L, worker_payload_file()))
-    expect_length(handed, 1L)
-    expect_match(handed, "A package warned while the folds were rebuilt.", fixed = TRUE)
+    expect_identical(nrow(handed), 1L)
+    expect_match(handed$cause, "A package warned while the folds were rebuilt.", fixed = TRUE)
+    expect_identical(handed$class, "simpleWarning")
     expect_identical(row$warnings[[1]], "The rendered warnings.")
 
   })

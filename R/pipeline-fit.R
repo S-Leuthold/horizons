@@ -1713,13 +1713,13 @@ member_row <- function(res) {
 #'   daemons: the resamples axis's, or a members-axis task's inner daemons.
 #' @param threads A whole number: the threads its engine fits on.
 #' @param debug Logical(1). Contain nothing; only in this session.
-#' @param outside_warnings Character. Warnings caught outside the member's
-#'   unit, by its task.
+#' @param outside_warnings Records shaped like `new_warning_log()`'s:
+#'   warnings caught outside the member's unit, by its task.
 #' @return What [fit_single_config()] returns.
 #' @keywords internal
 #' @noRd
 fit_member <- function(config_row, best_params_eval, fold_entries, inputs, settings,
-                       allow_par, threads, debug = FALSE, outside_warnings = character(0)) {
+                       allow_par, threads, debug = FALSE, outside_warnings = new_warning_log()) {
 
   args <- c(list(config_row = config_row, best_params_eval = best_params_eval), inputs, settings,
             list(allow_par = allow_par, threads = threads, debug = debug,
@@ -1856,7 +1856,7 @@ fit_member_worker <- function(payload, inner = 1L) {
   on.exit(unpin_threads(), add = TRUE)
 
   cfg     <- payload$config_row
-  outside <- character(0)
+  outside <- new_warning_log()
 
   rows <- withCallingHandlers({
 
@@ -1869,7 +1869,7 @@ fit_member_worker <- function(payload, inner = 1L) {
                       id_col = id_column(payload$role_map))
 
   }, warning = function(w) {
-    outside <<- c(outside, condition_summary(w))
+    outside <<- dplyr::bind_rows(outside, text_records(condition_summary(w), class = root_class(w)))
     rlang::cnd_muffle(w)
   })
 

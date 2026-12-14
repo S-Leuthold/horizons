@@ -33,7 +33,7 @@ fit_single_config(
   keep_traces = FALSE,
   isolate = TRUE,
   threads = ENGINE_THREADS,
-  outside_warnings = character(0),
+  outside_warnings = new_warning_log(),
   fold_entries = NULL
 )
 }
@@ -152,10 +152,11 @@ argument fits on (\code{\link[=define_model_spec]{define_model_spec()}}): \code{
 on a run in the session, \code{ENGINE_THREADS} (one), the default, where tune
 runs the folds on daemons.}
 
-\item{outside_warnings}{Character. Warnings the caller caught outside the
-member's unit before it ran, as \code{condition_summary()} lines: the members
-axis's worker's, from loading the member's packages and rebuilding its
-rows (\code{fit_member_worker()}). They are rendered with the member's own,
+\item{outside_warnings}{Records shaped like \code{new_warning_log()}'s:
+warnings the caller caught outside the member's unit before it ran, each
+with its root class (\code{text_records()}): the members axis's worker's, from
+loading the member's packages and rebuilding its rows
+(\code{fit_member_worker()}). They are rendered with the member's own,
 deduplicated and capped as one list (#96), as
 \code{\link[=evaluate_single_config]{evaluate_single_config()}} renders a configuration's.}
 

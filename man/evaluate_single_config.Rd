@@ -27,7 +27,7 @@ evaluate_single_config(
   keep_traces = FALSE,
   isolate = TRUE,
   threads = ENGINE_THREADS,
-  outside_warnings = character(0),
+  outside_warnings = new_warning_log(),
   fold_entries = NULL
 )
 }
@@ -137,11 +137,11 @@ argument fits on (\code{\link[=define_model_spec]{define_model_spec()}}): \code{
 on a run in the session, \code{ENGINE_THREADS} (one), the default, where tune
 runs the folds on daemons.}
 
-\item{outside_warnings}{Character. Warnings the caller caught outside the
-unit before it ran, as \code{condition_summary()} lines: the configs-axis
-worker's, from loading the configuration's packages and rebuilding its
-folds. They are rendered with the row's own, deduplicated and capped as
-one list (#96).}
+\item{outside_warnings}{Records shaped like \code{new_warning_log()}'s:
+warnings the caller caught outside the unit before it ran, each with its
+root class (\code{text_records()}): the configs-axis worker's, from loading
+the configuration's packages and rebuilding its folds. They are rendered
+with the row's own, deduplicated and capped as one list (#96).}
 
 \item{fold_entries}{The entries of the configuration's fold preps, as
 \code{evaluate()} built them (\code{prep_fold_entry()}): a list with \code{training}

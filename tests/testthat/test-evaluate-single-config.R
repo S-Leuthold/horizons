@@ -1901,8 +1901,9 @@ describe("evaluate_single_config() - warnings its caller caught outside the unit
     setup <- make_eval_setup()
     local_mocked_bindings(build_recipe = function(...) stop("no recipe"))
 
-    outside <- c(rep("A package warned while it loaded.", 2),
-                 paste("Another package warned:", c("alpha", "beta", "gamma", "delta", "epsilon", "zeta")))
+    outside <- text_records(c(rep("A package warned while it loaded.", 2),
+                              paste("Another package warned:", c("alpha", "beta", "gamma", "delta", "epsilon",
+                                                                  "zeta"))))
 
     row <- evaluate_single_config(config_row = make_eval_config(), split = setup$split,
                                   cv_folds = setup$folds, role_map = setup$role_map,

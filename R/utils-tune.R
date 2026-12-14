@@ -160,10 +160,14 @@ distinct_config_errors <- function(results, n_show = 3L, n_ids = 3L) {
 #' An empty set of warning records
 #'
 #' @return Tibble with one row per distinct text from one source: `cause`,
-#'   `where` (backticked call or `NA`), `n` (how often it arrived), `scope`
-#'   (`"cv"`, `"test set"`, or `NA` for a captured warning), `folds` (list of
-#'   the resample ids that raised it), `n_folds` (resamples in that result)
-#'   and `pinned` (a package notice, always shown).
+#'   `where` (backticked call or `NA`), `type` (`"warning"`; `"note"` for a
+#'   line the package writes to explain a value or a count; `"error"` for an
+#'   error note read from tune), `class` (the warning's root class, `NA` when
+#'   it arrived only as text, as tune's notes do), `n` (how often it
+#'   arrived), `scope` (`"cv"`, `"test set"`, or `NA` for a captured
+#'   warning), `folds` (list of the resample ids that raised it), `n_folds`
+#'   (resamples in that result) and `pinned` (a package notice, always
+#'   shown).
 #' @keywords internal
 #' @noRd
 new_warning_log <- function() {
@@ -171,6 +175,8 @@ new_warning_log <- function() {
   tibble::tibble(
     cause   = character(0),
     where   = character(0),
+    type    = character(0),
+    class   = character(0),
     n       = integer(0),
     scope   = character(0),
     folds   = list(),
@@ -184,15 +190,20 @@ new_warning_log <- function() {
 #'
 #' @param x Character, or a list of strings.
 #' @param pinned Logical. A package notice that the cap must never hide,
-#'   and the package's own text, so it is not cut at 300 characters either.
+#'   and the package's own text, so it is not cut at 300 characters either:
+#'   a record of type `"note"`. Otherwise the text is a captured warning's.
+#' @param class Character: the root class of each text's warning, one for
+#'   all or one per element of `x`; a text that arrives more than once takes
+#'   its first. `NA` when it is not known.
 #' @return Records shaped like [new_warning_log()]'s, one per distinct text.
 #' @keywords internal
 #' @noRd
-text_records <- function(x, pinned = FALSE) {
+text_records <- function(x, pinned = FALSE, class = NA_character_) {
 
   x <- as.character(unlist(x))
 
   distinct <- unique(x)
+  class    <- rep_len(as.character(class), length(x))
 
   ### A pinned line is the package's own text, kept whole as a message
   ### horizons composed is; captured text from another package is capped.
@@ -201,6 +212,8 @@ text_records <- function(x, pinned = FALSE) {
   tibble::tibble(
     cause   = vapply(parts, `[[`, character(1), "cause"),
     where   = vapply(parts, `[[`, character(1), "where"),
+    type    = if (pinned) "note" else "warning",
+    class   = class[match(distinct, x)],
     n       = tabulate(match(x, distinct), nbins = length(distinct)),
     scope   = NA_character_,
     folds   = rep(list(character(0)), length(distinct)),
@@ -225,7 +238,8 @@ text_records <- function(x, pinned = FALSE) {
 #' @param expr The fold's prep and bakes.
 #' @param fold Character(1). The fold's id.
 #' @return List with `value` (the value of `expr`) and `arrivals` (tibble:
-#'   `cause`, `where` and `fold`, one row per warning recorded).
+#'   `cause`, `where`, `class` (the warning's root class) and `fold`, one row
+#'   per warning recorded).
 #' @keywords internal
 #' @noRd
 capture_fold_warnings <- function(expr, fold) {
@@ -242,6 +256,7 @@ capture_fold_warnings <- function(expr, fold) {
       parts <- condition_parts(w)
       arrivals[[length(arrivals) + 1L]] <<- tibble::tibble(cause = parts$cause,
                                                            where = parts$where,
+                                                           class = root_class(w),
                                                            fold  = fold)
       invokeRestart("muffleWarning")
     }
@@ -249,7 +264,7 @@ capture_fold_warnings <- function(expr, fold) {
 
   list(value    = value,
        arrivals = if (length(arrivals) == 0) {
-         tibble::tibble(cause = character(0), where = character(0), fold = character(0))
+         no_arrivals()
        } else {
          dplyr::bind_rows(arrivals)
        })
@@ -263,7 +278,8 @@ capture_fold_warnings <- function(expr, fold) {
 #' @param n_folds Integer. The folds prepped.
 #' @return Records shaped like [new_warning_log()]'s, one per distinct text
 #'   and location: `scope` `"cv"`, `folds` the folds that raised it, `n` how
-#'   often it arrived.
+#'   often it arrived, `class` the first root class the group's arrivals
+#'   recorded.
 #' @keywords internal
 #' @noRd
 fold_warning_records <- function(arrivals, n_folds) {
@@ -279,6 +295,8 @@ fold_warning_records <- function(arrivals, n_folds) {
   tibble::tibble(
     cause   = vapply(groups, function(i) arrivals$cause[i[1]], character(1), USE.NAMES = FALSE),
     where   = vapply(groups, function(i) arrivals$where[i[1]], character(1), USE.NAMES = FALSE),
+    type    = "warning",
+    class   = vapply(groups, function(i) first_known(arrivals$class[i]), character(1), USE.NAMES = FALSE),
     n       = vapply(groups, length, integer(1), USE.NAMES = FALSE),
     scope   = "cv",
     folds   = unname(lapply(groups, function(i) unique(arrivals$fold[i]))),
@@ -300,6 +318,7 @@ fold_warning_records <- function(arrivals, n_folds) {
 #' failure, with its cause.
 #'
 #' A note ([note_in_unit()]) is a package notice too, pinned the same way.
+#' Each record keeps the type and the root class the unit recorded.
 #'
 #' @param records Records shaped like [new_unit_records()]'s.
 #' @return Records shaped like [new_warning_log()]'s, one per warning or note.
@@ -313,6 +332,8 @@ unit_warning_records <- function(records) {
   tibble::tibble(
     cause   = warnings$cause,
     where   = warnings$where,
+    type    = warnings$type,
+    class   = warnings$class,
     n       = warnings$n,
     scope   = rep(NA_character_, nrow(warnings)),
     folds   = rep(list(character(0)), nrow(warnings)),
@@ -332,9 +353,10 @@ unit_warning_records <- function(records) {
 #' @param candidate `NULL`, or the candidate the notes are read for, from
 #'   [candidate_of()]: only the notes that belong to it are kept (#109).
 #' @return Records shaped like [new_warning_log()]'s, one per distinct note
-#'   text; empty when there are none. Notes that cannot be read are one
-#'   pinned record saying so, with the cause, so a row never reads as clean
-#'   when its notes were lost.
+#'   text, each of its note's type, with no class (a note is text); empty
+#'   when there are none. Notes that cannot be read are one pinned record
+#'   saying so, with the cause, so a row never reads as clean when its notes
+#'   were lost.
 #' @keywords internal
 #' @noRd
 tune_note_records <- function(tune_results, type = "warning", scope = "cv",
@@ -384,6 +406,8 @@ tune_note_records <- function(tune_results, type = "warning", scope = "cv",
   tibble::tibble(
     cause   = vapply(parts, `[[`, character(1), "cause"),
     where   = vapply(parts, `[[`, character(1), "where"),
+    type    = notes$type[match(distinct, notes$note)],
+    class   = NA_character_,
     n       = tabulate(idx, nbins = length(distinct)),
     scope   = scope,
     folds   = unname(folds),
@@ -579,16 +603,22 @@ resample_ids <- function(x) {
 #' variants differ in their values. A test-set signal is labeled so it can
 #' never be read as a cross-validation one.
 #'
+#' A line is a note when every record in it is one, and otherwise takes the
+#' first type of its records that is not; its class is the first class its
+#' records know, so a warning caught as it was raised and tune's note of it
+#' are one line with the caught warning's class.
+#'
 #' @param records Records shaped like [new_warning_log()]'s.
 #' @return Tibble with one row per distinct message, in order of first
-#'   arrival: `line`, `n` (total arrivals) and `pinned`.
+#'   arrival: `line`, `type`, `class`, `n` (total arrivals) and `pinned`.
 #' @keywords internal
 #' @noRd
 summarise_warning_records <- function(records) {
 
   if (nrow(records) == 0) {
 
-    return(tibble::tibble(line = character(0), n = integer(0), pinned = logical(0)))
+    return(tibble::tibble(line = character(0), type = character(0), class = character(0),
+                          n = integer(0), pinned = logical(0)))
 
   }
 
@@ -639,9 +669,28 @@ summarise_warning_records <- function(records) {
 
   tibble::tibble(
     line   = lines,
+    type   = vapply(groups, function(i) {
+      types <- records$type[i]
+      if (all(types == "note")) "note" else types[types != "note"][1]
+    }, character(1), USE.NAMES = FALSE),
+    class  = vapply(groups, function(i) first_known(records$class[i]), character(1), USE.NAMES = FALSE),
     n      = vapply(groups, function(i) sum(records$n[i]), integer(1), USE.NAMES = FALSE),
     pinned = vapply(groups, function(i) any(records$pinned[i]), logical(1), USE.NAMES = FALSE)
   )
+
+}
+
+#' The first value that is not `NA`
+#'
+#' @param x Character.
+#' @return Character(1): the first element of `x` that is not `NA`, or `NA`.
+#' @keywords internal
+#' @noRd
+first_known <- function(x) {
+
+  known <- x[!is.na(x)]
+
+  if (length(known) > 0) known[[1]] else NA_character_
 
 }
 

@@ -552,7 +552,7 @@ prep_one_fold <- function(recipe, hoisted, rows, role_map, seed, scope, fold) {
 #' @noRd
 no_arrivals <- function() {
 
-  tibble::tibble(cause = character(0), where = character(0), fold = character(0))
+  tibble::tibble(cause = character(0), where = character(0), class = character(0), fold = character(0))
 
 }
 

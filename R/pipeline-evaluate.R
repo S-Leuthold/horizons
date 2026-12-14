@@ -4642,7 +4642,7 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
   ## warnings, as another package's warning inside the unit is, rather than
   ## lost. The unit records and muffles its own; the code around it in
   ## evaluate_single_config() and the stamps below raise none.
-  outside <- character(0)
+  outside <- new_warning_log()
 
   resamples <- withCallingHandlers({
 
@@ -4666,7 +4666,7 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
     rebuilt
 
   }, warning = function(w) {
-    outside <<- c(outside, condition_summary(w))
+    outside <<- dplyr::bind_rows(outside, text_records(condition_summary(w), class = root_class(w)))
     rlang::cnd_muffle(w)
   })
 

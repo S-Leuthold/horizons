@@ -112,11 +112,11 @@
 #'   argument fits on ([define_model_spec()]): `control_horizons(threads = )`
 #'   on a run in the session, `ENGINE_THREADS` (one), the default, where tune
 #'   runs the folds on daemons.
-#' @param outside_warnings Character. Warnings the caller caught outside the
-#'   unit before it ran, as `condition_summary()` lines: the configs-axis
-#'   worker's, from loading the configuration's packages and rebuilding its
-#'   folds. They are rendered with the row's own, deduplicated and capped as
-#'   one list (#96).
+#' @param outside_warnings Records shaped like `new_warning_log()`'s:
+#'   warnings the caller caught outside the unit before it ran, each with its
+#'   root class (`text_records()`): the configs-axis worker's, from loading
+#'   the configuration's packages and rebuilding its folds. They are rendered
+#'   with the row's own, deduplicated and capped as one list (#96).
 #' @param fold_entries The entries of the configuration's fold preps, as
 #'   `evaluate()` built them (`prep_fold_entry()`): a list with `training`
 #'   (the whole training part's, for a model whose parameters are bounded by
@@ -166,7 +166,7 @@ evaluate_single_config <- function(config_row,
                                    keep_traces     = FALSE,
                                    isolate         = TRUE,
                                    threads         = ENGINE_THREADS,
-                                   outside_warnings = character(0),
+                                   outside_warnings = new_warning_log(),
                                    fold_entries     = NULL) {
 
   start_time <- Sys.time()
@@ -604,8 +604,7 @@ evaluate_single_config <- function(config_row,
   ## was raised and the same warning in tune's notes are one line, and so do
   ## the caller's from outside the unit.
 
-  warning_log <- dplyr::bind_rows(unit_warning_records(unit$records), warning_log,
-                                  text_records(outside_warnings))
+  warning_log <- dplyr::bind_rows(unit_warning_records(unit$records), warning_log, outside_warnings)
 
   row <- if (unit$failed) {
 
