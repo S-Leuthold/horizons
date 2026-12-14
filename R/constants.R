@@ -717,7 +717,9 @@ SCORING_SCHEMA <- 12L
 
 # The format of a checkpoint file, which the gate reads before anything else
 # in it, so a file of another format is named as one rather than read as a
-# scoring change. History:
+# scoring change. Bump it whenever a file's parts change, or the columns of
+# any of the results tables do (empty_tables()), so a file written in another
+# layout is evaluated again rather than read with a column missing. History:
 #   1  0.10.0 to 0.13.0: the configuration's one-row result, with no marker.
 #   2  0.14.0: a list of `format`, the configuration's `slice` of the results
 #      tables (its unit's records on it) and the run's `scoring` record.
