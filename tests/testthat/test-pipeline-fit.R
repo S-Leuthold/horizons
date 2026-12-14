@@ -226,7 +226,7 @@ describe("fit() - success path", {
 
     ## Members are ranked on the cross-validated metric from
     ## evaluation$metrics (#50)
-    metric    <- obj$evaluation$rank_metric
+    metric    <- obj$evaluation$metric
     successes <- ranking_candidates(ranking_frame(obj$evaluation, metric))$rows
     expected  <- rank_configs_by_cv(successes, metric)$config_id
 
@@ -236,7 +236,7 @@ describe("fit() - success path", {
     ## first config in best-first workflow order, and a real fitted config.
     expect_equal(result$models$best_config, names(result$models$workflows)[1])
     expect_true(result$models$best_config %in% names(result$models$workflows))
-    expect_true(is.character(result$models$rank_metric))
+    expect_true(is.character(result$models$metric))
 
   })
 
@@ -1060,7 +1060,7 @@ describe("fit() - member ranking (#50)", {
     obj <- mfo()
     res <- obj$evaluation$results
 
-    expect_identical(obj$evaluation$rank_metric, "rmse")
+    expect_identical(obj$evaluation$metric, "rmse")
     expect_identical(res$status, c("success", "success"))
 
     ## Best first by CV, worst first by the test set

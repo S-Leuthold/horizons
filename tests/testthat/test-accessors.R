@@ -29,7 +29,7 @@ hand_eval <- function(status = c("success", "success", "search_skipped", "failed
                             preprocessing = c("raw", "snv", "raw", "sg"), feature_selection = "none")
 
   structure(list(config     = list(configs = configs),
-                 evaluation = c(tables, list(rank_metric = "rmse", best_config = "cfg_b"))),
+                 evaluation = c(tables, list(metric = "rmse", best_config = "cfg_b"))),
             class = c("horizons_eval", "horizons_data", "list"))
 
 }

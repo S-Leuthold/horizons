@@ -58,8 +58,8 @@ describe("fit() - cold start from one configuration (#45)", {
 
     ## The metric the configuration was tuned by: the default, or the one
     ## fit() is given
-    expect_identical(rec$rank_metric, "rmse")
-    expect_identical(cold_start_evaluation(obj, "mae", 42L, log_open("fit"))$evaluation$rank_metric, "mae")
+    expect_identical(rec$metric, "rmse")
+    expect_identical(cold_start_evaluation(obj, "mae", 42L, log_open("fit"))$evaluation$metric, "mae")
     ## The tables evaluate() writes: one results row, not evaluated, and a
     ## search row of NAs; no reading, parameter, candidate or note
     expect_identical(rec$results, tibble::tibble(config_id = "cfg_001", outcome = "SOC",
@@ -360,8 +360,8 @@ describe("fit() - cold start from one configuration (#45)", {
     expect_identical(again$evaluation$split$in_id, cold$evaluation$split$in_id)
 
     ## metric = NULL carries the recorded one, as it carries evaluate()'s
-    expect_identical(again$evaluation$rank_metric, "rmse")
-    expect_identical(again$models$rank_metric, "rmse")
+    expect_identical(again$evaluation$metric, "rmse")
+    expect_identical(again$models$metric, "rmse")
 
     expect_true(any(grepl("horizons_fit → horizons_fit", again_out, fixed = TRUE)))
 

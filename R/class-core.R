@@ -178,7 +178,7 @@ new_horizons_data <- function(analysis = NULL,
                       candidates       = NULL,  ## tibble: every candidate's cross-validated metrics, the chosen one marked
                       scoring          = NULL,  ## list: schema, settings and data the configs were scored under; NULL on a cold start
                       best_config      = NULL,  ## character: top config_id
-                      rank_metric      = NULL,  ## character: metric configs were ranked by
+                      metric           = NULL,  ## character: the metric configs were tuned and ranked by; read with [["metric"]], since $ partially matches metrics when it is missing
                       screened         = NULL,  ## logical: TRUE if evaluate() ranked the configs, FALSE for fit()'s cold start
                       split            = NULL,  ## rsplit: train/test partition fit() reuses, less any training rows response_trim trimmed; its data only the id and outcome columns (rebuild_split() restores the rows)
                       n_train          = NULL,  ## integer: training rows after any trim
@@ -201,7 +201,7 @@ new_horizons_data <- function(analysis = NULL,
     models = list(workflows         = NULL,  ## list of butchered fitted workflows
                   n_models          = NULL,  ## integer
                   best_config       = NULL,  ## character: top config_id (best-first order)
-                  rank_metric       = NULL,  ## character: metric configs were ranked by
+                  metric            = NULL,  ## character: the metric members were ranked and re-tuned by
                   predictor_schema  = NULL,  ## character: training-axis predictor columns
                   response_bound    = NULL,  ## numeric: deploy-time winsorization bound (compute_response_bound(): max + 0.5 * (max - anchor), capped at a finite upper bound of outcome_range)
                   cv_predictions    = NULL,  ## tibble: .row, sample_id, .fold, config_id, .pred_trans, truth, .pred
@@ -2270,7 +2270,7 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #' 1. **Slot completeness**: every key [new_horizons_data()] declares for
 #'    the `evaluation` slot is present (see [contract_keys()]): the six
 #'    results tables (`results`, `metrics`, `params`, `search`, `notes`,
-#'    `candidates`), `scoring`, `best_config`, `rank_metric`, `screened`,
+#'    `candidates`), `scoring`, `best_config`, `metric`, `screened`,
 #'    `split`, `n_train`, `n_test`,
 #'    `response_trim`, `recipe`, `seed`, `seed_rule`, `control`,
 #'    `runtime_secs`, `timestamp`. `seed` must be a single whole number and
@@ -2310,7 +2310,7 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #' 3. **best_config** (I5): a length-1 character, `NA` when no
 #'    configuration has the ranking metric, otherwise present in
 #'    `results$config_id` and in `x$config$configs$config_id`.
-#' 4. **rank_metric**: a length-1 character naming one of the metrics of
+#' 4. **metric**: a length-1 character naming one of the metrics of
 #'    `METRICS`: the one that chose the hyperparameters and ranked.
 #' 5. **split**: an `rsplit` (the train/test partition `fit()` reuses) whose
 #'    `data` holds exactly the id and outcome columns ([split_columns()]),
@@ -2507,13 +2507,13 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   errors <- c(errors, control_finding(ev$control, "evaluation"))
 
-  ## rank_metric ----------------------------------------------------------------
+  ## metric ---------------------------------------------------------------------
 
-  rm <- ev$rank_metric
+  rm <- ev[["metric"]]
 
   if (!is.character(rm) || length(rm) != 1 || !rm %in% names(METRICS)) {
 
-    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
+    errors <- c(errors, cli::format_inline("{.field metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
 
   }
 
@@ -2619,7 +2619,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #'
 #' 1. **Slot completeness**: every key [new_horizons_data()] declares for
 #'    the `models` slot is present (see [contract_keys()]), 18 in all:
-#'    `workflows`, `n_models`, `best_config`, `rank_metric`,
+#'    `workflows`, `n_models`, `best_config`, `metric`,
 #'    `predictor_schema`, `response_bound`, `cv_predictions`, `results`,
 #'    `uq`, `ad`, `selection_present`, `seed`, `seed_rule`, `workers`,
 #'    `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
@@ -2628,7 +2628,7 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #'    and `layout` are checked as `evaluation`'s are.
 #' 2. **workflows**: a non-empty named list; `n_models` equals its length.
 #' 3. **best_config**: a length-1 character that is one of the workflow keys.
-#' 4. **rank_metric**: a length-1 character naming one of the metrics of
+#' 4. **metric**: a length-1 character naming one of the metrics of
 #'    `METRICS`: the one the members were ranked, and re-tuned, by.
 #' 5. **predictor_schema**: a non-empty character vector (the training-axis
 #'    columns the predict() schema gate reads).
@@ -2750,12 +2750,13 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   errors <- c(errors, run_provenance_findings(md))
 
-  ## rank_metric ----------------------------------------------------------------
+  ## metric ---------------------------------------------------------------------
 
-  if (!is.character(md$rank_metric) || length(md$rank_metric) != 1 ||
-      !md$rank_metric %in% names(METRICS)) {
+  rm <- md[["metric"]]
 
-    errors <- c(errors, cli::format_inline("{.field rank_metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
+  if (!is.character(rm) || length(rm) != 1 || !rm %in% names(METRICS)) {
+
+    errors <- c(errors, cli::format_inline("{.field metric} must be one of: {paste(names(METRICS), collapse = ', ')}"))
 
   }
 
@@ -3617,7 +3618,7 @@ print.horizons_data <- function(x, ...) {
     ## stay open on a fitted object, and Successful did whenever nothing
     ## succeeded.
     best_id   <- x$evaluation$best_config
-    metric    <- x$evaluation$rank_metric %||% DEFAULT_METRIC
+    metric    <- x$evaluation[["metric"]] %||% DEFAULT_METRIC
     show_best <- n_success > 0 && length(best_id) == 1 && isTRUE(best_id %in% eval_res$config_id)
 
     cat(paste0("   \u251C\u2500 Configs evaluated: ", n_total, "\n"))
@@ -4001,7 +4002,7 @@ summary.horizons_data <- function(object, ...) {
                n_skipped, " search skipped, ",
                cli::col_red(paste0(n_failed, " failed")), "\n"))
 
-    metric <- x$evaluation$rank_metric %||% DEFAULT_METRIC
+    metric <- x$evaluation[["metric"]] %||% DEFAULT_METRIC
     cat(paste0("   \u251C\u2500 Rank metric: ", metric_label(metric), "\n"))
 
     ## Best config with metrics. NA when no configuration has the ranking

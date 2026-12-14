@@ -622,7 +622,7 @@ describe("a d13C-like outcome with outcome_range = c(-Inf, Inf)", {
 
     ## ...and when the rrmse comes from the evaluation fit() would re-tune
     by_rrmse <- ev
-    by_rrmse$evaluation$rank_metric              <- "rrmse"
+    by_rrmse$evaluation$metric                   <- "rrmse"
     by_rrmse$evaluation$scoring$settings$metric <- "rrmse"
     expect_error(fit(by_rrmse), "rrmse",
                  class = "horizons_error_input")

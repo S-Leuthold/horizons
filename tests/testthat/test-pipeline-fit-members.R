@@ -91,8 +91,8 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
       expect_match(msg, paste0(id, " ", formatC(cv_rpd[[id]], digits = 2, format = "f")), fixed = TRUE)
     }
 
-    expected <- rank_configs_by_cv(ranking_frame(pruned$evaluation, pruned$evaluation$rank_metric),
-                                   pruned$evaluation$rank_metric)$config_id
+    expected <- rank_configs_by_cv(ranking_frame(pruned$evaluation, pruned$evaluation$metric),
+                                   pruned$evaluation$metric)$config_id
 
     expect_s3_class(r, "horizons_fit")
     expect_identical(r$models$results$config_id, expected)
@@ -450,17 +450,17 @@ describe("fit() - each member is one unit", {
 
   }
 
-  it("ranks and re-tunes by a metric other than evaluate()'s when given one, handing it to every member, and says so once", {
+  it("ranks and re-tunes by the evaluation's metric unless given another, hands it to every member, records it, and says so once when it differs", {
 
     obj       <- fit_obj(2L)
-    evaluated <- obj$evaluation$rank_metric
+    evaluated <- obj$evaluation$metric
     expect_identical(evaluated, "rmse")
 
-    fit_with <- function(...) {
+    fit_with <- function(..., from = obj) {
       seen <- list()
       out  <- utils::capture.output(
         fitted <- testthat::with_mocked_bindings(
-          suppressWarnings(fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
+          suppressWarnings(fit(from, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                                control = control_horizons(verbose = TRUE), ...)),
           fit_single_config = function(config_row, ..., metric = NULL) {
             seen[[config_row$config_id]] <<- metric
@@ -475,7 +475,7 @@ describe("fit() - each member is one unit", {
     by_ccc <- fit_with(metric = "ccc")
 
     ## Ranked by CCC, and every member re-tunes by it
-    expect_identical(by_ccc$fitted$models$rank_metric, "ccc")
+    expect_identical(by_ccc$fitted$models$metric, "ccc")
     expect_identical(by_ccc$fitted$models$results$config_id,
                      rank_configs_by_cv(ranking_frame(obj$evaluation, "ccc"), "ccc")$config_id[1:2])
     expect_identical(unname(unlist(by_ccc$seen)), c("ccc", "ccc"))
@@ -494,8 +494,22 @@ describe("fit() - each member is one unit", {
     ## evaluate()'s own metric, given or not: nothing to say
     for (same in list(fit_with(), fit_with(metric = "rmse"))) {
       expect_identical(unname(unlist(same$seen)), c("rmse", "rmse"))
+      expect_identical(same$fitted$models$metric, "rmse")
       expect_false(any(grepl("Ranking by", c(same$out, same$fitted$log$message), fixed = TRUE)))
     }
+
+    ## An evaluation that recorded another metric than the default: fit()
+    ## ranks and re-tunes by it when given none, and records it
+    by_ccc_eval <- obj
+    by_ccc_eval$evaluation$metric                  <- "ccc"
+    by_ccc_eval$evaluation$scoring$settings$metric <- "ccc"
+
+    inherited <- fit_with(from = by_ccc_eval)
+    expect_identical(unname(unlist(inherited$seen)), c("ccc", "ccc"))
+    expect_identical(inherited$fitted$models$metric, "ccc")
+    expect_identical(inherited$fitted$models$results$config_id,
+                     rank_configs_by_cv(ranking_frame(obj$evaluation, "ccc"), "ccc")$config_id[1:2])
+    expect_false(any(grepl("Ranking by", c(inherited$out, inherited$fitted$log$message), fixed = TRUE)))
     expect_null(metric_change_line("rmse", "rmse", retune = TRUE))
 
   })
@@ -958,8 +972,8 @@ describe("fit() - each member is one unit", {
 
     ## The rows so far are the first member fit() ran, the best ranked
     expect_identical(err$results$config_id,
-                     rank_configs_by_cv(ranking_frame(obj$evaluation, obj$evaluation$rank_metric),
-                                        obj$evaluation$rank_metric)$config_id[1])
+                     rank_configs_by_cv(ranking_frame(obj$evaluation, obj$evaluation$metric),
+                                        obj$evaluation$metric)$config_id[1])
 
   })
 

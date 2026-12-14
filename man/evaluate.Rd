@@ -25,7 +25,7 @@ the configurations are ranked by its cross-validated value at those
 hyperparameters (its \code{"cv"} row in \code{evaluation$metrics}); the test-set
 values are reported but never used for selection, so they remain
 honest held-out estimates.
-It is recorded as \code{evaluation$rank_metric}, and \code{\link[=fit]{fit()}} ranks by it
+It is recorded as \code{evaluation$metric}, and \code{\link[=fit]{fit()}} ranks by it
 unless given another. The prune gate reads RPD whatever it is. Default
 \code{"rmse"}.}
 

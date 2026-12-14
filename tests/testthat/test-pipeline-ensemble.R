@@ -726,7 +726,7 @@ describe("ensemble() - the meta-learner as one unit", {
     ## Ranked by RPD rather than the fixture's RMSE, so the count is shown
     ## to be on the fit's metric: RPD is missing only where RMSE is
     fitted <- ens_fitted()
-    fitted$models$rank_metric <- "rpd"
+    fitted$models$metric <- "rpd"
 
     ## glmnet fits one path per mixture, so failing mixture 0 fails its
     ## twenty penalties on every fold; tune keeps no metrics for them
@@ -752,7 +752,7 @@ describe("ensemble() - the meta-learner as one unit", {
   it("fails when no meta-learner candidate was scored on every fold", {
 
     fitted <- ens_fitted()
-    fitted$models$rank_metric <- "rpd"
+    fitted$models$metric <- "rpd"
 
     local_mocked_bindings(select_complete = function(results, metric, n_folds, debug = FALSE) {
       tibble::tibble(penalty = numeric(0), mixture = numeric(0), .config = character(0))

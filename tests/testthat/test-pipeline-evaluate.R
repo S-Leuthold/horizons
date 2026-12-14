@@ -440,7 +440,7 @@ describe("evaluate() - success path", {
     expect_identical(names(ev$scoring$data), c("data_hash", "data_n_rows", "data_fields", "test_n_rows", "test_fields"))
 
     ## RMSE by default, which the help page shows and fit() falls back to
-    expect_identical(result$evaluation$rank_metric, "rmse")
+    expect_identical(result$evaluation$metric, "rmse")
     expect_identical(formals(evaluate)$metric, DEFAULT_METRIC)
     expect_identical(DEFAULT_METRIC, "rmse")
 
@@ -641,7 +641,7 @@ describe("evaluate() - metric ranking", {
     obj <- make_eval_object(n_configs = 2)
     result <- suppressWarnings(evaluate(obj, metric = "rsq_trad", seed = 42L))
 
-    expect_equal(result$evaluation$rank_metric, "rsq_trad")
+    expect_equal(result$evaluation$metric, "rsq_trad")
 
     ## Best config is the highest CROSS-VALIDATED rsq_trad among successes
     ## (#50)
@@ -3456,7 +3456,7 @@ describe("evaluate() - tuning-settings provenance", {
 
     expect_equal(second$evaluation$results$runtime_secs,
                  first$evaluation$results$runtime_secs)
-    expect_equal(second$evaluation$rank_metric, "rmse")
+    expect_equal(second$evaluation$metric, "rmse")
 
     ## A clean store reports nothing unreadable: these per-config files, so
     ## the resume records no note, and a directory with no checkpoints/.

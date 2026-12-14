@@ -1079,7 +1079,7 @@ describe("configure() and the object contract", {
     obj$ensemble$method         <- "weighted"
 
     ## Keys the old hand-kept clear list missed (#70)
-    obj$evaluation$rank_metric  <- "rpd"
+    obj$evaluation$metric       <- "rpd"
     obj$evaluation$n_train      <- 30L
     obj$evaluation$runtime_secs <- 1
     obj$models$results          <- tibble::tibble(config_id = "cfg_a")

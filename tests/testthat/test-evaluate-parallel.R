@@ -3211,7 +3211,7 @@ describe("monitor_evaluate()", {
     }
 
     ## The run's metric, by which the monitor ranks and reports
-    metric  <- ev$rank_metric
+    metric  <- ev$metric
     cv_text <- function(id) paste0(id, " ", metric_label(metric), " = ", round(metric_of(ev, metric, "cv", id), 3))
 
     ## A start in the future, as a monitor whose clock runs behind the

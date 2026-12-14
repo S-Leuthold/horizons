@@ -430,7 +430,7 @@ make_fit_object <- function(n = 60, n_wn = 10, n_configs = 2, seed = 42,
 rank_configs_as <- function(obj, ids) {
 
   metrics <- obj$evaluation$metrics
-  metric  <- obj$evaluation$rank_metric
+  metric  <- obj$evaluation$metric
   score   <- seq_along(ids)
 
   ## A configuration left out would keep its own score and could rank ahead

@@ -27,7 +27,7 @@ configurations by, and its re-tune chooses hyperparameters by, by bare
 name: one of \code{"rmse"}, \code{"rrmse"}, \code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"}, \code{"mae"}
 (see "Metrics" in \code{\link[=evaluate]{evaluate()}}), or
 \code{fit()} aborts with class \code{horizons_error_input}. If NULL, the metric
-\code{evaluate()} tuned and ranked by (\code{evaluation$rank_metric}); on a cold
+\code{evaluate()} tuned and ranked by (\code{evaluation$metric}); on a cold
 start, which tunes its one configuration by it, the one a cold-started
 fit recorded, else \code{"rmse"}. Another metric than \code{evaluate()}'s ranks
 the members by it at hyperparameters \code{evaluate()} chose by its own, and

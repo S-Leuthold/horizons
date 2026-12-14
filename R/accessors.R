@@ -130,7 +130,7 @@ collect_notes.horizons_eval <- function(x, ..., type = c("error", "warning", "no
 show_best.horizons_eval <- function(x, ..., metric = NULL, n = 5) {
 
   check_accessor_dots()
-  metric <- metric %||% x$evaluation$rank_metric
+  metric <- metric %||% x$evaluation[["metric"]]
   check_rank_metric_arg(metric)
   check_arg(rlang::check_number_whole, n, min = 1, allow_infinite = TRUE)
 

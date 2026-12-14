@@ -1650,7 +1650,7 @@ make_valid_eval <- function() {
     evaluation = c(tables, list(
       scoring          = scoring,
       best_config      = "cfg_a",
-      rank_metric      = "rpd",
+      metric           = "rpd",
       screened         = TRUE,
       split            = structure(list(data   = tibble::tibble(sample_id = character(),
                                                                 SOC       = numeric()),
@@ -1719,7 +1719,7 @@ make_valid_fit <- function() {
                              cfg_b = structure(list(), class = "workflow")),
     n_models          = 2L,
     best_config       = "cfg_a",
-    rank_metric       = "rpd",
+    metric            = "rpd",
     predictor_schema  = c("4000", "3999", "3998"),
     response_bound    = 45.2,
     cv_predictions    = tibble::tibble(),
@@ -2454,7 +2454,7 @@ test_that("validate_horizons_eval refuses a broken table through table_findings(
 
 })
 
-test_that("both validators reject an unknown rank_metric in the same words", {
+test_that("both validators require metric and reject an unknown one in the same words", {
 
   ## The message of the validation error each raises, or what it did instead
   refusal <- function(validate, obj) {
@@ -2464,17 +2464,33 @@ test_that("both validators reject an unknown rank_metric in the same words", {
 
   ev  <- make_valid_eval()
   fit <- make_valid_fit()
-  ev$evaluation$rank_metric <- "banana"
-  fit$models$rank_metric    <- "banana"
+  ev$evaluation$metric <- "banana"
+  fit$models$metric    <- "banana"
 
   expect_match(refusal(validate_horizons_eval, ev),
-               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+               "metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
   expect_match(refusal(validate_horizons_fit, fit),
-               "rank_metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+               "metric must be one of: rmse, rrmse, rsq_trad, ccc, rpd, mae", fixed = TRUE)
+
+  ## The field under its earlier name, rank_metric, does not stand in for it
+  renamed <- function(slot) {
+    names(slot)[names(slot) == "metric"] <- "rank_metric"
+    slot
+  }
+
+  ev  <- make_valid_eval()
+  fit <- make_valid_fit()
+  ev$evaluation <- renamed(ev$evaluation)
+  fit$models    <- renamed(fit$models)
+
+  for (msg in c(refusal(validate_horizons_eval, ev), refusal(validate_horizons_fit, fit))) {
+    expect_match(msg, "keys missing from (evaluation|models): metric")
+    expect_match(msg, "metric must be one of", fixed = TRUE)
+  }
 
 })
 
-test_that("both validators refuse results holding rsq in place of rsq_trad, and a rank_metric of rsq, and take rsq_trad", {
+test_that("both validators refuse results holding rsq in place of rsq_trad, and a metric of rsq, and take rsq_trad", {
 
   ## Readings of the squared correlation where R² as 1 - SSE/SST now is
   old_eval <- make_valid_eval()
@@ -2492,16 +2508,16 @@ test_that("both validators refuse results holding rsq in place of rsq_trad, and 
   ev  <- make_valid_eval()
   fit <- make_valid_fit()
 
-  ev$evaluation$rank_metric <- "rsq"
-  fit$models$rank_metric    <- "rsq"
-  expect_error(suppressMessages(validate_horizons_eval(ev)), "rank_metric must be one of",
+  ev$evaluation$metric <- "rsq"
+  fit$models$metric    <- "rsq"
+  expect_error(suppressMessages(validate_horizons_eval(ev)), "metric must be one of",
                fixed = TRUE, class = "horizons_error_validation")
-  expect_error(suppressMessages(validate_horizons_fit(fit)), "rank_metric must be one of",
+  expect_error(suppressMessages(validate_horizons_fit(fit)), "metric must be one of",
                fixed = TRUE, class = "horizons_error_validation")
 
-  ev$evaluation$rank_metric              <- "rsq_trad"
+  ev$evaluation$metric                  <- "rsq_trad"
   ev$evaluation$scoring$settings$metric <- "rsq_trad"
-  fit$models$rank_metric                 <- "rsq_trad"
+  fit$models$metric                     <- "rsq_trad"
   expect_no_error(validate_horizons_eval(ev))
   expect_no_error(validate_horizons_fit(fit))
 
@@ -2900,7 +2916,7 @@ test_that("each class validator puts its findings in the condition, with the rem
 
   ## Two findings each, so both branch glyphs show
   eval_obj <- make_valid_eval()
-  eval_obj$evaluation$rank_metric <- "banana"
+  eval_obj$evaluation$metric <- "banana"
   eval_obj$evaluation$n_train     <- 80.5
 
   fit_obj <- make_valid_fit()
@@ -3557,7 +3573,7 @@ test_that("print() heads a fitted object with its class, and gives the best conf
   ## A fit is also an eval, so the header names the most derived class
   fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
   ev       <- fx$evaluation
-  metric   <- ev$rank_metric
+  metric   <- ev$metric
   best_of  <- function(m, set = "test") metric_of(ev, m, set, ev$best_config)
   expect_identical(class(fx)[1], "horizons_fit")
 
@@ -3582,7 +3598,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
   best_of  <- function(m, set = "test") metric_of(ev, m, set, ev$best_config)
   expect_identical(fx$config$configs$model[fx$config$configs$config_id == ev$best_config], "plsr")
   expect_identical(fx$models$results$status, rep("success", 3))
-  expect_identical(ev$rank_metric, "rmse")
+  expect_identical(ev$metric, "rmse")
 
   ## The best configuration: the CV value of the rank metric, which ranked
   ## it, beside its held-out test value, each labeled, then its other test
@@ -3600,7 +3616,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
 
   ## Ranked on a metric outside those four, the rank metric is still the one
   ## shown, as print() shows it
-  fx$evaluation$rank_metric <- "mae"
+  fx$evaluation$metric <- "mae"
   section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
   printed <- models_section(utils::capture.output(print(fx)), "Evaluation")
 
@@ -4048,8 +4064,8 @@ describe("the class validators' new checks (#234)", {
   it("refuse a fit whose rank metric, split ids, UQ level or AD bundle predict() cannot use", {
 
     obj <- make_valid_fit()
-    obj$models$rank_metric <- "rpiq"
-    expect_true(any(grepl("rank_metric must be one of", finding_of(validate_horizons_fit(obj)),
+    obj$models$metric <- "rpiq"
+    expect_true(any(grepl("metric must be one of", finding_of(validate_horizons_fit(obj)),
                           fixed = TRUE)))
 
     for (bad in list(0, 1, NA_real_, NULL, "0.9")) {

@@ -83,7 +83,7 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
   evaluation <- c(tables, list(
     scoring     = scoring,
     best_config = "cfg_001",
-    rank_metric = "rpd",
+    metric      = "rpd",
     screened    = TRUE,
     layout       = NULL,
     workers      = 1L,

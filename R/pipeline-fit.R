@@ -241,7 +241,7 @@
 #'   name: one of `"rmse"`, `"rrmse"`, `"rsq_trad"`, `"ccc"`, `"rpd"`, `"mae"`
 #'   (see "Metrics" in [evaluate()]), or
 #'   `fit()` aborts with class `horizons_error_input`. If NULL, the metric
-#'   `evaluate()` tuned and ranked by (`evaluation$rank_metric`); on a cold
+#'   `evaluate()` tuned and ranked by (`evaluation$metric`); on a cold
 #'   start, which tunes its one configuration by it, the one a cold-started
 #'   fit recorded, else `"rmse"`. Another metric than `evaluate()`'s ranks
 #'   the members by it at hyperparameters `evaluate()` chose by its own, and
@@ -517,7 +517,7 @@ fit <- function(x,
 
   ## The metric fit() will rank by, and that the ensemble inherits: rrmse
   ## ranks backwards once the mean outcome can be negative.
-  check_rank_metric_range(metric %||% x$evaluation$rank_metric, outcome_range,
+  check_rank_metric_range(metric %||% x$evaluation[["metric"]], outcome_range,
                           verb = "fit")
 
   ## evaluate() scored and ranked the configurations under the range its
@@ -591,7 +591,7 @@ fit <- function(x,
   ## are chosen without touching the test set (#50). The test-set metrics on
   ## the leaderboard remain reported, and are honest precisely because they
   ## are not used here.
-  rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
+  rank_metric <- metric %||% x$evaluation[["metric"]] %||% DEFAULT_METRIC
 
   ## The candidates are evaluate()'s best_config candidates: the successes
   ## or, when none succeeded, the configs whose search was skipped, and one
@@ -723,7 +723,7 @@ fit <- function(x,
   ## chosen by the other. Said once, in the tree's header and as a note. A
   ## cold start tunes by its own metric, so there is nothing to say.
   metric_line <- if (!cold_start) {
-    metric_change_line(x$evaluation$rank_metric, rank_metric, retune = final_bayesian_iter > 0)
+    metric_change_line(x$evaluation[["metric"]], rank_metric, retune = final_bayesian_iter > 0)
   }
 
   if (!is.null(metric_line)) log_note(collector, "{metric_line}")
@@ -1463,7 +1463,7 @@ fit <- function(x,
     workflows         = workflows_list,
     n_models          = length(workflows_list),
     best_config       = best_config,
-    rank_metric       = rank_metric,
+    metric            = rank_metric,
     predictor_schema  = predictor_schema,
     response_bound    = response_bound,
     cv_predictions    = all_cv_predictions,
@@ -2313,7 +2313,7 @@ retune_kept_line <- function(moved, metric) {
 #' warned, with what it means for the members.
 #'
 #' @param tuned_by Character(1). The metric `evaluate()` tuned and ranked
-#'   by, `evaluation$rank_metric`.
+#'   by, `evaluation$metric`.
 #' @param ranked_by Character(1). The metric `fit()` ranks by.
 #' @param retune Logical(1). Whether the members are re-tuned
 #'   (`final_bayesian_iter` above 0).
@@ -2363,8 +2363,8 @@ metric_change_line <- function(tuned_by, ranked_by, retune) {
 #'
 #' @param x A configured `horizons_data`, or a fit that started cold.
 #' @param metric The `metric` passed to `fit()`, already checked. `NULL`
-#'   keeps the `rank_metric` a cold-started fit recorded, or
-#'   `DEFAULT_METRIC`. Recorded as `rank_metric`: the configuration is tuned
+#'   keeps the `metric` a cold-started fit recorded, or
+#'   `DEFAULT_METRIC`. Recorded as `metric`: the configuration is tuned
 #'   by it, and with one configuration it ranks nothing.
 #' @param seed The run's root, which `fit()` resolved.
 #' @param collector `fit()`'s collector, from `log_open()`, which records a
@@ -2411,7 +2411,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
 
   ## fit() has checked `metric`. A cold re-fit keeps the metric its record
   ## carries, as a fit of an evaluated object keeps evaluate()'s.
-  rank_metric <- metric %||% x$evaluation$rank_metric %||% DEFAULT_METRIC
+  rank_metric <- metric %||% x$evaluation[["metric"]] %||% DEFAULT_METRIC
 
   ## The rows evaluate() would model
   role_map    <- x$data$role_map
@@ -2451,7 +2451,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
     evaluation = c(tables, list(
       scoring       = NULL,
       best_config   = configs$config_id,
-      rank_metric   = rank_metric,
+      metric        = rank_metric,
       screened      = FALSE,
       ## Positions and identity columns only, as evaluate() stores it
       split         = slim_split(split, role_map),

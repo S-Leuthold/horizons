@@ -374,7 +374,7 @@ describe("table_findings()", {
       scored_slice("cfg_001"),
       failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError")
     )), list(
-      rank_metric = "rmse",
+      metric      = "rmse",
       screened    = TRUE,
       scoring     = list(schema = SCORING_SCHEMA,
                          settings = list(metric = "rmse", seed_rule = SEED_RULE),
@@ -391,7 +391,7 @@ describe("table_findings()", {
     expect_identical(findings_of(valid()), character(0))
 
     cold <- c(bind_slices(list(unevaluated_slice("cfg_001", "SOC"), unevaluated_slice("cfg_002", "SOC"))),
-              list(rank_metric = "rmse", screened = FALSE, scoring = NULL))
+              list(metric = "rmse", screened = FALSE, scoring = NULL))
     expect_identical(findings_of(cold), character(0))
 
   })

@@ -777,8 +777,8 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
       found("{.field scoring} must record the scoring {.field schema} (a whole number), the {.field settings} and the {.field data} ({.field {data_fields}}) the evaluation was scored on")
 
-    } else if (isTRUE(evaluation$rank_metric %in% names(METRICS)) &&
-               !identical(scoring$settings$metric, evaluation$rank_metric)) {
+    } else if (isTRUE(evaluation[["metric"]] %in% names(METRICS)) &&
+               !identical(scoring$settings$metric, evaluation[["metric"]])) {
 
       found("{.field scoring$settings$metric} must be the metric the evaluation records")
 

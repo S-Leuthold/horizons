@@ -23,7 +23,7 @@
 #'   hyperparameters (its `"cv"` row in `evaluation$metrics`); the test-set
 #'   values are reported but never used for selection, so they remain
 #'   honest held-out estimates.
-#'   It is recorded as `evaluation$rank_metric`, and [fit()] ranks by it
+#'   It is recorded as `evaluation$metric`, and [fit()] ranks by it
 #'   unless given another. The prune gate reads RPD whatever it is. Default
 #'   `"rmse"`.
 #' @param prune Logical. If TRUE, skip Bayesian optimization for configs
@@ -1785,7 +1785,7 @@ evaluate <- function(x,
   x$evaluation <- c(tables, list(
     scoring          = scoring,
     best_config      = best_config_id,
-    rank_metric      = metric,
+    metric           = metric,
     screened         = TRUE,
     ## Positions and identity columns only: the rows are data$analysis
     split            = slim_split(split, role_map),
