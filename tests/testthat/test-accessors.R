@@ -5,9 +5,11 @@
 ## An evaluation built by hand, so each accessor's result can be read off:
 ## two configurations that succeeded, one whose search was skipped, and one
 ## that failed, with a warning and a package note. Values in METRICS' order
-## (rmse, rrmse, rsq_trad, ccc, rpd, mae).
+## (rmse, rrmse, rsq_trad, ccc, rpd, mae). Built on make_valid_eval()
+## (helper-fixtures.R), so it passes the validator the accessors run first.
 hand_eval <- function(status = c("success", "success", "search_skipped", "failed")) {
 
+  x   <- make_valid_eval()
   ids <- c("cfg_a", "cfg_b", "cfg_c", "cfg_d")
 
   tables <- bind_slices(list(
@@ -25,12 +27,16 @@ hand_eval <- function(status = c("success", "success", "search_skipped", "failed
     n = c(2L, 1L), trace = list(NULL, NULL)
   ))
 
-  configs <- tibble::tibble(config_id = ids, model = c("rf", "plsr", "cubist", "rf"), transformation = "none",
-                            preprocessing = c("raw", "snv", "raw", "sg"), feature_selection = "none")
+  x$config$configs <- valid_config_grid(ids, model = c("rf", "plsr", "cubist", "rf"))
+  x$config$configs$preprocessing <- c("raw", "snv", "raw", "sg")
+  x$config$n_configs <- length(ids)
 
-  structure(list(config     = list(configs = configs),
-                 evaluation = c(tables, list(metric = "rmse", best_config = "cfg_b"))),
-            class = c("horizons_eval", "horizons_data", "list"))
+  x$evaluation[EVALUATION_TABLES]      <- tables
+  x$evaluation$metric                  <- "rmse"
+  x$evaluation$scoring$settings$metric <- "rmse"
+  x$evaluation$best_config             <- "cfg_b"
+
+  x
 
 }
 
@@ -150,6 +156,27 @@ describe("show_best()", {
     ev <- acc_ev()
 
     expect_identical(show_best(ev)$config_id[1], ev$evaluation$best_config)
+
+  })
+
+})
+
+describe("the accessors on an object they cannot read", {
+
+  it("refuse an evaluation that does not hold this version's tables, as the verbs do", {
+
+    ## The slot as 0.13.0 wrote it: one flat row per configuration, and the
+    ## metric under its old name
+    old <- hand_eval()
+    old$evaluation[c(setdiff(EVALUATION_TABLES, "results"), "scoring", "metric")] <- NULL
+    old$evaluation$results <- tibble::tibble(config_id = c("cfg_a", "cfg_b", "cfg_c", "cfg_d"), status = "success",
+                                             rmse = 1.0, cv_rmse = 1.1)
+    old$evaluation$rank_metric <- "rmse"
+
+    expect_error(collect_metrics(old), class = "horizons_error_validation")
+    expect_error(collect_notes(old), class = "horizons_error_validation")
+    expect_error(show_best(old), class = "horizons_error_validation")
+    expect_error(show_best(old, metric = "rmse"), class = "horizons_error_validation")
 
   })
 

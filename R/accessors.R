@@ -43,6 +43,10 @@ tune::show_best
 #'   going to the first `config_id`. So its first row is `best_config`, and
 #'   its first `n_best` rows are the configurations `fit(n_best = )` takes.
 #'
+#' Each checks `x` as [fit()] does, so an object whose evaluation is not
+#' in this version's tables (one saved by an earlier version, say) is refused
+#' with a validation error rather than read as holding no rows.
+#'
 #' A fitted or ensembled object holds the evaluation it was fitted from, and
 #' these methods return that evaluation's tables; a later version will
 #' return the members' tables for a fitted object. A configuration that was
@@ -99,6 +103,7 @@ NULL
 #' @export
 collect_metrics.horizons_eval <- function(x, ..., type = c("long", "wide"), set = c("cv", "test")) {
 
+  x <- validate_horizons_eval(x)
   check_accessor_dots()
   type <- check_accessor_choices(type, c("long", "wide"))
   set  <- check_accessor_choices(set, METRIC_SETS, several = TRUE)
@@ -116,6 +121,7 @@ collect_metrics.horizons_eval <- function(x, ..., type = c("long", "wide"), set 
 #' @export
 collect_notes.horizons_eval <- function(x, ..., type = c("error", "warning", "note")) {
 
+  x <- validate_horizons_eval(x)
   check_accessor_dots()
   type <- check_accessor_choices(type, NOTE_TYPES, several = TRUE)
 
@@ -129,6 +135,7 @@ collect_notes.horizons_eval <- function(x, ..., type = c("error", "warning", "no
 #' @export
 show_best.horizons_eval <- function(x, ..., metric = NULL, n = 5) {
 
+  x <- validate_horizons_eval(x)
   check_accessor_dots()
   metric <- metric %||% x$evaluation[["metric"]]
   check_rank_metric_arg(metric)

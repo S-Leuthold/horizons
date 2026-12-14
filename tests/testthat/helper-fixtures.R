@@ -677,3 +677,113 @@ lead_scores <- function(incumbent, lead) {
   )
 
 }
+
+
+## ---------------------------------------------------------------------------
+## A valid evaluated object built by hand
+## ---------------------------------------------------------------------------
+
+## A configuration grid the door validator accepts (config_findings()), one
+## row per id
+valid_config_grid <- function(config_id, model = "rf") {
+
+  tibble::tibble(config_id         = config_id,
+                 model             = model,
+                 transformation    = "none",
+                 preprocessing     = "raw",
+                 feature_selection = "none")
+
+}
+
+## A minimal valid horizons_eval, built inline (the test-class-core idiom). The
+## validators check the split's class and its columns (the id and the outcome,
+## by the role map), and the fit validator that its ids are in the analysis
+## table, so a classed list with no rows stands in for a real one.
+make_valid_eval <- function() {
+
+  ## Two scored configurations (helper-fixtures.R): their test-set and
+  ## cross-validated value of each metric, in METRICS' order
+  tables <- bind_slices(list(
+    hand_scored_slice("cfg_a", "SOC", test = c(1.0, 0.1, 0.9, 0.9, 2.0, 0.8), cv = c(1.1, 0.11, 0.88, 0.88, 1.9, 0.9)),
+    hand_scored_slice("cfg_b", "SOC", test = c(2.0, 0.2, 0.8, 0.8, 1.5, 1.1), cv = c(2.1, 0.21, 0.78, 0.78, 1.4, 1.2))
+  ))
+
+  ## The run's record, once
+  scoring <- list(
+    schema   = SCORING_SCHEMA,
+    settings = eval_settings(
+      cv_folds = 5L, grid_size = 10L, bayesian_iter = 15L, metric = "rpd",
+      prune = FALSE, prune_threshold = NA_real_, seed = 42L, seed_rule = SEED_RULE,
+      sg_window = DEFAULT_SG_WINDOW, pca_threshold = DEFAULT_PCA_THRESHOLD,
+      outcome_range = DEFAULT_OUTCOME_RANGE, response_threshold = NA_real_
+    ),
+    data     = list(data_hash = "h", data_n_rows = 80L, data_fields = list(outcome = "SOC", ids = "i"),
+                    test_n_rows = 20L, test_fields = list(ids = "t"))
+  )
+
+  obj <- list(
+    ## A configuration the door validator accepts (config_findings()), with
+    ## what configure() writes beside the grid at its defaults
+    config = list(
+      configs = valid_config_grid(c("cfg_a", "cfg_b"), model = c("rf", "plsr")),
+      n_configs = 2L,
+      tuning  = list(cv_folds = 5L, grid_size = 10L, bayesian_iter = 15L,
+                     final_bayesian_iter = DEFAULT_FINAL_BAYES_ITER,
+                     ranges = merge_ranges(NULL), max_weights = DEFAULT_MAX_WEIGHTS),
+      recipe  = list(sg_window     = DEFAULT_SG_WINDOW,
+                     pca_threshold = DEFAULT_PCA_THRESHOLD),
+      outcome_range = DEFAULT_OUTCOME_RANGE
+    ),
+    data       = valid_data_slot(),
+    evaluation = c(tables, list(
+      scoring          = scoring,
+      best_config      = "cfg_a",
+      metric           = "rpd",
+      screened         = TRUE,
+      split            = structure(list(data   = tibble::tibble(sample_id = character(),
+                                                                SOC       = numeric()),
+                                        in_id  = integer(),
+                                        out_id = NA),
+                                   class = c("rsplit", "list")),
+      n_train          = 80L,
+      n_test           = 20L,
+      response_trim    = NULL,
+      workers          = 4L,
+      layout           = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L,
+                              order = "longest first", reruns = 0L),
+      recipe           = list(sg_window = 9L, sg_window_cm = 18,
+                              pca_threshold = 0.995),
+      seed             = 42L,
+      seed_rule        = SEED_RULE,
+      control          = NULL,
+      runtime_secs     = 12.3,
+      timestamp        = Sys.time()
+    )),
+    log = new_log()
+  )
+
+  class(obj) <- c("horizons_eval", "horizons_data", "list")
+  obj
+
+}
+
+## A small valid analysis table and role map, for the chain tests: two
+## samples, three wavenumbers, one outcome.
+valid_data_slot <- function() {
+
+  analysis <- tibble::tibble(
+    sample_id = c("A", "B"),
+    `4000`    = c(0.1, 0.2),
+    `3998`    = c(0.2, 0.3),
+    `3996`    = c(0.3, 0.4),
+    SOC       = c(1.0, 2.0)
+  )
+
+  role_map <- tibble::tibble(
+    variable = names(analysis),
+    role     = c("id", "predictor", "predictor", "predictor", "outcome")
+  )
+
+  list(analysis = analysis, role_map = role_map)
+
+}

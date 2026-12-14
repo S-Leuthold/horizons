@@ -73,6 +73,10 @@ going to the first \code{config_id}. So its first row is \code{best_config}, and
 its first \code{n_best} rows are the configurations \code{fit(n_best = )} takes.
 }
 
+Each checks \code{x} as \code{\link[=fit]{fit()}} does, so an object whose evaluation is not
+in this version's tables (one saved by an earlier version, say) is refused
+with a validation error rather than read as holding no rows.
+
 A fitted or ensembled object holds the evaluation it was fitted from, and
 these methods return that evaluation's tables; a later version will
 return the members' tables for a fitted object. A configuration that was
