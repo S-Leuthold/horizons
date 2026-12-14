@@ -426,12 +426,11 @@ make_fit_object <- function(n = 60, n_wn = 10, n_configs = 2, seed = 42,
 #' whose point is the order its members run or print in, whatever the
 #' fixture's fits scored. Only the cross-validated value of the
 #' evaluation's rank metric changes, set to 1 to `length(ids)` in the
-#' metric's direction, and best_config with it.
+#' metric's direction ([set_cv_value()]), and best_config with it.
 rank_configs_as <- function(obj, ids) {
 
-  metrics <- obj$evaluation$metrics
-  metric  <- obj$evaluation$metric
-  score   <- seq_along(ids)
+  metric <- obj$evaluation$metric
+  score  <- seq_along(ids)
 
   ## A configuration left out would keep its own score and could rank ahead
   ## of best_config
@@ -439,13 +438,35 @@ rank_configs_as <- function(obj, ids) {
 
   if (METRICS[[metric]] == "maximize") score <- rev(score)
 
-  at <- which(metrics$set == "cv" & metrics$.metric == metric & is.na(metrics$group))
-
-  metrics$.estimate[at] <- score[match(metrics$config_id[at], ids)]
-
-  obj$evaluation$metrics     <- metrics
+  obj$evaluation             <- set_cv_value(obj$evaluation, metric, score, ids)
   obj$evaluation$best_config <- ids[1]
   obj
+
+}
+
+#' `tables` (the results tables, a slice, or the evaluation slot) with the
+#' cross-validated value of `metric` set to `value` for the configurations
+#' `ids` (every one by default; `value` recycled over them, in their order),
+#' as tables edited by hand that still pass the validator: the `metrics` row
+#' and the chosen candidate's reading it is read from both change. An `NA`
+#' value has no standard error.
+set_cv_value <- function(tables, metric, value, ids = tables$results$config_id) {
+
+  value <- rep_len(as.double(value), length(ids))
+
+  cand <- tables$candidates
+  ac   <- which(cand$chosen %in% TRUE & cand$.metric == metric & is.na(cand$group) & cand$config_id %in% ids)
+  cand$mean[ac] <- value[match(cand$config_id[ac], ids)]
+
+  m  <- tables$metrics
+  at <- which(m$set == "cv" & m$.metric == metric & is.na(m$group) & m$config_id %in% ids)
+  m$.estimate[at] <- value[match(m$config_id[at], ids)]
+  m$std_err[at]   <- ifelse(is.na(m$.estimate[at]), NA_real_,
+                            cand$std_err[ac][match(m$config_id[at], cand$config_id[ac])])
+
+  tables$candidates <- cand
+  tables$metrics    <- m
+  tables
 
 }
 
@@ -553,15 +574,10 @@ status_of <- function(tables, config_id = tables$results$config_id[1]) {
 
 #' `x` with the cross-validated value of `metric` set to `value` for the
 #' configurations `ids` (every one by default), as an evaluation edited by
-#' hand: `value` is recycled over `ids`, in their order.
+#' hand: `value` is recycled over `ids`, in their order ([set_cv_value()]).
 with_cv_value <- function(x, metric, value, ids = x$evaluation$results$config_id) {
 
-  m  <- x$evaluation$metrics
-  at <- which(m$set == "cv" & m$.metric == metric & is.na(m$group) & m$config_id %in% ids)
-
-  m$.estimate[at] <- rep_len(value, length(ids))[match(m$config_id[at], ids)]
-
-  x$evaluation$metrics <- m
+  x$evaluation <- set_cv_value(x$evaluation, metric, value, ids)
   x
 
 }

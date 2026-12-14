@@ -109,6 +109,11 @@ describe("evaluate_single_config() - success path", {
     expect_identical(length(unique(chosen$candidate)), 1L)
     expect_identical(unique(result$params$candidate[result$params$chosen]), chosen$candidate[1])
 
+    ## The chosen candidate is the search's choice: the best by rmse, the
+    ## metric that chose, among the candidates scored on every fold
+    by_rmse <- result$candidates[result$candidates$.metric == "rmse" & result$candidates$n == 3L, , drop = FALSE]
+    expect_identical(chosen$candidate[1], by_rmse$candidate[which.min(by_rmse$mean)])
+
     ## Every metric of this run covers every fold, so the chosen candidate's
     ## means are the cross-validated readings
     cv <- result$metrics[result$metrics$set == "cv", , drop = FALSE]
@@ -176,10 +181,10 @@ describe("evaluate_single_config() - success path", {
 })
 
 ## =========================================================================
-## cv_metric_rows()
+## The cross-validated rows: the chosen candidate's (chosen_cv_rows())
 ## =========================================================================
 
-describe("cv_metric_rows()", {
+describe("the cross-validated rows", {
 
   ## A real tune_grid() result on a tiny workflow, so the panel lookup is
   ## checked against tune's own collect_metrics() rather than a mock.
@@ -201,15 +206,21 @@ describe("cv_metric_rows()", {
                         metrics = tuning_metric_set("none"))
   best <- tune::select_best(tr, metric = "rmse")
 
+  ## The rows of the candidate `best` names, as the unit reads them from
+  ## the candidates table
+  rows_of <- function(tr, best, n_folds = 3L) {
+    chosen_cv_rows(candidate_tables(tr, best, "cfg_001", "y")$candidates, n_folds)
+  }
+
   ## The rows' estimates, named by metric
   panel_of <- function(...) {
-    rows <- cv_metric_rows(...)
+    rows <- rows_of(...)
     as.list(stats::setNames(rows$.estimate, rows$.metric))
   }
 
   it("returns the collect_metrics() means and standard errors at best_params$.config", {
 
-    rows <- cv_metric_rows(tr, best)
+    rows <- rows_of(tr, best)
     cm   <- tune::collect_metrics(tr)
     cm   <- cm[cm$.config == best$.config, ]
 
@@ -239,10 +250,6 @@ describe("cv_metric_rows()", {
 
     expect_true(is.na(panel$ccc))
     expect_equal(panel$rmse, mean(per_fold$.estimate[mine & per_fold$.metric == "rmse"]))
-
-    ## Without the folds drawn, the mean over the folds with a value is kept
-    expect_equal(panel_of(tr, best)$ccc,
-                 mean(per_fold$.estimate[mine & per_fold$.metric == "ccc"], na.rm = TRUE))
 
   })
 
@@ -430,20 +437,7 @@ describe("cv_metric_rows()", {
     local_mocked_bindings(collect_metrics = function(...) stop("metrics unreadable"),
                           .package = "tune")
 
-    expect_error(cv_metric_rows(tr, best), "metrics unreadable", fixed = TRUE)
-
-  })
-
-  it("returns a row per metric, all NA, rather than erroring when the lookup is impossible", {
-
-    ## The same shape as rows that were looked up, so a slice is built the
-    ## same way either way
-    all_na <- tibble::tibble(.metric = names(METRICS), .estimate = NA_real_, std_err = NA_real_)
-
-    expect_identical(cv_metric_rows(NULL, best), all_na)
-    expect_identical(cv_metric_rows(tr, best[, setdiff(names(best), ".config")]), all_na)
-    expect_identical(cv_metric_rows(tr, best[0, ]), all_na)
-    expect_identical(cv_metric_rows(tr, NULL), all_na)
+    expect_error(rows_of(tr, best), "metrics unreadable", fixed = TRUE)
 
   })
 
@@ -948,7 +942,7 @@ describe("evaluate_single_config() - a Bayesian search that repeats a grid point
     chosen <- select_complete(bayes, "rmse", 5L)
     expect_identical(chosen$.config, tune::select_best(bayes, metric = "rmse")$.config)
     expect_null(incomplete_note(bayes, "rmse", 5L, n_grid = nrow(grid)))
-    cv <- cv_metric_rows(bayes, chosen, 5L)
+    cv <- chosen_cv_rows(candidate_tables(bayes, chosen, "cfg_001", "y")$candidates, 5L)
     expect_false(anyNA(cv$.estimate[cv$.metric %in% c("rmse", "rpd")]))
 
   })
@@ -1704,7 +1698,7 @@ describe("evaluate_single_config() - each stage's failure exit", {
 
   it("names the cross-validated metrics when they cannot be read", {
 
-    local_mocked_bindings(cv_metric_rows = function(...) stop("metrics unreadable"))
+    local_mocked_bindings(chosen_cv_rows = function(...) stop("metrics unreadable"))
 
     expect_failed_at(run_on_shared(), "Cross-validated metrics", "metrics unreadable")
 
@@ -1799,8 +1793,8 @@ describe("evaluate_single_config() - each stage's failure exit", {
 ## One run, read by four tests: every stage's warnings reach the
 ## configuration's notes (#96); test metrics that cannot be computed come
 ## back as six NA readings; a CV metric left NA is named in a note (the line
-## for all six, cv_na_line()'s other wording, is checked with
-## cv_metric_rows()); and tune's parallel_over = "everything" is accepted (a
+## for all six, cv_na_line()'s other wording, is checked on its own); and
+## tune's parallel_over = "everything" is accepted (a
 ## refusal would fail the build, and every test below with it).
 ## render_notes() shows five lines besides the package's notes, most
 ## frequent first, and tune adds notes of its own, so each stage's warning
@@ -1852,7 +1846,7 @@ build_esc_mocked <- function() {
     },
     ## ccc undefined on a fold, as with constant predictions there; the
     ## other five covered every fold
-    cv_metric_rows = function(...) {
+    chosen_cv_rows = function(...) {
       tibble::tibble(.metric   = c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"),
                      .estimate = c(0.7, 35, 0.4, NA_real_, 1.1, 0.6),
                      std_err   = c(0.1, 5, 0.1, NA_real_, 0.2, 0.1))

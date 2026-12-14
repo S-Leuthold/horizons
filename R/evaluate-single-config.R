@@ -476,7 +476,8 @@ evaluate_single_config <- function(config_row,
     ## are honest (#50). A mean is kept only when it covers every fold, so
     ## every ranked value is on the same support. Every candidate the search
     ## scored is kept beside them, each with its own means over its own
-    ## folds, the chosen one marked.
+    ## folds, the chosen one marked, and the cross-validated values are read
+    ## from the chosen one's.
 
     best_params <- unit_step("select_best",
                              select_complete(final_tune_results, metric, n_folds, debug))
@@ -512,8 +513,8 @@ evaluate_single_config <- function(config_row,
 
     }
 
-    cv_rows    <- unit_step("cv_panel", cv_metric_rows(final_tune_results, best_params, n_folds))
     candidates <- unit_step("cv_panel", candidate_tables(final_tune_results, best_params, config_id, outcome_col))
+    cv_rows    <- unit_step("cv_panel", chosen_cv_rows(candidates$candidates, n_folds))
     cv_na      <- cv_na_line(cv_rows$.metric[is.na(cv_rows$.estimate)], nrow(cv_rows))
 
     if (!is.null(cv_na)) {

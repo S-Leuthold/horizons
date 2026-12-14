@@ -102,7 +102,7 @@ bind_slices <- function(slices) {
 #' @param config_id,outcome Character(1). The configuration's id and the
 #'   outcome column's name.
 #' @param status Character(1). `"success"` or `"search_skipped"`.
-#' @param cv Tibble from [cv_metric_rows()]: `.metric`, `.estimate` and
+#' @param cv Tibble from [chosen_cv_rows()]: `.metric`, `.estimate` and
 #'   `std_err` at the chosen hyperparameters.
 #' @param test Tibble with `.metric` and `.estimate`: the test set's scores
 #'   ([compute_original_scale_metrics()]).
@@ -382,6 +382,40 @@ candidate_tables <- function(tune_results, best_params, config_id, outcome) {
 
 }
 
+#' The cross-validated rows of a configuration's `metrics`
+#'
+#' @description
+#' Its chosen candidate's reading of each metric of `METRICS`, read from its
+#' `candidates` rows: the values `evaluate()` and `fit()` rank on. A mean
+#' over fewer folds than `n_folds` (a `ccc` undefined on a fold whose
+#' predictions were constant, say), or one that is not finite, is `NA`, and
+#' so is its standard error ([over_every_fold()]), so every value ranked
+#' covers every fold. The unit writes `metrics`' cross-validated rows with
+#' it, and [table_findings()] checks them with it.
+#'
+#' @param candidates `candidates` rows of one configuration
+#'   ([candidate_tables()]); only the chosen candidate's are read.
+#' @param n_folds Integer(1). The folds drawn.
+#' @return Tibble with one row per metric of `METRICS`, in its order:
+#'   `.metric`, `.estimate` and `std_err`.
+#' @keywords internal
+#' @noRd
+chosen_cv_rows <- function(candidates, n_folds) {
+
+  metrics <- names(METRICS)
+  chosen  <- over_every_fold(candidates[candidates$chosen %in% TRUE, , drop = FALSE], n_folds)
+  at      <- match(metrics, chosen$.metric)
+  keep    <- !is.na(at) & is.finite(chosen$mean[at])
+
+  out <- tibble::tibble(.metric = metrics, .estimate = NA_real_, std_err = NA_real_)
+
+  out$.estimate[keep] <- chosen$mean[at[keep]]
+  out$std_err[keep]   <- chosen$std_err[at[keep]]
+
+  out
+
+}
+
 #' Hyperparameters re-typed from their dials parameters
 #'
 #' @description
@@ -537,7 +571,8 @@ slice_failure <- function(slice) {
 #'   and `.metric`, holds scored configurations only, its `iter` and `n` not
 #'   negative;
 #' * each scored configuration has exactly one chosen candidate, the same
-#'   one in `params` and `candidates`;
+#'   one in `params` and `candidates`, and its cross-validated `metrics`
+#'   rows are that candidate's readings over every fold ([chosen_cv_rows()]);
 #' * `scoring`, when the evaluation was screened, is a list of a whole
 #'   `schema`, a named `settings` list whose `metric` is the slot's (when the
 #'   slot's is a metric, which the validator checks), and a
@@ -732,6 +767,36 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
     if (length(disagree) > 0) {
       found("{.field params} and {.field candidates} choose different candidates for {.val {disagree}}")
+    }
+
+  }
+
+  ## The cross-validated rows: the chosen candidate's readings over every
+  ## fold, the folds drawn being its fullest reading's, since the metric that
+  ## chose it covers every fold
+  if (shaped[["metrics"]] && shaped[["candidates"]] && length(scored) > 0) {
+
+    chosen <- tbl$candidates[tbl$candidates$chosen %in% TRUE & is.na(tbl$candidates$group), , drop = FALSE]
+    cv     <- tbl$metrics[tbl$metrics$set %in% "cv" & is.na(tbl$metrics$group), , drop = FALSE]
+
+    differ <- scored[vapply(scored, function(id) {
+
+      mine <- chosen[chosen$config_id == id, , drop = FALSE]
+
+      ### Without exactly one chosen candidate there is nothing to compare;
+      ### the rule above names it
+      if (length(unique(mine$candidate)) != 1L) return(FALSE)
+
+      want <- chosen_cv_rows(mine, max(c(0L, mine$n), na.rm = TRUE))
+      have <- cv[cv$config_id == id, , drop = FALSE]
+      at   <- match(have$.metric, want$.metric)
+
+      !identical(have$.estimate, want$.estimate[at]) || !identical(have$std_err, want$std_err[at])
+
+    }, logical(1))]
+
+    if (length(differ) > 0) {
+      found("{.field metrics}' cross-validated rows must be the chosen candidate's readings over every fold; those of {.val {differ}} are not")
     }
 
   }

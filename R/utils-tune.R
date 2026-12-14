@@ -918,7 +918,8 @@ config_metrics <- function(results) {
 #' say) would compare unlike quantities, so it is `NA`, and so is its
 #' standard error.
 #'
-#' @param summary From [summarise_folds()].
+#' @param summary From [summarise_folds()], or `candidates` rows, which hold
+#'   its `mean`, `std_err` and `n`.
 #' @param n_folds Integer(1). The folds drawn.
 #' @return `summary`, with `mean` and `std_err` `NA` where `n` is not
 #'   `n_folds`.
@@ -932,51 +933,6 @@ over_every_fold <- function(summary, n_folds) {
   summary$std_err[short] <- NA_real_
 
   summary
-
-}
-
-#' The cross-validated rows of a configuration's `metrics`
-#'
-#' @description
-#' Each metric's mean at the chosen hyperparameters, over that candidate's
-#' own folds ([config_metrics()]), with its standard error: the values
-#' `evaluate()` and `fit()` rank on. A mean over fewer folds than `n_folds`
-#' (a `ccc` undefined on a fold whose predictions were constant, say), or
-#' one that is not finite, is `NA`, and so is its standard error, so every
-#' value ranked covers every fold; so is every value when there is nothing
-#' to look up. A failure to read the metrics is the configuration's failure.
-#'
-#' @param tune_results A `tune_results` object (grid or Bayesian).
-#' @param best_params One-row tibble of the chosen hyperparameters, carrying
-#'   `.config`.
-#' @param n_folds Integer or `NULL`. The folds drawn; `NULL` keeps a mean
-#'   over any number of them.
-#' @param metrics Metric names, in order. Default every metric of `METRICS`.
-#' @return Tibble with one row per metric: `.metric`, `.estimate` and
-#'   `std_err`.
-#' @keywords internal
-#' @noRd
-cv_metric_rows <- function(tune_results, best_params, n_folds = NULL, metrics = names(METRICS)) {
-
-  out <- tibble::tibble(.metric = metrics, .estimate = NA_real_, std_err = NA_real_)
-
-  usable <- !is.null(tune_results) && !is.null(best_params) &&
-    ".config" %in% names(best_params) && nrow(best_params) >= 1
-
-  if (!usable) return(out)
-
-  panel <- config_metrics(tune_results)
-  panel <- panel[panel$.config == best_params$.config[[1]], , drop = FALSE]
-
-  if (!is.null(n_folds)) panel <- over_every_fold(panel, n_folds)
-
-  at   <- match(metrics, panel$.metric)
-  keep <- !is.na(at) & is.finite(panel$mean[at])
-
-  out$.estimate[keep] <- panel$mean[at[keep]]
-  out$std_err[keep]   <- panel$std_err[at[keep]]
-
-  out
 
 }
 

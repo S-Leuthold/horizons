@@ -38,15 +38,16 @@ local_per_fold <- function(per_fold, .env = parent.frame()) {
 ## candidate iter01
 scored_slice <- function(config_id = "cfg_001", outcome = "SOC", notes = NULL) {
 
-  best <- tibble::tibble(mtry = 3L, min_n = 7L, .config = "iter01")
+  best       <- tibble::tibble(mtry = 3L, min_n = 7L, .config = "iter01")
+  candidates <- candidate_tables("a hand-scored result", best, config_id, outcome)
 
   new_slice(
     config_id  = config_id,
     outcome    = outcome,
     status     = "success",
-    cv         = cv_metric_rows("a hand-scored result", best, n_folds = 3L),
+    cv         = chosen_cv_rows(candidates$candidates, 3L),
     test       = tibble::tibble(.metric = rev(names(METRICS)), .estimate = rev(seq_along(METRICS)) + 0.5),
-    candidates = candidate_tables("a hand-scored result", best, config_id, outcome),
+    candidates = candidates,
     search     = list(below_prune_threshold = FALSE, bayes_iter = 2L, bayes_stop = "completed"),
     notes      = notes,
     runtime_secs = 1.5
@@ -233,8 +234,8 @@ describe("candidate_tables() on a real tune result", {
     point <- got$params[got$params$chosen, ]
     expect_identical(point$value, as.double(unlist(best[point$parameter])))
 
-    ## The cross-validated rows are the chosen candidate's
-    rows <- cv_metric_rows(tr, best, n_folds = 3L)
+    ## The cross-validated rows are the chosen candidate's, tune's own means
+    rows <- chosen_cv_rows(cand, 3L)
     expect_identical(rows$.estimate, chosen$mean[match(rows$.metric, chosen$.metric)])
     expect_identical(rows$std_err, chosen$std_err[match(rows$.metric, chosen$.metric)])
     expect_equal(rows$.estimate, mine$mean[match(rows$.metric, mine$.metric)], tolerance = 1e-12)
@@ -243,7 +244,7 @@ describe("candidate_tables() on a real tune result", {
 
 })
 
-describe("cv_metric_rows()", {
+describe("chosen_cv_rows()", {
 
   it("gives each metric's mean and standard error over every fold at the chosen candidate, and both NA when a fold is missing or not finite", {
 
@@ -253,7 +254,9 @@ describe("cv_metric_rows()", {
     per_fold$.estimate[mine & per_fold$.metric == "rsq_trad" & per_fold$id == "Fold3"] <- -Inf
     local_per_fold(per_fold)
 
-    rows <- cv_metric_rows("a hand-scored grid", tibble::tibble(.config = "pre0_mod2_post0"), n_folds = 3L)
+    cand <- candidate_tables("a hand-scored grid", tibble::tibble(mtry = 5L, min_n = 4L, .config = "pre0_mod2_post0"),
+                             "cfg_001", "SOC")$candidates
+    rows <- chosen_cv_rows(cand, 3L)
 
     expect_identical(rows$.metric, names(METRICS))
 
@@ -266,8 +269,12 @@ describe("cv_metric_rows()", {
                        c(NA_real_, NA_real_), label = m)
     }
 
-    ## Nothing to look up: every value NA
-    expect_true(all(is.na(cv_metric_rows(NULL, NULL)$.estimate)))
+    ## Only the chosen candidate is read
+    other <- per_fold$.config == "pre0_mod1_post0" & per_fold$.metric == "rmse"
+    expect_false(isTRUE(all.equal(rows$.estimate[rows$.metric == "rmse"], mean(per_fold$.estimate[other]))))
+
+    ## A mean over fewer folds than were drawn is NA
+    expect_true(all(is.na(chosen_cv_rows(cand, 4L)$.estimate)))
 
   })
 
@@ -554,6 +561,32 @@ describe("table_findings()", {
     ev <- valid()
     ev$search <- ev$search[-1, ]
     expect_true(finds(ev, "search must have exactly one row for each configuration"))
+
+  })
+
+  it("names cross-validated rows that are not the chosen candidate's readings over every fold", {
+
+    rule <- "metrics' cross-validated rows must be the chosen candidate's readings over every fold; those of \"cfg_001\" are not"
+    cv   <- function(ev, metric) which(ev$metrics$set == "cv" & ev$metrics$.metric == metric)
+
+    ev <- valid()
+    ev$metrics$.estimate[cv(ev, "rmse")] <- ev$metrics$.estimate[cv(ev, "rmse")] + 1e-9
+    expect_true(finds(ev, rule))
+
+    ev <- valid()
+    ev$metrics$std_err[cv(ev, "rpd")] <- 0.5
+    expect_true(finds(ev, rule))
+
+    ## NA where the chosen candidate has a finite reading over every fold
+    ev <- valid()
+    ev$metrics[cv(ev, "ccc"), c(".estimate", "std_err")] <- NA_real_
+    expect_true(finds(ev, rule))
+
+    ## NA where it is short of a fold is the rule
+    ev <- valid()
+    ev$metrics[cv(ev, "ccc"), c(".estimate", "std_err")] <- NA_real_
+    ev$candidates$n[ev$candidates$chosen & ev$candidates$.metric == "ccc"] <- 2L
+    expect_identical(findings_of(ev), character(0))
 
   })
 

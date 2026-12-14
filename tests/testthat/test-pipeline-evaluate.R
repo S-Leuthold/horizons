@@ -57,9 +57,7 @@ mock_eval_row <- function(template, config_id, status, rpd = 1.5,
 ## metric set to `value`, as a file edited by hand
 with_file_cv <- function(file, metric, value) {
 
-  m <- file$slice$metrics
-  m$.estimate[m$set == "cv" & m$.metric == metric] <- value
-  file$slice$metrics <- m
+  file$slice <- set_cv_value(file$slice, metric, value)
   file
 
 }
@@ -1847,9 +1845,7 @@ describe("evaluate() - checkpointing", {
       cfg_001 = mock_eval_row(template, "cfg_001", "success", rpd = 2.1),
       cfg_002 = mock_eval_row(template, "cfg_002", "success", rpd = 1.4)
     )
-    m <- rows$cfg_001$metrics
-    m$.estimate[m$set == "cv" & m$.metric == "rmse"] <- NA_real_
-    rows$cfg_001$metrics <- m
+    rows$cfg_001 <- set_cv_value(rows$cfg_001, "rmse", NA_real_)
 
     local_mocked_bindings(
       evaluate_single_config = function(config_row, ...) rows[[config_row$config_id]]
@@ -5050,9 +5046,7 @@ describe("evaluate() - the ranking report when configurations whose search was s
 
   rows_with <- function(template, statuses, cv_ccc) {
     rows <- Map(function(id, status, ccc) {
-      slice <- mock_eval_row(template, id, status)
-      slice$metrics$.estimate[slice$metrics$set == "cv" & slice$metrics$.metric == "ccc"] <- ccc
-      slice
+      set_cv_value(mock_eval_row(template, id, status), "ccc", ccc)
     }, sprintf("cfg_%03d", seq_along(statuses)), statuses, cv_ccc)
     stats::setNames(rows, sprintf("cfg_%03d", seq_along(statuses)))
   }

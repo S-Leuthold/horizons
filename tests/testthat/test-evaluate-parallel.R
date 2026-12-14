@@ -3547,9 +3547,7 @@ describe("monitor_evaluate() - applies evaluate()'s checkpoint gates", {
 
     ## A checkpoint whose configuration is made to look like the winner
     winning <- function(f, value) {
-      m <- f$slice$metrics
-      m$.estimate[m$set == "cv" & m$.metric == "rpd"] <- value
-      f$slice$metrics <- m
+      f$slice <- set_cv_value(f$slice, "rpd", value)
       f
     }
 
