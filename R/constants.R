@@ -338,6 +338,21 @@ EVAL_STATUSES <- c("success", "search_skipped", "failed", "not_evaluated")
 # for ran). NA when no search ran.
 BAYES_STOPS <- c("no_improve", "stopped_on_error", "completed")
 
+# The tables evaluate() returns its results as, in the order they are stored
+# on the evaluation slot (empty_tables() holds their columns)
+EVALUATION_TABLES <- c("results", "metrics", "params", "search", "notes", "candidates")
+
+# Every set a row of the metrics table is scored on: "cv", the
+# cross-validated mean at the chosen hyperparameters, which ranks; "test",
+# the held-out test set, which is reported and never ranks
+METRIC_SETS <- c("cv", "test")
+
+# Every type of a row of the notes table: "error" (a configuration's
+# failure), "warning" (a warning, another package's or horizons', with its
+# class) and "note" (a line the package writes to explain a value or a count,
+# such as a metric left NA)
+NOTE_TYPES <- c("error", "warning", "note")
+
 ## Default Parameters ---------------------------------------------------------
 
 # Default tuning parameters
