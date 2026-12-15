@@ -2483,6 +2483,35 @@ test_that("validate_horizons_fit refuses a broken members table through table_fi
 
 })
 
+test_that("validate_horizons_eval holds a screened evaluation's response bound to the outcome's range, and an unscreened one's to NULL", {
+
+  obj <- make_valid_eval()
+  expect_identical(validate_horizons_eval(obj), obj)
+
+  for (bad in list(NULL, Inf, c(1, 2), "45", -1)) {
+    edited <- obj
+    edited$evaluation["response_bound"] <- list(bad)
+    err <- expect_error(suppressMessages(validate_horizons_eval(edited)), class = "horizons_error_validation",
+                        label = deparse1(bad))
+    expect_true(any(startsWith(err$findings, "response_bound must be a single finite numeric")),
+                label = deparse1(bad))
+  }
+
+  ## The cold start's record scored nothing, so it has none
+  cold <- obj
+  cold$evaluation$screened <- FALSE
+  cold$evaluation["scoring"] <- list(NULL)
+  err <- expect_error(suppressMessages(validate_horizons_eval(cold)), class = "horizons_error_validation")
+  expect_true("response_bound must be NULL on an evaluation nothing was scored in" %in% err$findings)
+
+  ## A missing key is a missing key
+  gone <- obj
+  gone$evaluation$response_bound <- NULL
+  err <- expect_error(suppressMessages(validate_horizons_eval(gone)), class = "horizons_error_validation")
+  expect_true(any(grepl("missing from evaluation: response_bound", err$findings, fixed = TRUE)))
+
+})
+
 test_that("validate_horizons_fit refuses test predictions without their columns, with a member's sample twice, or of a member with no workflow", {
 
   rule <- "test_predictions must be a data frame of exactly"
@@ -3070,13 +3099,14 @@ test_that("validate_horizons_eval requires screened and checks its value (#45, #
                "missing from evaluation: screened",
                class = "horizons_error_validation")
 
-  ## fit()'s cold start writes FALSE, with no scoring record; evaluate()
-  ## TRUE, with one
+  ## fit()'s cold start writes FALSE, with no scoring record and no response
+  ## bound; evaluate() TRUE, with both
   expect_identical(validate_horizons_eval(obj), obj)
 
   cold <- obj
   cold$evaluation$screened  <- FALSE
   cold$evaluation["scoring"] <- list(NULL)
+  cold$evaluation["response_bound"] <- list(NULL)
   expect_identical(validate_horizons_eval(cold), cold)
 
   obj$evaluation$screened <- NA
@@ -4150,6 +4180,7 @@ describe("the class validators' new checks (#234)", {
     cold <- make_valid_eval()
     cold$evaluation$screened <- FALSE
     cold$evaluation["scoring"] <- list(NULL)
+    cold$evaluation["response_bound"] <- list(NULL)
     expect_identical(validate_horizons_eval(cold), cold)
 
     cold$evaluation$scoring <- make_valid_eval()$evaluation$scoring

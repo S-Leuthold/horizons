@@ -223,6 +223,14 @@
 #' maximum, so a distant floor loosens the guardrail. For outcomes between 10
 #' and 20 the bound is 530 under `c(-1000, Inf)` and 25 under `c(-Inf, Inf)`.
 #'
+#' Under an infinite upper bound, a prediction a log or square-root
+#' back-transform carries past what a double can hold is infinite. The
+#' response bound replaces it in what `predict()` serves and in the stored
+#' test and training metrics; with `control_horizons(response_bound = FALSE)`
+#' those metrics are then not finite, and a cross-validated metric on a fold
+#' holding it is not finite either, whatever the setting. A finite upper
+#' bound on `outcome_range` prevents it.
+#'
 #' The range is checked against the data: when an observed value of the
 #' outcome lies outside it or is infinite, `configure()` aborts with class
 #' `horizons_error_input`, and `evaluate()`, `fit()` and `ensemble()` repeat

@@ -26,6 +26,7 @@ fit_single_config(
   pca_threshold = DEFAULT_PCA_THRESHOLD,
   outcome_range = DEFAULT_OUTCOME_RANGE,
   response_fences = NULL,
+  response_bound = NULL,
   min_calib_rows = N_CALIB_MIN,
   min_ad_rows = N_AD_TRAIN_MIN,
   min_cv_above_test_rows = CV_ABOVE_TEST_MIN_N,
@@ -131,6 +132,14 @@ run on rows inside the fences while the test rows are untrimmed, so the
 CV-above-test check takes its test RPD over the test rows inside the
 fences; the reported test metrics stay untrimmed. Default \code{NULL} (no
 trim: the check reads the test RPD).}
+
+\item{response_bound}{Single numeric, or \code{NULL}. The response bound the
+stored test-set and training-set metrics are scored under (\code{\link[=score_set]{score_set()}}):
+\code{fit()} passes \code{models$response_bound}, computed before any member runs,
+or \code{NULL} under \code{control_horizons(response_bound = FALSE)}. The
+CV-above-test check reads the bounded test predictions, as the test
+metrics do; the measured coverage reads the unbounded ones, which
+\code{predict()} builds intervals around. Default \code{NULL}, no bound.}
 
 \item{min_calib_rows, min_ad_rows, min_cv_above_test_rows}{Integer. The
 control fields of the same names: the fewest rows UQ and AD calibrate

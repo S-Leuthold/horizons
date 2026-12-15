@@ -23,6 +23,7 @@ evaluate_single_config(
   sg_window = DEFAULT_SG_WINDOW,
   pca_threshold = DEFAULT_PCA_THRESHOLD,
   outcome_range = DEFAULT_OUTCOME_RANGE,
+  response_bound = NULL,
   debug = FALSE,
   keep_traces = FALSE,
   isolate = TRUE,
@@ -121,6 +122,13 @@ which the back-transformed test-set predictions (and, for a transformed
 response, the tuning predictions) are clamped to before scoring.
 \code{evaluate()} reads it from \code{configure()}'s \code{config$outcome_range}.
 Default \code{c(0, Inf)}.}
+
+\item{response_bound}{Single numeric, or \code{NULL}. The response bound the
+test-set and training-set metrics are scored under (\code{\link[=score_set]{score_set()}}), as
+\code{predict()} would bound the predictions: \code{evaluate()} passes
+\code{evaluation$response_bound}, from its training part, or \code{NULL} under
+\code{control_horizons(response_bound = FALSE)}. The cross-validated metrics
+are never bounded. Default \code{NULL}, no bound.}
 
 \item{debug}{Logical. Contain nothing: the first failure, inside tune
 included, stops the call with its backtrace, and the Bayesian search's

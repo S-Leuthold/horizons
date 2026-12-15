@@ -1269,6 +1269,53 @@ describe("fit_single_config() - measured coverage when it cannot be measured (#1
 
   })
 
+  it("hands the CV-above-test check the bounded test predictions and the measured coverage the unbounded ones, as predict() builds intervals around them", {
+
+    setup <- fsc()$setup
+    seen  <- list()
+    real_check <- check_cv_above_test
+    local_mocked_bindings(
+      fit_uq                 = function(...) list(sentinel = "fit_uq() ran"),
+      test_interval_coverage = function(uq, test_preds, ...) {
+        seen$coverage <<- test_preds
+        list(test_coverage = 0.9, test_mean_width = 1, n_test = length(test_preds))
+      },
+      check_cv_above_test    = function(cv_metrics, test_truth, test_preds, ...) {
+        seen$check <<- test_preds
+        real_check(cv_metrics, test_truth, test_preds, ...)
+      }
+    )
+
+    ## A bound under most test predictions, so it changes them
+    bound  <- stats::median(rsample::testing(setup$split_F)$SOC)
+    result <- fit_single_config(
+      config_row          = make_fit_config(),
+      split_F             = setup$split_F,
+      cv_resamples        = setup$folds,
+      calib_data          = rsample::testing(setup$split_F),
+      role_map            = setup$role_map,
+      best_params_eval    = make_fit_best_params(mtry = 2L),
+      final_bayesian_iter = 0L,
+      grid_size           = 2L,
+      compute_uq          = TRUE,
+      allow_par           = FALSE,
+      seed                = 42L,
+      response_bound      = bound
+    )
+
+    stored <- result$test_predictions
+    expect_gt(sum(stored$.pred_unbounded > bound), 0L)
+    expect_identical(seen$check, stored$.pred)
+    expect_identical(seen$coverage, stored$.pred_unbounded)
+    expect_identical(max(stored$.pred), bound)
+
+    ## The test rows' readings are the bounded predictions', with their count
+    test <- result$slice$metrics[result$slice$metrics$set == "test", ]
+    expect_identical(test$.estimate, compute_original_scale_metrics(stored$truth, stored$.pred)$.estimate)
+    expect_identical(unique(test$n_bounded), sum(stored$.pred_unbounded > bound))
+
+  })
+
   it("says the interval recipe's bake failed when the test rows cannot be baked for it", {
 
     ## Every bake after the bundle is built is the test rows' for coverage

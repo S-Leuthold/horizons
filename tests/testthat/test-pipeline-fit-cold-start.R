@@ -74,10 +74,13 @@ describe("fit() - cold start from one configuration (#45)", {
       expect_identical(rec[[name]], empty[[name]], label = name)
     }
 
-    ## Nothing was scored, so there is no scoring record, and the record
-    ## passes the rules the validator holds evaluate()'s to
+    ## Nothing was scored, so there is no scoring record, nor a bound any
+    ## reading was scored under, and the record passes the rules the
+    ## validator holds evaluate()'s to
     expect_true("scoring" %in% names(rec))
     expect_null(rec$scoring)
+    expect_true("response_bound" %in% names(rec))
+    expect_null(rec$response_bound)
     expect_identical(table_findings(rec, "cfg_001", "SOC", slot = "evaluation"), character(0))
     expect_identical(validate_horizons_eval(cold), cold)
     expect_equal(rec$n_train + rec$n_test, 60)

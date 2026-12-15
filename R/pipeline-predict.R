@@ -153,7 +153,11 @@ NULL
 #' overstate confidence exactly where the model is least trustworthy. The
 #' interval is built around the unclamped prediction, so a clamped `.pred` can
 #' sit outside its own interval, below `.pred_lower`. Objects fitted before
-#' this field existed predict without a clamp.
+#' this field existed predict without a clamp. The bound is the fitted
+#' object's: [fit()] scores each member's stored test-set and training-set
+#' metrics on the predictions bounded as `predict()` delivers them, and a fit
+#' made with `control_horizons(response_bound = FALSE)` is scored, and
+#' predicts, without it, raising no warning.
 #'
 #' @examples
 #' \dontrun{
@@ -958,7 +962,7 @@ predict_one_config <- function(object, config_id, new_spectra, interval,
   cfg_row        <- object$config$configs[object$config$configs$config_id == config_id, ]
   transformation <- tolower(as.character(cfg_row$transformation))
   outcome_range  <- outcome_range_setting(object)
-  bound          <- if (clamp) object$models$response_bound else NULL
+  bound          <- if (clamp && response_bound_on(object)) object$models$response_bound
 
   ## The add-ons asked for, and so the block's columns, are fixed before
   ## anything runs

@@ -132,7 +132,10 @@
 #' (`horizons_warning_skipped`), read from its final fit's recipe; some
 #' members failed and the rest
 #' are returned (`horizons_warning_partial_failure`, naming them with each
-#' distinct cause). It records as notes on the log, without a warning, a
+#' distinct cause); members whose stored test or training predictions the
+#' response bound changed (`horizons_warning_applicability`, naming them
+#' with their counts, each member's note giving the largest value the bound
+#' replaced). It records as notes on the log, without a warning, a
 #' member's fitted workflow stored whole because it could not be slimmed and
 #' in-sample interval diagnostics that could not be computed, and how many
 #' members' re-tunes the Bayesian search's stopping rule ended early
@@ -315,13 +318,14 @@
 #'   printed in the tree. A seed given here overrides the object's and is
 #'   recorded as `models$seed`, which [ensemble()] takes.
 #' @param control A [control_horizons()] object: how the run goes, and,
-#'   through `isolate` and `no_improve`, part of what it computes (see
-#'   [control_horizons()]). `fit()` reads `allow_par`, `workers_per_config`,
-#'   `optimize_order`, `verbose`, `debug`, `breaker`, `keep_traces`,
-#'   `isolate`, `threads`, `no_improve`, `min_calib_rows`,
-#'   `min_ad_rows` and `min_cv_above_test_rows`, and refuses any other field
-#'   that is set. The control it ran with, defaults filled in, is recorded
-#'   as `models$control`.
+#'   through `isolate`, `no_improve` and `response_bound`, part of what it
+#'   computes (see [control_horizons()]). `fit()` reads `allow_par`,
+#'   `workers_per_config`, `optimize_order`, `verbose`, `debug`, `breaker`,
+#'   `keep_traces`, `isolate`, `threads`, `no_improve`, `response_bound`,
+#'   `min_calib_rows`, `min_ad_rows` and `min_cv_above_test_rows`, and
+#'   refuses any other field that is set. The control it ran with, defaults
+#'   filled in, is recorded as `models$control`, and [ensemble()] and
+#'   [predict()] follow its `response_bound`.
 #'
 #' @section Parallelism:
 #' Before any member is fitted, each fold's recipe is prepared once for the
@@ -432,8 +436,11 @@
 #'
 #' @return A `horizons_fit` object (inherits from `horizons_eval`,
 #'   `horizons_data`) with `models$` slot populated. The slot includes
-#'   `response_bound`, the deploy-time winsorization guardrail `predict()`
-#'   applies to back-transformed point predictions:
+#'   `response_bound`, the guardrail `predict()` winsorizes back-transformed
+#'   point predictions to, and that each member's stored test-set and
+#'   training-set metrics are scored under, so they describe the predictions
+#'   `predict()` delivers (`control_horizons(response_bound = FALSE)` turns
+#'   it off for both; it is recorded either way):
 #'   `max + (RESPONSE_BOUND_MARGIN - 1) * (max - anchor)`, capped at a finite
 #'   upper bound of `outcome_range`, where `max` is the largest training
 #'   outcome and the anchor is the lower bound of `outcome_range`, or the
@@ -1165,7 +1172,30 @@ fit <- function(x,
     role_map     = role_map
   )
 
+  ## The response bound: predictions are winsorized to this value in
+  ## predict_one_config(), and each member's test-set and training-set
+  ## metrics are scored on predictions bounded by it, so they describe what
+  ## predict() serves. A margin over the maximum (not a quantile) — the
+  ## bound should permit modest extrapolation and catch only the physically
+  ## absurd. Scaled on the span from the range's floor (or the training
+  ## minimum, with no floor) so it lies above the maximum for a signed outcome
+  ## too; under the default range it is max * RESPONSE_BOUND_MARGIN exactly
+  ## (#76). Taken over train_Fit, the rows the final models are fit on, so
+  ## Split F's test rows never shape it (#68), plus the rows a response trim
+  ## left out of them (#77): those are training-partition rows too, and a
+  ## bound under values actually observed there would clamp the very
+  ## extremes the trim set aside. The calibration draw takes from the trimmed
+  ## rows as well, so after a trim the calibration rows among them shape it
+  ## too; without a trim no calibration row does. Every row it reads is
+  ## known before any member runs, so it reaches each member here.
+  response_bound <- compute_response_bound(
+    c(train_Fit[[outcome_col]], trimmed_rows[[outcome_col]]), outcome_range
+  )
+
+  ## A NULL is no bound (control_horizons(response_bound = FALSE)), written
+  ## inside the list so the key is kept for every member's task
   member_settings <- list(
+    response_bound       = if (control$response_bound) response_bound,
     final_bayesian_iter  = tune_iter,
     grid_size            = tuning$grid_size,
     tune_ranges          = tuning$ranges,
@@ -1475,23 +1505,6 @@ fit <- function(x,
   best_config      <- if (length(workflows_list) > 0) names(workflows_list)[1] else NA_character_
   predictor_schema <- role_map$variable[role_map$role == "predictor"]
 
-  ## Deploy-time guardrail bound: predictions are winsorized to this value in
-  ## predict_one_config(). A margin over the maximum (not a quantile) — the
-  ## bound should permit modest extrapolation and catch only the physically
-  ## absurd. Scaled on the span from the range's floor (or the training
-  ## minimum, with no floor) so it lies above the maximum for a signed outcome
-  ## too; under the default range it is max * RESPONSE_BOUND_MARGIN exactly
-  ## (#76). Taken over train_Fit, the rows the final models are fit on, so
-  ## Split F's test rows never shape it (#68), plus the rows a response trim
-  ## left out of them (#77): those are training-partition rows too, and a
-  ## bound under values actually observed there would clamp the very
-  ## extremes the trim set aside. The calibration draw takes from the trimmed
-  ## rows as well, so after a trim the calibration rows among them shape it
-  ## too; without a trim no calibration row does.
-  response_bound <- compute_response_bound(
-    c(train_Fit[[outcome_col]], trimmed_rows[[outcome_col]]), outcome_range
-  )
-
   ## Did the training rows come from select_training()? If so the calibration
   ## split below was drawn from rows chosen for proximity to the targets, so
   ## conformal exchangeability with arbitrary prediction data does not hold.
@@ -1563,6 +1576,11 @@ fit <- function(x,
 
   }
 
+  ## How many of the members' stored test and training predictions the
+  ## response bound changed: one warning, and a line below
+  log_bounded(collector, tables, response_bound, "fit", "member")
+  bound_line <- bounded_tree_line(tables, response_bound)
+
   ## What the run reported goes on the object's log before it is certified
   x$log <- log_close(collector, x$log)
 
@@ -1591,6 +1609,7 @@ fit <- function(x,
     if (!is.null(stop_line)) cat(paste0("\u2502  \u251C\u2500 ", stop_line, "\n"))
     if (!is.null(kept_line)) cat(paste0("\u2502  \u251C\u2500 ", kept_line, "\n"))
     if (!is.null(retry_line)) cat(paste0("\u2502  \u251C\u2500 ", retry_line, "\n"))
+    if (!is.null(bound_line)) cat(paste0("\u2502  \u251C\u2500 ", cli::col_yellow(bound_line), "\n"))
 
     if (n_above > 0) {
 
@@ -2403,6 +2422,8 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
       n_train       = nrow(rsample::training(split)),
       n_test        = nrow(rsample::testing(split)),
       response_trim = trimmed$record,
+      ## Nothing was scored, so no test or training metric had a bound
+      response_bound = NULL,
       recipe        = recipe_record,
       ## The root the split was drawn from, and its rule, as evaluate()
       ## records them

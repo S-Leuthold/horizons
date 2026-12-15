@@ -101,6 +101,12 @@
 #'   response, the tuning predictions) are clamped to before scoring.
 #'   `evaluate()` reads it from `configure()`'s `config$outcome_range`.
 #'   Default `c(0, Inf)`.
+#' @param response_bound Single numeric, or `NULL`. The response bound the
+#'   test-set and training-set metrics are scored under ([score_set()]), as
+#'   `predict()` would bound the predictions: `evaluate()` passes
+#'   `evaluation$response_bound`, from its training part, or `NULL` under
+#'   `control_horizons(response_bound = FALSE)`. The cross-validated metrics
+#'   are never bounded. Default `NULL`, no bound.
 #' @param debug Logical. Contain nothing: the first failure, inside tune
 #'   included, stops the call with its backtrace, and the Bayesian search's
 #'   failure is not fallen back from. Warnings are still recorded.
@@ -167,6 +173,7 @@ evaluate_single_config <- function(config_row,
                                    sg_window       = DEFAULT_SG_WINDOW,
                                    pca_threshold   = DEFAULT_PCA_THRESHOLD,
                                    outcome_range   = DEFAULT_OUTCOME_RANGE,
+                                   response_bound  = NULL,
                                    debug           = FALSE,
                                    keep_traces     = FALSE,
                                    isolate         = TRUE,
@@ -569,18 +576,22 @@ evaluate_single_config <- function(config_row,
       test_predictions$.pred, transformation, outcome_range = outcome_range
     ))
 
-    ## Every metric NA when fewer than two test rows have a prediction, and
-    ## a note says why
+    ## Scored on the predictions bounded as predict() would deliver them,
+    ## with the count the bound changed. Every metric NA when fewer than two
+    ## test rows have a prediction, and a note says why, as notes say what the
+    ## bound changed, or why the metrics are not finite with it off.
     test_scores <- unit_step("test_metrics", score_set(
       truth    = test_predictions[[outcome_col]],
-      estimate = test_predictions$.pred
+      estimate = test_predictions$.pred,
+      bound    = response_bound
     ))
 
-    na_reason <- metrics_na_reason(test_scores$metrics)
+    lines <- c(metrics_na_reason(test_scores$metrics), bounded_note(test_scores, "test", response_bound),
+               metrics_not_finite_reason(test_scores, "test"))
 
-    if (!is.null(na_reason)) {
+    if (length(lines) > 0) {
 
-      warning_log <- dplyr::bind_rows(warning_log, text_records(na_reason, pinned = TRUE))
+      warning_log <- dplyr::bind_rows(warning_log, text_records(lines, pinned = TRUE))
 
     }
 
@@ -598,7 +609,15 @@ evaluate_single_config <- function(config_row,
       train_preds, transformation, outcome_range = outcome_range
     ))
 
-    train_scores <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds))
+    train_scores <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds, response_bound))
+
+    lines <- c(bounded_note(train_scores, "train", response_bound), metrics_not_finite_reason(train_scores, "train"))
+
+    if (length(lines) > 0) {
+
+      warning_log <- dplyr::bind_rows(warning_log, text_records(lines, pinned = TRUE))
+
+    }
 
     list(status     = if (skip_bayesian) "search_skipped" else "success",
          cv         = cv_rows,

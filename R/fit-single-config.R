@@ -107,6 +107,13 @@
 #'   CV-above-test check takes its test RPD over the test rows inside the
 #'   fences; the reported test metrics stay untrimmed. Default `NULL` (no
 #'   trim: the check reads the test RPD).
+#' @param response_bound Single numeric, or `NULL`. The response bound the
+#'   stored test-set and training-set metrics are scored under ([score_set()]):
+#'   `fit()` passes `models$response_bound`, computed before any member runs,
+#'   or `NULL` under `control_horizons(response_bound = FALSE)`. The
+#'   CV-above-test check reads the bounded test predictions, as the test
+#'   metrics do; the measured coverage reads the unbounded ones, which
+#'   `predict()` builds intervals around. Default `NULL`, no bound.
 #' @param min_calib_rows,min_ad_rows,min_cv_above_test_rows Integer. The
 #'   control fields of the same names: the fewest rows UQ and AD calibrate
 #'   on, AD's covariance is estimated from, and the CV-above-test check
@@ -206,6 +213,7 @@ fit_single_config <- function(config_row,
                               pca_threshold       = DEFAULT_PCA_THRESHOLD,
                               outcome_range       = DEFAULT_OUTCOME_RANGE,
                               response_fences     = NULL,
+                              response_bound      = NULL,
                               min_calib_rows         = N_CALIB_MIN,
                               min_ad_rows            = N_AD_TRAIN_MIN,
                               min_cv_above_test_rows = CV_ABOVE_TEST_MIN_N,
@@ -628,12 +636,18 @@ fit_single_config <- function(config_row,
     ## passed through the recipe)
     test_truth <- test_data[[outcome_col]]
 
-    ## Six NAs when fewer than two test rows have a prediction, and the
-    ## member's warnings say why
-    scored    <- unit_step("test_metrics", score_set(test_truth, test_preds))
+    ## Scored on the predictions bounded as predict() delivers them, with the
+    ## count the bound changed. Six NAs when fewer than two test rows have a
+    ## prediction, and the member's warnings say why, as they say what the
+    ## bound changed, or why the metrics are not finite with it off.
+    scored    <- unit_step("test_metrics", score_set(test_truth, test_preds, response_bound))
     na_reason <- metrics_na_reason(scored$metrics)
 
     if (!is.null(na_reason)) pin(na_reason)
+
+    for (line in c(bounded_note(scored, "test", response_bound), metrics_not_finite_reason(scored, "test"))) {
+      pin(line)
+    }
 
     ## The test rows' predictions, kept beside the out-of-fold ones: .pred,
     ## what the test metrics were scored on and predict() delivers, and the
@@ -659,7 +673,11 @@ fit_single_config <- function(config_row,
       train_preds, transformation, outcome_range = outcome_range
     ))
 
-    train_scored <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds))
+    train_scored <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds, response_bound))
+
+    for (line in c(bounded_note(train_scored, "train", response_bound), metrics_not_finite_reason(train_scored, "train"))) {
+      pin(line)
+    }
 
     ## -----------------------------------------------------------------------
     ## Step 9: The CV-above-test check
@@ -676,8 +694,9 @@ fit_single_config <- function(config_row,
     ## extreme. The diagnostic RPD is then taken over the test rows inside the
     ## same fences; the test-set metrics, which are reported, stay untrimmed.
 
+    ## The test RPD of the predictions the test metrics were scored on
     above_test <- unit_step("cv_above_test", with_unit_seed(seed, stage("cv_above_test"), check_cv_above_test(
-      cv_metrics, test_truth, test_preds, response_fences,
+      cv_metrics, test_truth, scored$pred, response_fences,
       min_n = min_cv_above_test_rows
     )))
 
@@ -718,6 +737,7 @@ fit_single_config <- function(config_row,
 
       ## Measured coverage on the held-out test rows (#118). The intervals are
       ## built by predict_intervals(), the function predict() serves them with,
+      ## around the point before the response bound, as predict() builds them,
       ## so this is the coverage a user of the fitted object gets on data the
       ## model never saw. oof_coverage stays on the bundle under its own name:
       ## it is an in-sample diagnostic for the quantile forest, not coverage.

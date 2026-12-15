@@ -1378,6 +1378,77 @@ evaluate_header <- function(obj) {
 
 }
 
+describe("evaluate() - the response bound in the stored metrics", {
+
+  it("takes the bound from the training part and the rows the trim left out of it, by fit()'s rule, never from the test rows", {
+
+    ## The largest outcome the split holds out raised above every other,
+    ## which keeps it in the top quartile's stratum
+    obj <- make_eval_object(n = 60, n_configs = 1)
+    held_out <- rsample::testing(suppressWarnings(draw_eval_split(obj$data$analysis, "SOC", 12L,
+                                                                  obj$config$tuning$cv_folds))$split)$sample_id
+    top_test <- which(obj$data$analysis$sample_id %in% held_out)
+    top_test <- top_test[which.max(obj$data$analysis$SOC[top_test])]
+    obj$data$analysis$SOC[top_test] <- max(obj$data$analysis$SOC) + 1
+
+    ev    <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 12L, control = control_horizons(verbose = FALSE)))
+    train <- rsample::training(rebuild_split(ev)$split)
+
+    expect_gt(max(obj$data$analysis$SOC), max(train$SOC))
+    expect_identical(ev$evaluation$response_bound, compute_response_bound(train$SOC, DEFAULT_OUTCOME_RANGE))
+
+    ## After a response trim, the trimmed rows too, as fit() takes them
+    trim <- make_eval_object(n = 60, n_configs = 1)
+    trim$data$analysis$SOC[c(1:4, 31:34)] <- c(20, 25, 30, 35, -15, -20, -25, -30)
+    trim$config$outcome_range <- c(-Inf, Inf)
+    utils::capture.output(trim <- suppressWarnings(validate(trim, remove_outliers = "response")))
+
+    tr      <- suppressWarnings(evaluate(trim, prune = FALSE, seed = 307L, control = control_horizons(verbose = FALSE)))
+    rows    <- tr$data$analysis
+    trimmed <- tr$evaluation$response_trim$trimmed_ids
+    kept    <- rsample::training(rebuild_split(tr)$split)
+
+    expect_gt(length(trimmed), 0L)
+    expect_identical(tr$evaluation$response_bound,
+                     compute_response_bound(c(kept$SOC, rows$SOC[rows$sample_id %in% trimmed]), c(-Inf, Inf)))
+
+  })
+
+  it("scores the test rows on the bounded predictions, with their count and a note, and warns once naming the configurations, resumed ones included", {
+
+    obj <- make_blowup_object(4)
+    dir <- withr::local_tempdir()
+
+    got <- collect_warnings(evaluate(obj, prune = FALSE, seed = 307L,
+                                     control = control_horizons(output_dir = dir, verbose = FALSE)))
+    ev  <- got$value
+    m   <- ev$evaluation$metrics
+
+    for (id in ev$evaluation$results$config_id) {
+      expect_identical(m$n_bounded[m$config_id == id & m$set == "test"], rep(1L, length(METRICS)), label = id)
+      expect_true(all(is.finite(m$.estimate[m$config_id == id & m$set == "test" & m$.metric != "ccc"])), label = id)
+      expect_true(any(startsWith(warnings_of(ev$evaluation, id),
+                                 "1 test prediction was above the response upper bound")), label = id)
+    }
+
+    said <- function(warnings) {
+      Filter(function(w) inherits(w, "horizons_warning_applicability") &&
+               grepl("scored by `evaluate()`", conditionMessage(w), fixed = TRUE), warnings)
+    }
+    first <- said(got$warnings)
+    expect_length(first, 1L)
+    expect_match(conditionMessage(first[[1]]), "\"plsr_cfg\" 1, \"elastic_net_cfg\" 1", fixed = TRUE)
+
+    ## Resumed from the checkpoints, the count is said again
+    again <- collect_warnings(evaluate(obj, prune = FALSE, seed = 307L,
+                                       control = control_horizons(output_dir = dir, verbose = FALSE)))
+    expect_identical(again$value$evaluation$metrics, m)
+    expect_length(said(again$warnings), 1L)
+
+  })
+
+})
+
 describe("evaluate() - the split line and the fallback notes (#91)", {
 
   it("says unstratified when rsample drew the split without strata", {
@@ -2716,6 +2787,9 @@ describe("evaluate() - checkpoint data provenance", {
                                    outcome_range = c(0, Inf),
                                    ## no response trim requested (#77)
                                    response_threshold = NA_real_,
+                                   ## the test and training metrics scored
+                                   ## under the response bound
+                                   response_bound = TRUE,
                                    ## and isolation, since the grid fits
                                    ## cubist
                                    isolate = TRUE))
@@ -3398,6 +3472,25 @@ describe("eval_settings()", {
 })
 
 describe("evaluate() - tuning-settings provenance", {
+
+  it("records whether the response bound was applied, and refuses to resume under the other setting, naming it", {
+
+    ck     <- ck_a()
+    obj    <- ck$value$obj
+    tmpdir <- ck$dir
+
+    expect_true(ck$value$first$evaluation$scoring$settings$response_bound)
+
+    err <- tryCatch(
+      suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L,
+                                control = control_horizons(output_dir = tmpdir, response_bound = FALSE))),
+      horizons_error_input = function(e) e
+    )
+
+    expect_s3_class(err, "horizons_error_input")
+    expect_match(flat_message(err), "response_bound = TRUE (this run: FALSE)", fixed = TRUE)
+
+  })
 
   it("refuses to resume checkpoints tuned under a different grid_size, naming it", {
 

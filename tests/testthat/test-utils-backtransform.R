@@ -323,3 +323,35 @@ describe("score_set()", {
   })
 
 })
+
+describe("bounded_note() and metrics_not_finite_reason()", {
+
+  it("says how many predictions of a set the bound changed, the bound and the largest value it replaced, and nothing when it changed none or was off", {
+
+    truth <- c(1, 2, 3)
+    got   <- score_set(truth, c(1, 9.123, 12.456), bound = 5)
+
+    expect_identical(bounded_note(got, "test", 5),
+                     "2 test predictions were above the response upper bound (5) and scored at it; the largest was 12.46.")
+    expect_identical(bounded_note(score_set(truth, c(1, 2, 6), bound = 5), "train", 5),
+                     "1 training prediction was above the response upper bound (5) and scored at it; the largest was 6.")
+    expect_null(bounded_note(score_set(truth, c(1, 2, 3), bound = 5), "test", 5))
+    expect_null(bounded_note(score_set(truth, c(1, 2, 30)), "test", NULL))
+
+  })
+
+  it("names the overflow when a scored prediction is infinite, per set, and nothing for finite or NA predictions", {
+
+    expect_identical(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, Inf, 3)), "test"),
+                     "The test-set metrics are not finite: a back-transformed prediction overflowed.")
+    expect_identical(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, Inf, 3)), "train"),
+                     "The training-set metrics are not finite: a back-transformed prediction overflowed.")
+    expect_null(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, NA, 3)), "test"))
+    expect_null(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, 2, 3)), "test"))
+
+    ## Bounded, the overflow is the bound, and finite
+    expect_null(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, Inf, 3), bound = 5), "test"))
+
+  })
+
+})

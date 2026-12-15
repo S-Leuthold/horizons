@@ -158,7 +158,11 @@ Interval bounds are deliberately NOT clamped — truncating the interval would
 overstate confidence exactly where the model is least trustworthy. The
 interval is built around the unclamped prediction, so a clamped \code{.pred} can
 sit outside its own interval, below \code{.pred_lower}. Objects fitted before
-this field existed predict without a clamp.
+this field existed predict without a clamp. The bound is the fitted
+object's: \code{\link[=fit]{fit()}} scores each member's stored test-set and training-set
+metrics on the predictions bounded as \code{predict()} delivers them, and a fit
+made with \code{control_horizons(response_bound = FALSE)} is scored, and
+predicts, without it, raising no warning.
 }
 \examples{
 \dontrun{

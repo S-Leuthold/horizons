@@ -18,9 +18,11 @@
 #' Clamping here means the evaluation, OOF and calibration paths score the
 #' same predictions a deployed model would serve, rather than a vector that
 #' differs from it wherever a model extrapolated past the range (#53). The
-#' response bound is a different thing, applied by `predict()` to served
-#' point predictions only ([apply_response_bound()]), because fit-time
-#' ranking must see raw upper-tail behavior.
+#' response bound is a different thing ([apply_response_bound()]): applied
+#' to the point predictions `predict()` serves and to the stored test-set
+#' and training-set metrics, which score what it serves, and never to a
+#' cross-validated score, because the ranking must see raw upper-tail
+#' behavior.
 #'
 #' A negative value on the square-root scale is set to 0 before squaring, so
 #' it cannot square into a wrong positive. That is correctness, not a
@@ -98,10 +100,13 @@ back_transform_predictions <- function(predictions, transformation,
 #' @description
 #' The guardrail `predict()` applies to the point predictions it serves: each
 #' configuration's in `predict_one_config()`, and the combined output in
-#' `predict.horizons_ensemble()`. Values above `upper_bound` are clamped to
-#' it; `upper_bound = NULL` is a no-op. Silent itself: it returns which
-#' values it clamped, and `predict()` reports them once per call, in one
-#' `horizons_warning_applicability` naming the samples.
+#' `predict.horizons_ensemble()`; and the verbs apply it to the predictions
+#' every stored test-set and training-set metric is scored on
+#' ([score_set()]), so a stored reading describes what `predict()` serves.
+#' Values above `upper_bound` are clamped to it; `upper_bound = NULL` is a
+#' no-op. Silent itself: it returns which values it clamped, and `predict()`
+#' reports them once per call, in one `horizons_warning_applicability`
+#' naming the samples, as the verbs report the counts they stored.
 #'
 #' @param values Numeric vector, original response scale.
 #' @param upper_bound Single finite numeric (negative for a signed outcome
@@ -125,6 +130,25 @@ apply_response_bound <- function(values, upper_bound) {
 
 }
 
+#' Whether a fitted object applies its response bound
+#'
+#' @description
+#' The one reader of the setting `fit()` was run with
+#' (`control_horizons(response_bound = )`), which `predict()` and the
+#' ensemble follow: the stored metrics were scored as `predict()` serves.
+#' A fit whose recorded control lacks the field (one made before it
+#' existed) applies the bound.
+#'
+#' @param object A `horizons_fit`.
+#' @return Logical(1).
+#' @keywords internal
+#' @noRd
+response_bound_on <- function(object) {
+
+  !isFALSE(object$models$control$response_bound)
+
+}
+
 ## ---------------------------------------------------------------------------
 ## clamp_to_outcome_range
 ## ---------------------------------------------------------------------------
@@ -141,8 +165,8 @@ apply_response_bound <- function(values, upper_bound) {
 #'
 #' This is the physical constraint, applied silently and everywhere. The
 #' response bound ([apply_response_bound()]) is a different thing: a
-#' deploy-time guardrail against blow-ups, applied to served point
-#' predictions only, and reported by `predict()` with a warning.
+#' guardrail against blow-ups, applied to served point predictions and the
+#' stored test-set and training-set metrics, and reported with a warning.
 #'
 #' @param x Numeric vector, original response scale.
 #' @param outcome_range Numeric length-2 vector from
@@ -291,6 +315,150 @@ score_set <- function(truth, estimate, bound = NULL) {
     pred           = bounded$values,
     pred_unbounded = estimate
   )
+
+}
+
+#' The words a note uses for a scored set
+#'
+#' @param set Character(1). `"test"` or `"train"`.
+#' @return List: `noun` (`"test"`, `"training"`) and `metrics` (`"test-set"`,
+#'   `"training-set"`).
+#' @keywords internal
+#' @noRd
+set_words <- function(set) {
+
+  switch(set,
+         test  = list(noun = "test", metrics = "test-set"),
+         train = list(noun = "training", metrics = "training-set"))
+
+}
+
+#' The note on a scored set's predictions the response bound changed
+#'
+#' @description
+#' A unit writes it where a count is above zero, so the tree shows it under
+#' the configuration or member, and it says the largest value the bound
+#' replaced, which only the unit holds (`evaluate()` stores no
+#' predictions).
+#'
+#' @param score From [score_set()].
+#' @param set Character(1). `"test"` or `"train"`.
+#' @param bound Single numeric. The bound applied.
+#' @return Character(1), or `NULL` when the bound changed nothing or was not
+#'   applied.
+#' @keywords internal
+#' @noRd
+bounded_note <- function(score, set, bound) {
+
+  n <- score$n_bounded
+
+  if (is.na(n) || n == 0L) return(NULL)
+
+  largest <- max(score$pred_unbounded[score$pred_unbounded > bound], na.rm = TRUE)
+
+  paste0(n, " ", set_words(set)$noun, " prediction", if (n != 1L) "s", " ", if (n == 1L) "was" else "were",
+         " above the response upper bound (", round(bound, 2), ") and scored at it; the largest was ",
+         round(largest, 2), ".")
+
+}
+
+#' The stored readings the response bound changed, by unit and set
+#'
+#' @param tables The results tables of either slot.
+#' @return Tibble with `config_id`, `set` (`"test"` or `"train"`) and `n`,
+#'   one row per pooled reading whose count is above zero, in the tables'
+#'   order.
+#' @keywords internal
+#' @noRd
+bounded_counts <- function(tables) {
+
+  m <- tables$metrics
+  m <- m[m$set %in% c("test", "train") & is.na(m$group) & m$.metric == names(METRICS)[1] &
+           !is.na(m$n_bounded) & m$n_bounded > 0L, , drop = FALSE]
+
+  tibble::tibble(config_id = m$config_id, set = m$set, n = m$n_bounded)
+
+}
+
+#' Say once how many stored predictions the response bound changed
+#'
+#' @description
+#' One `horizons_warning_applicability` a call, as `predict()` says it of
+#' what it serves ([log_winsorized()]): the count, the bound, the counts by
+#' unit for each set, and the setting that turns the bound off. The log
+#' writes one warning per topic a call, so in a call that raises another
+#' applicability warning these lines join it. The largest value the bound
+#' replaced is in each unit's note ([bounded_note()]).
+#'
+#' @param collector The verb's collector.
+#' @param tables The verb's results tables, resumed units' included.
+#' @param bound Single numeric, the bound recorded.
+#' @param verb Character(1). `"evaluate"` or `"fit"`.
+#' @param unit Character(1). `"configuration"` or `"member"`.
+#' @return `collector`, invisibly.
+#' @keywords internal
+#' @noRd
+log_bounded <- function(collector, tables, bound, verb, unit) {
+
+  counts <- bounded_counts(tables)
+
+  if (nrow(counts) == 0) return(invisible(collector))
+
+  total <- sum(counts$n)
+  by    <- function(set) {
+    rows <- counts[counts$set == set, , drop = FALSE]
+    if (nrow(rows) > 0) paste0('"', rows$config_id, '" ', rows$n, collapse = ", ")
+  }
+  test  <- by("test")
+  train <- by("train")
+
+  log_warning(collector, "applicability", c(
+    "{total} prediction{?s} scored by {.fn {verb}} {cli::qty(total)}{?was/were} above the response upper bound ({round(bound, 2)}) and scored at it.",
+    "i" = if (!is.null(test)) "Test predictions, by {unit}: {test}.",
+    "i" = if (!is.null(train)) "Training predictions, by {unit}: {train}.",
+    "i" = "{.code control_horizons(response_bound = FALSE)} scores and predicts without the bound."
+  ), ids = unique(counts$config_id), n = total)
+
+}
+
+#' The tree's footer line on the predictions the response bound changed
+#'
+#' @param tables The verb's results tables.
+#' @param bound Single numeric, the bound recorded.
+#' @return Character(1), or `NULL` when it changed none.
+#' @keywords internal
+#' @noRd
+bounded_tree_line <- function(tables, bound) {
+
+  total <- sum(bounded_counts(tables)$n)
+
+  if (total == 0) return(NULL)
+
+  paste0(total, " stored prediction", if (total != 1) "s", " scored at the response upper bound (",
+         round(bound, 2), ")")
+
+}
+
+#' Why a scored set's metrics are not finite
+#'
+#' @description
+#' With the response bound off, a back-transformed prediction that overflows
+#' (a log-scale prediction past what `exp()` can represent) is infinite, and
+#' the metrics scored on it are not finite. The reason is the cross-validated
+#' note's ([incomplete_note()]): the overflowed back-transform, with no
+#' instruction. With the bound on the prediction is bounded and this never
+#' fires.
+#'
+#' @param score From [score_set()].
+#' @param set Character(1). `"test"` or `"train"`.
+#' @return Character(1), or `NULL` when no scored prediction is infinite.
+#' @keywords internal
+#' @noRd
+metrics_not_finite_reason <- function(score, set) {
+
+  if (!any(is.infinite(score$pred))) return(NULL)
+
+  paste0("The ", set_words(set)$metrics, " metrics are not finite: a back-transformed prediction overflowed.")
 
 }
 

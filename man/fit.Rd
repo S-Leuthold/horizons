@@ -59,19 +59,23 @@ printed in the tree. A seed given here overrides the object's and is
 recorded as \code{models$seed}, which \code{\link[=ensemble]{ensemble()}} takes.}
 
 \item{control}{A \code{\link[=control_horizons]{control_horizons()}} object: how the run goes, and,
-through \code{isolate} and \code{no_improve}, part of what it computes (see
-\code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par}, \code{workers_per_config},
-\code{optimize_order}, \code{verbose}, \code{debug}, \code{breaker}, \code{keep_traces},
-\code{isolate}, \code{threads}, \code{no_improve}, \code{min_calib_rows},
-\code{min_ad_rows} and \code{min_cv_above_test_rows}, and refuses any other field
-that is set. The control it ran with, defaults filled in, is recorded
-as \code{models$control}.}
+through \code{isolate}, \code{no_improve} and \code{response_bound}, part of what it
+computes (see \code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par},
+\code{workers_per_config}, \code{optimize_order}, \code{verbose}, \code{debug}, \code{breaker},
+\code{keep_traces}, \code{isolate}, \code{threads}, \code{no_improve}, \code{response_bound},
+\code{min_calib_rows}, \code{min_ad_rows} and \code{min_cv_above_test_rows}, and
+refuses any other field that is set. The control it ran with, defaults
+filled in, is recorded as \code{models$control}, and \code{\link[=ensemble]{ensemble()}} and
+\code{\link[=predict]{predict()}} follow its \code{response_bound}.}
 }
 \value{
 A \code{horizons_fit} object (inherits from \code{horizons_eval},
 \code{horizons_data}) with \verb{models$} slot populated. The slot includes
-\code{response_bound}, the deploy-time winsorization guardrail \code{predict()}
-applies to back-transformed point predictions:
+\code{response_bound}, the guardrail \code{predict()} winsorizes back-transformed
+point predictions to, and that each member's stored test-set and
+training-set metrics are scored under, so they describe the predictions
+\code{predict()} delivers (\code{control_horizons(response_bound = FALSE)} turns
+it off for both; it is recorded either way):
 \code{max + (RESPONSE_BOUND_MARGIN - 1) * (max - anchor)}, capped at a finite
 upper bound of \code{outcome_range}, where \code{max} is the largest training
 outcome and the anchor is the lower bound of \code{outcome_range}, or the
@@ -247,7 +251,10 @@ step kept every band (\code{horizons_warning_substitution}), confirmed nothing
 (\code{horizons_warning_skipped}), read from its final fit's recipe; some
 members failed and the rest
 are returned (\code{horizons_warning_partial_failure}, naming them with each
-distinct cause). It records as notes on the log, without a warning, a
+distinct cause); members whose stored test or training predictions the
+response bound changed (\code{horizons_warning_applicability}, naming them
+with their counts, each member's note giving the largest value the bound
+replaced). It records as notes on the log, without a warning, a
 member's fitted workflow stored whole because it could not be slimmed and
 in-sample interval diagnostics that could not be computed, and how many
 members' re-tunes the Bayesian search's stopping rule ended early

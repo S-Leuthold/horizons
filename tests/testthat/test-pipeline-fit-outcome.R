@@ -127,6 +127,33 @@ describe("fit() - response_bound (#68)", {
 
   })
 
+  it("reaches each member before it runs, the bound its test and training metrics are scored under, in this session and in a task of its own, and none with the bound off", {
+
+    handed <- function(...) {
+      seen <- list()
+      local_mocked_bindings(fit_single_config = function(config_row, ..., response_bound) {
+        seen <<- c(seen, list(response_bound))
+        mock_member(config_row$config_id)
+      })
+      got <- suppressWarnings(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 12L, ...))
+      list(seen = seen, bound = got$models$response_bound)
+    }
+
+    in_session <- handed()
+    expect_identical(in_session$seen, list(r$models$response_bound))
+    expect_identical(in_session$bound, r$models$response_bound)
+
+    local_tasks_in_session(2L)
+    as_task <- handed(control = control_horizons(allow_par = TRUE))
+    expect_identical(as_task$seen, list(r$models$response_bound))
+
+    ## Off: no bound reaches the member, and the bound is recorded still
+    off <- handed(control = control_horizons(response_bound = FALSE))
+    expect_identical(off$seen, list(NULL))
+    expect_identical(off$bound, r$models$response_bound)
+
+  })
+
 })
 
 
@@ -571,6 +598,102 @@ describe("fit() - calibration after a response trim (#77)", {
 
     expect_equal(seen$fences,
                  c(lower = record$response_trim$lower, upper = record$response_trim$upper))
+
+  })
+
+})
+
+
+## =========================================================================
+## The stored metrics are scored on the predictions predict() delivers
+## =========================================================================
+## A log-scale outcome and one test row far outside the training spectra
+## (make_blowup_object()): at a finite overshoot its prediction passes the
+## response bound, and at a large one the back-transform overflows.
+
+build_blowup_fit <- function(height, response_bound) {
+  obj <- make_blowup_object(height)
+  ev  <- suppressWarnings(evaluate(obj, seed = 307L, prune = FALSE, control = control_horizons(verbose = FALSE)))
+  got <- collect_warnings(fit(ev, n_best = 2L, seed = 307L, compute_uq = FALSE, compute_ad = FALSE,
+                              control = control_horizons(response_bound = response_bound, verbose = FALSE)), ".")
+  list(obj = obj, fit = got$value, warnings = got$warnings)
+}
+
+blowup_fit <- function(height, response_bound = TRUE) {
+  memo_fixture("blowup_fit", build_blowup_fit, height = height, response_bound = response_bound)
+}
+
+describe("fit() - the response bound in the stored metrics", {
+
+  it("scores each member's test rows on the bounded predictions predict() delivers, counts them, notes them and warns once", {
+
+    run    <- blowup_fit(4)
+    ft     <- run$fit
+    blown  <- attr(run$obj, "blown")
+    bound  <- ft$models$response_bound
+    test   <- rsample::testing(rebuild_split(ft)$split)
+    served <- suppressWarnings(predict(ft, test, config = "all"))
+
+    for (id in names(ft$models$workflows)) {
+
+      mine   <- served[served$config_id == id, ]
+      truth  <- test$SOC[match(mine$sample_id, test$sample_id)]
+      stored <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "test", ]
+
+      ## The stored readings are those of what predict() serves, and finite
+      expect_identical(stored$.estimate, compute_original_scale_metrics(truth, mine$.pred)$.estimate, label = id)
+      expect_true(all(is.finite(stored$.estimate[stored$.metric != "ccc"])), label = id)
+      expect_identical(stored$n_bounded, rep(1L, length(METRICS)), label = id)
+
+      ## The blown row: bounded in .pred, its size kept in .pred_unbounded
+      row <- ft$models$test_predictions[ft$models$test_predictions$config_id == id &
+                                          ft$models$test_predictions$sample_id == blown, ]
+      expect_identical(row$.pred, bound, label = id)
+      expect_gt(row$.pred_unbounded, bound)
+      expect_true(any(startsWith(warnings_of(ft$models, id), "1 test prediction was above the response upper bound")),
+                  label = id)
+
+    }
+
+    ## One applicability warning naming both members, with the setting
+    bounded <- Filter(function(w) inherits(w, "horizons_warning_applicability"), run$warnings)
+    expect_length(bounded, 1L)
+    expect_match(conditionMessage(bounded[[1]]), "2 predictions scored by `fit()` were above the response upper bound",
+                 fixed = TRUE)
+    expect_match(conditionMessage(bounded[[1]]), "\"plsr_cfg\" 1, \"elastic_net_cfg\" 1", fixed = TRUE)
+
+    ## The cross-validated readings are never bounded: a run with the bound
+    ## off has the same
+    off <- blowup_fit(4, response_bound = FALSE)$fit
+    expect_identical(ft$models$metrics[ft$models$metrics$set == "cv", ],
+                     off$models$metrics[off$models$metrics$set == "cv", ])
+
+  })
+
+  it("with the bound off, scores and predicts without it: an overflow's metrics are not finite and say why, and predict() returns it", {
+
+    run   <- blowup_fit(4000, response_bound = FALSE)
+    ft    <- run$fit
+    blown <- attr(run$obj, "blown")
+    test  <- rsample::testing(rebuild_split(ft)$split)
+
+    for (id in names(ft$models$workflows)) {
+
+      stored <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "test", ]
+      expect_false(is.finite(stored$.estimate[stored$.metric == "rmse"]), label = id)
+      expect_true(all(is.na(stored$n_bounded)), label = id)
+      expect_true("The test-set metrics are not finite: a back-transformed prediction overflowed." %in%
+                    warnings_of(ft$models, id), label = id)
+
+    }
+
+    expect_length(Filter(function(w) inherits(w, "horizons_warning_applicability"), run$warnings), 0L)
+    expect_true(is.finite(ft$models$response_bound))
+
+    ## predict() follows the fit: the overflow served as it is, no warning
+    expect_no_warning(served <- predict(ft, test[test$sample_id == blown, ], config = "all"),
+                      class = "horizons_warning_applicability")
+    expect_true(all(is.infinite(served$.pred)))
 
   })
 

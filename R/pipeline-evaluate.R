@@ -57,12 +57,13 @@
 #'   tree. The seed is recorded as `evaluation$seed`, and [fit()] and
 #'   [ensemble()] take it unless given one.
 #' @param control A [control_horizons()] object: how the run goes, and,
-#'   through `isolate` and `no_improve`, part of what it computes (see
-#'   [control_horizons()]). `evaluate()` reads `allow_par`,
+#'   through `isolate`, `no_improve` and `response_bound`, part of what it
+#'   computes (see [control_horizons()]). `evaluate()` reads `allow_par`,
 #'   `workers_per_config`, `optimize_order`, `output_dir`, `verbose`,
-#'   `debug`, `breaker`, `keep_traces`, `isolate`, `threads` and
-#'   `no_improve`, and refuses any other field that is set. The control it ran with,
-#'   defaults filled in, is recorded as `evaluation$control`.
+#'   `debug`, `breaker`, `keep_traces`, `isolate`, `threads`, `no_improve`
+#'   and `response_bound`, and refuses any other field that is set. The
+#'   control it ran with, defaults filled in, is recorded as
+#'   `evaluation$control`.
 #'
 #' @section Metrics:
 #' Each configuration is scored on six metrics, on the outcome's original
@@ -101,6 +102,20 @@
 #' `metric` chooses each configuration's hyperparameters and ranks the
 #' configurations. The prune gate (`prune_threshold`) and [fit()]'s
 #' CV-above-test check read RPD whatever `metric` is.
+#'
+#' The test-set and training-set readings score the predictions bounded as
+#' [predict()] delivers them: a prediction above the response upper bound
+#' is scored at it, the bound taken from the training part by [fit()]'s rule
+#' (`max + (RESPONSE_BOUND_MARGIN - 1) * (max - anchor)`; see [fit()]'s
+#' Value) and recorded as `evaluation$response_bound`. Each reading's
+#' `n_bounded` counts the predictions the bound changed; a configuration
+#' whose count is above zero has a note saying so, with the largest value
+#' the bound replaced, and `evaluate()` warns once, with class
+#' `horizons_warning_applicability`, naming them. The cross-validated
+#' readings are never bounded, so the ranking sees each configuration's
+#' upper tail. `control_horizons(response_bound = FALSE)` scores without
+#' the bound; a back-transformed prediction that then overflows makes the
+#' metrics of its set not finite, and a note says why.
 #'
 #' @section The results tables:
 #' `evaluate()` records its results as six tables on the `evaluation` slot,
@@ -934,6 +949,18 @@ evaluate <- function(x,
     verb        = "evaluate"
   )
 
+  ## The response bound the test-set and training-set metrics are scored
+  ## under, as predict() bounds what a model serves: fit()'s rule, over the
+  ## rows the final models are fitted on and the training rows the trim left
+  ## out of them, so the bound never sits below a value the training
+  ## partition holds. Recorded whether or not it is applied;
+  ## control_horizons(response_bound = FALSE) scores without it.
+  response_bound <- compute_response_bound(
+    c(train_data[[outcome_col]], drawn_rows[[outcome_col]][drawn_rows[[id_column(role_map)]] %in% trim_ids]),
+    outcome_range
+  )
+  bound_applied <- if (control$response_bound) response_bound
+
   ## -----------------------------------------------------------------------
   ## Step 5: Create CV folds
   ## -----------------------------------------------------------------------
@@ -1026,7 +1053,11 @@ evaluate <- function(x,
     ## rows it left, since it hashes the trimmed training part; recording the
     ## threshold as well makes a refusal name the trim as the reason. NA when
     ## no trim was requested, as prune_threshold is when not pruning.
-    response_threshold = if (is.null(trim_request)) NA_real_ else trim_request$threshold
+    response_threshold = if (is.null(trim_request)) NA_real_ else trim_request$threshold,
+    ## Whether the test-set and training-set metrics are scored under the
+    ## response bound (control_horizons(response_bound = )): a configuration
+    ## scored under the other setting holds other test metrics
+    response_bound     = control$response_bound
   )
 
   ## Whether the models MODEL_SPECS marks `isolate` were fitted each in a
@@ -1334,6 +1365,7 @@ evaluate <- function(x,
       sg_window       = recipe_cfg$sg_window,
       pca_threshold   = recipe_cfg$pca_threshold,
       outcome_range   = outcome_range,
+      response_bound  = bound_applied,
       metric          = metric,
       data_fp         = data_fp,
       fold_cache_dir  = abs_run_dir,
@@ -1533,6 +1565,7 @@ evaluate <- function(x,
         sg_window       = recipe_cfg$sg_window,
         pca_threshold   = recipe_cfg$pca_threshold,
         outcome_range   = outcome_range,
+        response_bound  = bound_applied,
         debug           = debug,
         keep_traces     = control$keep_traces,
         isolate         = control$isolate,
@@ -1711,6 +1744,12 @@ evaluate <- function(x,
 
   if (!is.null(stop_line)) log_note(collector, "{stop_line}")
 
+  ## How many stored test and training predictions the response bound
+  ## changed, resumed configurations' included: one warning, and a line in
+  ## the footer
+  log_bounded(collector, tables, response_bound, "evaluate", "configuration")
+  bound_line <- bounded_tree_line(tables, response_bound)
+
   ## -----------------------------------------------------------------------
   ## Step 10: Determine best config
   ## -----------------------------------------------------------------------
@@ -1800,6 +1839,9 @@ evaluate <- function(x,
     ## What the trim did, so fit() drops the same training rows rather than
     ## recomputing fences on another set; NULL when none was requested.
     response_trim    = trimmed$record,
+    ## The bound the test-set and training-set metrics were scored under, by
+    ## fit()'s rule from the training part, whether or not it was applied
+    response_bound   = response_bound,
     workers          = plan_workers,
     ## How the run was laid out across the daemons, NULL in this session;
     ## the run's alone, so a resumed run records its own
@@ -1848,6 +1890,7 @@ evaluate <- function(x,
 
     if (!is.null(stop_line)) cat(paste0("\u2502  ", stop_line, "\n"))
     if (!is.null(retry_line)) cat(paste0("\u2502  ", retry_line, "\n"))
+    if (!is.null(bound_line)) cat(paste0("\u2502  ", cli::col_yellow(bound_line), "\n"))
 
     if (is.na(best_config_id)) {
 
@@ -4839,6 +4882,7 @@ evaluate_config_worker <- function(config_i, payload_path, inner = 1L) {
       sg_window        = shared$sg_window,
       pca_threshold    = shared$pca_threshold,
       outcome_range    = shared$outcome_range,
+      response_bound   = shared$response_bound,
       keep_traces      = shared$keep_traces,
       isolate          = shared$isolate,
       outside_warnings = outside,

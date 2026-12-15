@@ -42,9 +42,11 @@ with \code{outcome_range = c(-Inf, Inf)} and is not floored at all (#76).
 Clamping here means the evaluation, OOF and calibration paths score the
 same predictions a deployed model would serve, rather than a vector that
 differs from it wherever a model extrapolated past the range (#53). The
-response bound is a different thing, applied by \code{predict()} to served
-point predictions only (\code{\link[=apply_response_bound]{apply_response_bound()}}), because fit-time
-ranking must see raw upper-tail behavior.
+response bound is a different thing (\code{\link[=apply_response_bound]{apply_response_bound()}}): applied
+to the point predictions \code{predict()} serves and to the stored test-set
+and training-set metrics, which score what it serves, and never to a
+cross-validated score, because the ranking must see raw upper-tail
+behavior.
 
 A negative value on the square-root scale is set to 0 before squaring, so
 it cannot square into a wrong positive. That is correctness, not a

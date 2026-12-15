@@ -19,9 +19,12 @@ and \code{over}, a logical vector marking the values that were.
 \description{
 The guardrail \code{predict()} applies to the point predictions it serves: each
 configuration's in \code{predict_one_config()}, and the combined output in
-\code{predict.horizons_ensemble()}. Values above \code{upper_bound} are clamped to
-it; \code{upper_bound = NULL} is a no-op. Silent itself: it returns which
-values it clamped, and \code{predict()} reports them once per call, in one
-\code{horizons_warning_applicability} naming the samples.
+\code{predict.horizons_ensemble()}; and the verbs apply it to the predictions
+every stored test-set and training-set metric is scored on
+(\code{\link[=score_set]{score_set()}}), so a stored reading describes what \code{predict()} serves.
+Values above \code{upper_bound} are clamped to it; \code{upper_bound = NULL} is a
+no-op. Silent itself: it returns which values it clamped, and \code{predict()}
+reports them once per call, in one \code{horizons_warning_applicability}
+naming the samples, as the verbs report the counts they stored.
 }
 \keyword{internal}

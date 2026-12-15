@@ -554,6 +554,7 @@ SHARED_ARG_NAMES <- c(
   "sg_window",
   "pca_threshold",
   "outcome_range",
+  "response_bound",
   "metric",
   "data_fp",
   "fold_cache_dir",
@@ -736,7 +737,9 @@ CONFIG_ROW_EXPONENT <- c(
 #  12  2026-12-10: R-squared is 1 - SSE/SST (rsq_trad) in place of the squared
 #      correlation (rsq), and the metric that chose the hyperparameters is
 #      a recorded setting, so rows scored before either are re-evaluated.
-SCORING_SCHEMA <- 12L
+#  13  2026-12-15: the test-set and training-set metrics are scored on the
+#      predictions bounded by the response bound, as predict() serves them.
+SCORING_SCHEMA <- 13L
 
 # The format of a checkpoint file, which the gate reads before anything else
 # in it, so a file of another format is named as one rather than read as a

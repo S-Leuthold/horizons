@@ -418,6 +418,44 @@ make_fit_object <- function(n = 60, n_wn = 10, n_configs = 2, seed = 42,
 
 
 ## ---------------------------------------------------------------------------
+## A back-transform blow-up
+## ---------------------------------------------------------------------------
+
+#' make_eval_object() with a log-transformed outcome, two linear models that
+#' extrapolate (plsr and elastic_net), and one held-out row's spectrum far
+#' outside the training spectra: its peak raised by `height`, so its
+#' prediction lands far above the training outcomes. At the default height
+#' the prediction is finite and above the response bound; at 4000 the
+#' back-transform overflows to `Inf`. The row is the first of those
+#' evaluate() holds out at `seed`, which depend on the outcome and the seed
+#' alone (draw_eval_split()); it is `attr(, "blown")`.
+make_blowup_object <- function(height = 4, n = 80, seed = 307L) {
+
+  models <- c("plsr", "elastic_net")
+  n_wn   <- 14L
+
+  obj <- make_eval_object(n = n, n_wn = n_wn, n_configs = length(models))
+  obj$config$configs$model          <- models
+  obj$config$configs$config_id      <- paste0(models, "_cfg")
+  obj$config$configs$transformation <- "log"
+  obj$config$tuning$grid_size       <- 4L
+
+  analysis <- obj$data$analysis
+  split    <- draw_eval_split(analysis, "SOC", seed, obj$config$tuning$cv_folds)$split
+  blown    <- analysis$sample_id[setdiff(seq_len(nrow(analysis)), split$in_id)[1]]
+
+  wn   <- obj$data$role_map$variable[obj$data$role_map$role == "predictor"]
+  peak <- exp(-(seq_len(n_wn) - (n_wn %/% 2 + 1))^2 / 2)
+  at   <- match(blown, analysis$sample_id)
+
+  analysis[at, wn] <- as.list(unlist(analysis[at, wn]) + height * peak)
+  obj <- set_analysis(obj, analysis)
+
+  structure(obj, blown = blown)
+
+}
+
+## ---------------------------------------------------------------------------
 ## An evaluation ranked by hand
 ## ---------------------------------------------------------------------------
 
@@ -854,6 +892,7 @@ make_valid_eval <- function() {
       n_train          = 80L,
       n_test           = 20L,
       response_trim    = NULL,
+      response_bound   = 45.2,
       workers          = 4L,
       layout           = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L,
                               order = "longest first", reruns = 0L),

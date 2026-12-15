@@ -50,6 +50,7 @@ describe("control_horizons()", {
       isolate                = "no",
       threads                = 0,
       no_improve             = 0,
+      response_bound         = "yes",
       min_resemblance_rows   = NA_real_
     )
 
@@ -114,6 +115,27 @@ describe("control_horizons()", {
     expect_identical(resolve_control(NULL, "fit")$no_improve, 10L)
     expect_error(resolve_control(control_horizons(no_improve = 3), "ensemble"), "no_improve",
                  class = "horizons_error_input")
+
+  })
+
+  it("takes response_bound as TRUE or FALSE, for evaluate() and fit(), defaulting to TRUE, and leaves it to the fitted object in ensemble()", {
+
+    expect_false(control_horizons(response_bound = FALSE)$response_bound)
+
+    for (bad in list(NA, 1, "FALSE", c(TRUE, FALSE))) {
+      expect_error(control_horizons(response_bound = bad), "response_bound", class = "horizons_error_input",
+                   label = deparse1(bad))
+    }
+
+    expect_identical(CONTROL_FIELDS$response_bound$verbs, c("evaluate", "fit"))
+    expect_true(resolve_control(NULL, "evaluate")$response_bound)
+    expect_true(resolve_control(NULL, "fit")$response_bound)
+    expect_null(resolve_control(NULL, "ensemble")$response_bound)
+
+    for (verb in c("ensemble", "select_training")) {
+      expect_error(resolve_control(control_horizons(response_bound = FALSE), verb), "response_bound",
+                   class = "horizons_error_input", label = verb)
+    }
 
   })
 

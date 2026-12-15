@@ -63,12 +63,13 @@ tree. The seed is recorded as \code{evaluation$seed}, and \code{\link[=fit]{fit(
 \code{\link[=ensemble]{ensemble()}} take it unless given one.}
 
 \item{control}{A \code{\link[=control_horizons]{control_horizons()}} object: how the run goes, and,
-through \code{isolate} and \code{no_improve}, part of what it computes (see
-\code{\link[=control_horizons]{control_horizons()}}). \code{evaluate()} reads \code{allow_par},
+through \code{isolate}, \code{no_improve} and \code{response_bound}, part of what it
+computes (see \code{\link[=control_horizons]{control_horizons()}}). \code{evaluate()} reads \code{allow_par},
 \code{workers_per_config}, \code{optimize_order}, \code{output_dir}, \code{verbose},
-\code{debug}, \code{breaker}, \code{keep_traces}, \code{isolate}, \code{threads} and
-\code{no_improve}, and refuses any other field that is set. The control it ran with,
-defaults filled in, is recorded as \code{evaluation$control}.}
+\code{debug}, \code{breaker}, \code{keep_traces}, \code{isolate}, \code{threads}, \code{no_improve}
+and \code{response_bound}, and refuses any other field that is set. The
+control it ran with, defaults filled in, is recorded as
+\code{evaluation$control}.}
 }
 \value{
 A \code{horizons_eval} object (inherits from \code{horizons_data}) with the
@@ -159,6 +160,20 @@ Higher is better; about 1 is no better than predicting the mean.
 \code{metric} chooses each configuration's hyperparameters and ranks the
 configurations. The prune gate (\code{prune_threshold}) and \code{\link[=fit]{fit()}}'s
 CV-above-test check read RPD whatever \code{metric} is.
+
+The test-set and training-set readings score the predictions bounded as
+\code{\link[=predict]{predict()}} delivers them: a prediction above the response upper bound
+is scored at it, the bound taken from the training part by \code{\link[=fit]{fit()}}'s rule
+(\code{max + (RESPONSE_BOUND_MARGIN - 1) * (max - anchor)}; see \code{\link[=fit]{fit()}}'s
+Value) and recorded as \code{evaluation$response_bound}. Each reading's
+\code{n_bounded} counts the predictions the bound changed; a configuration
+whose count is above zero has a note saying so, with the largest value
+the bound replaced, and \code{evaluate()} warns once, with class
+\code{horizons_warning_applicability}, naming them. The cross-validated
+readings are never bounded, so the ranking sees each configuration's
+upper tail. \code{control_horizons(response_bound = FALSE)} scores without
+the bound; a back-transformed prediction that then overflows makes the
+metrics of its set not finite, and a note says why.
 }
 
 \section{The results tables}{

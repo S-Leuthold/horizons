@@ -117,15 +117,15 @@ describe("evaluate() parallel worker footprint", {
 
   })
 
-  it("carries the recipe settings, the outcome range, the ranges searched, the weight budget, the stopping rule, the metric, keep_traces and isolate in the payload and hands them to the config (#62, #76)", {
+  it("carries the recipe settings, the outcome range, the response bound, the ranges searched, the weight budget, the stopping rule, the metric, keep_traces and isolate in the payload and hands them to the config (#62, #76)", {
 
     ## Run in-process: the worker body is an ordinary function, and what is
     ## under test is that it forwards shared$sg_window,
     ## shared$pca_threshold, shared$outcome_range and shared$keep_traces,
     ## not the dispatch. evaluate_single_config() is replaced with a
     ## recorder, so nothing is tuned.
-    expect_true(all(c("sg_window", "pca_threshold", "outcome_range", "tune_ranges", "max_weights", "no_improve",
-                      "metric", "keep_traces", "isolate") %in% horizons:::SHARED_ARG_NAMES))
+    expect_true(all(c("sg_window", "pca_threshold", "outcome_range", "response_bound", "tune_ranges", "max_weights",
+                      "no_improve", "metric", "keep_traces", "isolate") %in% horizons:::SHARED_ARG_NAMES))
 
     ## A debug run never dispatches, so debug is never sent
     expect_false("debug" %in% horizons:::SHARED_ARG_NAMES)
@@ -137,13 +137,14 @@ describe("evaluate() parallel worker footprint", {
     shared$max_weights <- 20
     shared$no_improve  <- FALSE
     shared$metric      <- "ccc"
+    shared["response_bound"] <- list(5.25)
 
     seen <- NULL
 
     testthat::local_mocked_bindings(
       evaluate_single_config = function(...) {
-        seen <<- list(...)[c("sg_window", "pca_threshold", "outcome_range", "tune_ranges", "max_weights",
-                             "no_improve", "metric", "keep_traces", "isolate")]
+        seen <<- list(...)[c("sg_window", "pca_threshold", "outcome_range", "response_bound", "tune_ranges",
+                             "max_weights", "no_improve", "metric", "keep_traces", "isolate")]
         tibble::tibble(config_id = "cfg_001", status = "failed")
       },
       .package = "horizons"
@@ -151,12 +152,19 @@ describe("evaluate() parallel worker footprint", {
 
     horizons:::evaluate_config_worker(1L, worker_payload_file(shared))
 
-    ## The outcome range rides the same payload (#76), and so does the metric
-    ## that chooses each configuration's hyperparameters
+    ## The outcome range rides the same payload (#76), and so do the response
+    ## bound and the metric that chooses each configuration's hyperparameters
     expect_identical(seen, list(sg_window = 13L, pca_threshold = 0.9,
-                                outcome_range = c(-Inf, Inf), tune_ranges = list(committees = c(1, 8)),
+                                outcome_range = c(-Inf, Inf), response_bound = 5.25,
+                                tune_ranges = list(committees = c(1, 8)),
                                 max_weights = 20, no_improve = FALSE, metric = "ccc", keep_traces = TRUE,
                                 isolate = FALSE))
+
+    ## No bound arrives as no bound, its key kept
+    shared["response_bound"] <- list(NULL)
+    horizons:::evaluate_config_worker(1L, worker_payload_file(shared))
+    expect_true("response_bound" %in% names(seen))
+    expect_null(seen$response_bound)
 
   })
 
@@ -1237,7 +1245,8 @@ describe("evaluate() - the configs axis on mirai", {
     local_mocked_bindings(mirai = function(.expr, ..., .args = list(), .timeout = NULL, .compute = NULL) {
       payload <- readRDS(.args$payload_path)
       sent <<- list(expr = .expr, args = .args, compute = .compute, keys = names(payload),
-                    fold_cache_dir = payload$fold_cache_dir,
+                    fold_cache_dir = payload$fold_cache_dir, response_bound = payload$response_bound,
+                    data = payload$data, idx = payload$resample_idx,
                     ## The worker aside: covr instruments it to about 1 MB
                     task_bytes    = length(serialize(.args[names(.args) != "worker"], NULL)),
                     payload_bytes = length(serialize(payload, NULL)))
@@ -1265,6 +1274,11 @@ describe("evaluate() - the configs axis on mirai", {
     ## In one separator: on Windows tempfile() joins with a backslash
     expect_false(grepl("\\", sent$args$payload_path, fixed = TRUE))
     expect_setequal(sent$keys, SHARED_ARG_NAMES)
+
+    ## The response bound every configuration's test and training metrics are
+    ## scored under, from the training part, as the session's loop hands it
+    train <- sent$data[sent$idx$train_idx, , drop = FALSE]
+    expect_identical(sent$response_bound, compute_response_bound(train$SOC, DEFAULT_OUTCOME_RANGE))
 
     ## The fold preparations' directory, absolute: the run's tmp/, where the
     ## payload is. No checkpoint directory: this session writes them

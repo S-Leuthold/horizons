@@ -184,6 +184,7 @@ new_horizons_data <- function(analysis = NULL,
                       n_train          = NULL,  ## integer: training rows after any trim
                       n_test           = NULL,  ## integer
                       response_trim    = NULL,  ## list: the training-partition response trim and its fences, or NULL when none was requested (#77)
+                      response_bound   = NULL,  ## numeric: the response bound the test and training metrics were scored under, by fit()'s rule from the training part; NULL on a cold start
                       workers          = NULL,  ## integer: the daemons connected when the run began, 1 when sequential
                       layout           = NULL,  ## list: how the run was laid out across the daemons (workers_per_config, width, groups, unused, order, reruns), NULL when sequential or nothing was left to run
                       recipe           = NULL,  ## list: sg_window, sg_window_cm, pca_threshold the configs ran with
@@ -2291,7 +2292,10 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    `recipe` (the recipe settings the configs ran with, #62) must be a
 #'    list whose `sg_window` is a single whole number and whose
 #'    `pca_threshold` is a single number. `screened` (#45) must be `TRUE` or
-#'    `FALSE`. `response_trim` (the training-partition response trim, #77)
+#'    `FALSE`. `response_bound`, the bound the test-set and training-set
+#'    metrics were scored under, is a single finite number inside the
+#'    outcome's range when `screened`, and `NULL` when not (the cold start
+#'    scored nothing). `response_trim` (the training-partition response trim, #77)
 #'    may be `NULL`; when it is a record, `fit()` and its console tree read
 #'    it, so its `trimmed_ids` must be a character vector (the rows [fit()]
 #'    drops to line the split up with the object), `threshold` a single
@@ -2470,6 +2474,29 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   }
 
+  ## response_bound (the bound the test and training metrics were scored
+  ## under) ---------------------------------------------------------------------
+  ## evaluate() records it whether or not it applied it, as fit() records
+  ## its own; the cold start, which scored nothing, records NULL. A missing
+  ## key is the completeness check's finding.
+
+  if ("response_bound" %in% names(ev)) {
+
+    if (isTRUE(ev$screened)) {
+
+      ### The base validator, run first, has refused an unusable range.
+      errors <- c(errors, response_bound_findings(ev$response_bound, outcome_range_setting(x)))
+
+    } else if (isFALSE(ev$screened) && !is.null(ev$response_bound)) {
+
+      errors <- c(errors, cli::format_inline(
+        "{.field response_bound} must be NULL on an evaluation nothing was scored in"
+      ))
+
+    }
+
+  }
+
   ## The results tables and the scoring record (I5: complete tables) -----------
   ## One finding per rule broken (table_findings()). A missing grid is
   ## reported above, and the tables are then held to no grid.
@@ -2598,6 +2625,41 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
   }
 
   x
+
+}
+
+
+#' The findings on a recorded response bound
+#'
+#' @description
+#' One rule for `models$response_bound` and `evaluation$response_bound`: a
+#' single finite numeric inside the outcome's range (#76). The clamp
+#' compares predictions against it, so a bound at or below the floor, or a
+#' non-finite one, would silently clamp everything or nothing.
+#'
+#' @param rb The recorded bound.
+#' @param rng Numeric length 2: the object's `outcome_range`, or `NULL` when
+#'   the object has none to hold it to (a finding of its own).
+#' @return Character vector of findings, empty when the rule holds.
+#' @keywords internal
+#' @noRd
+response_bound_findings <- function(rb, rng) {
+
+  if (!is.numeric(rb) || length(rb) != 1 || !is.finite(rb)) {
+
+    return(cli::format_inline("{.field response_bound} must be a single finite numeric"))
+
+  }
+
+  if (is.numeric(rng) && length(rng) == 2L && (rb <= rng[1] || rb > rng[2])) {
+
+    return(cli::format_inline(
+      "{.field response_bound} must be a single finite numeric above the lower bound of {.field outcome_range} ({rng[1]}) and no higher than its upper bound ({rng[2]})"
+    ))
+
+  }
+
+  character(0)
 
 }
 
@@ -2805,30 +2867,10 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
   ## positive-finite rule the guardrail shipped with; a signed outcome's bound
   ## may be negative. A missing key is reported by the completeness check.
 
-  rb <- md$response_bound
-
   if ("response_bound" %in% names(md)) {
 
-    if (!is.numeric(rb) || length(rb) != 1 || !is.finite(rb)) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field response_bound} must be a single finite numeric"
-      ))
-
-    } else {
-
-      ### The base validator, run first, has refused an unusable range.
-      rng <- outcome_range_setting(x)
-
-      if (rb <= rng[1] || rb > rng[2]) {
-
-        errors <- c(errors, cli::format_inline(
-          "{.field response_bound} must be a single finite numeric above the lower bound of {.field outcome_range} ({rng[1]}) and no higher than its upper bound ({rng[2]})"
-        ))
-
-      }
-
-    }
+    ### The base validator, run first, has refused an unusable range.
+    errors <- c(errors, response_bound_findings(md$response_bound, outcome_range_setting(x)))
 
   }
 

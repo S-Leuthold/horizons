@@ -91,6 +91,8 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
     split        = slim_split(rsample::initial_split(df, prop = 0.8), obj$data$role_map),
     n_train      = as.integer(round(nrow(df) * 0.8)),
     n_test       = nrow(df) - as.integer(round(nrow(df) * 0.8)),
+    ## The bound the test and training metrics were scored under
+    response_bound = compute_response_bound(df$SOC),
     recipe       = list(sg_window = DEFAULT_SG_WINDOW, sg_window_cm = NA_real_,
                         pca_threshold = DEFAULT_PCA_THRESHOLD),
     ## The run's seed, which fit() takes
@@ -376,11 +378,12 @@ describe("predict.horizons_fit() - intervals", {
     expect_true(any(p0$.pred_lower < r[1]))
     expect_true(any(p0$.pred_upper > r[2]))
 
-    ## The response bound has to lie inside the range the door validator
-    ## checks it against, so it moves with the range.
+    ## The response bounds have to lie inside the range the door validator
+    ## checks them against, so they move with the range.
     capped <- fitted_fixture
-    capped$config$outcome_range  <- r
-    capped$models$response_bound <- r[2]
+    capped$config$outcome_range      <- r
+    capped$models$response_bound     <- r[2]
+    capped$evaluation$response_bound <- r[2]
 
     p <- predict(capped, new_df)
 
@@ -1215,6 +1218,32 @@ describe("predict.horizons_fit() - response bound guardrail", {
     expect_gt(length(clipped), 0)
     expect_setequal(w$log$ids[[1]], clipped)
     expect_identical(w$log$n, length(clipped))
+
+  })
+
+  it("follows the fit's setting: bounds under the default and a control without the field, and serves unbounded, silently, under response_bound = FALSE", {
+
+    p_raw <- predict(fitted_fixture, new_df, interval = FALSE)
+    bound <- stats::median(p_raw$.pred)
+
+    low <- fitted_fixture
+    low$models$response_bound <- bound
+    expect_true(low$models$control$response_bound)
+
+    ## A control recorded before the field existed applies the bound
+    old <- low
+    old$models$control$response_bound <- NULL
+    expect_true(response_bound_on(old))
+    expect_warning(p_old <- predict(old, new_df, interval = FALSE), "winsorized",
+                   class = "horizons_warning_applicability")
+    expect_true(all(p_old$.pred <= bound))
+
+    ## Off: the predictions as the members made them, and no warning
+    off <- low
+    off$models$control$response_bound <- FALSE
+    expect_false(response_bound_on(off))
+    expect_no_warning(p_off <- predict(off, new_df, interval = FALSE), class = "horizons_warning_applicability")
+    expect_identical(p_off$.pred, p_raw$.pred)
 
   })
 
