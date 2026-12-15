@@ -1485,10 +1485,15 @@ describe("evaluate() - the response bound in the stored metrics", {
 
   it("scores without the bound under response_bound = FALSE: nothing counted, an overflow's metrics not finite and why, no warning, the bound still recorded", {
 
-    got <- collect_warnings(evaluate(make_blowup_object(4000), prune = FALSE, seed = 307L,
-                                     control = control_horizons(response_bound = FALSE, verbose = FALSE)))
+    ## A run whose stored counts do not follow the setting stops at its
+    ## validator, so a stop is read as a failure here
+    got <- tryCatch(collect_warnings(evaluate(make_blowup_object(4000), prune = FALSE, seed = 307L,
+                                              control = control_horizons(response_bound = FALSE, verbose = FALSE))),
+                    horizons_error = function(e) list(value = e, warnings = list()))
     ev  <- got$value
     m   <- ev$evaluation$metrics
+
+    expect_s3_class(ev, "horizons_eval")
 
     ## Neither the test nor the training rows are counted
     expect_true(all(is.na(m$n_bounded)))

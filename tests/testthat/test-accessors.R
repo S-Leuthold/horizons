@@ -305,7 +305,8 @@ describe("the accessors on a fitted object", {
     for (accessor in list(collect_metrics, collect_notes, show_best)) {
       err <- tryCatch(accessor(e, from = "fit"), error = function(cnd) cnd)
       expect_s3_class(err, "horizons_error_input")
-      expect_match(conditionMessage(err), "this object has not been fitted", fixed = TRUE)
+      expect_match(if (inherits(err, "condition")) conditionMessage(err) else "", "this object has not been fitted",
+                   fixed = TRUE)
     }
 
   })

@@ -2628,8 +2628,9 @@ test_that("validate_horizons_fit refuses test predictions without their columns,
 
   obj <- make_valid_fit()
   obj$models$test_predictions$.pred_unbounded <- NULL
-  err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
-  expect_true(any(startsWith(err$findings, rule)))
+  err <- tryCatch(validate_horizons_fit(obj), horizons_error_validation = function(e) e)
+  expect_s3_class(err, "horizons_error_validation")
+  expect_true(any(startsWith(as.character(err$findings), rule)))
 
   obj <- make_valid_fit()
   obj$models$test_predictions <- obj$models$test_predictions[c(1, 1:2), ]
