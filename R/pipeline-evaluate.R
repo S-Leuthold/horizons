@@ -952,13 +952,10 @@ evaluate <- function(x,
   ## The response bound the test-set and training-set metrics are scored
   ## under, as predict() bounds what a model serves: fit()'s rule, over the
   ## rows the final models are fitted on and the training rows the trim left
-  ## out of them, so the bound never sits below a value the training
-  ## partition holds. Recorded whether or not it is applied;
-  ## control_horizons(response_bound = FALSE) scores without it.
-  response_bound <- compute_response_bound(
-    c(train_data[[outcome_col]], drawn_rows[[outcome_col]][drawn_rows[[id_column(role_map)]] %in% trim_ids]),
-    outcome_range
-  )
+  ## out of them, which together are the training partition as drawn, so the
+  ## bound never sits below a value it holds. Recorded whether or not it is
+  ## applied; control_horizons(response_bound = FALSE) scores without it.
+  response_bound <- compute_response_bound(rsample::training(drawn$split)[[outcome_col]], outcome_range)
   bound_applied <- if (control$response_bound) response_bound
 
   ## -----------------------------------------------------------------------

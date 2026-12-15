@@ -625,29 +625,23 @@ fit_single_config <- function(config_row,
     ## Step 8: Evaluate on test_F (original scale)
     ## -----------------------------------------------------------------------
 
-    test_preds <- unit_step("test_predict", stats::predict(final_fit, new_data = test_data)$.pred)
-
-    ## Back-transform, unconditionally (see the OOF block above, #53 and #76)
-    test_preds <- unit_step("test_back_transform", back_transform_predictions(
-      test_preds, transformation, outcome_range = outcome_range
-    ))
-
-    ## test_truth is already on the original scale: test_data is raw (never
-    ## passed through the recipe)
-    test_truth <- test_data[[outcome_col]]
-
-    ## Scored on the predictions bounded as predict() delivers them, with the
-    ## count the bound changed. Six NAs when fewer than two test rows have a
-    ## prediction, and the member's warnings say why, as they say what the
-    ## bound changed, or why the metrics are not finite with it off.
-    scored    <- unit_step("test_metrics", score_set(test_truth, test_preds, response_bound))
+    ## Back-transformed, unconditionally (see the OOF block above, #53 and
+    ## #76), and scored on the predictions bounded as predict() delivers
+    ## them, with the count the bound changed. Six NAs when fewer than two
+    ## test rows have a prediction, and the member's warnings say why, as
+    ## they say what the bound changed, or why the metrics are not finite
+    ## with it off.
+    scored    <- score_rows(final_fit, test_data, "test", outcome_col, transformation, outcome_range,
+                            response_bound)
     na_reason <- metrics_na_reason(scored$metrics)
 
     if (!is.null(na_reason)) pin(na_reason)
 
-    for (line in c(bounded_note(scored, "test", response_bound), metrics_not_finite_reason(scored, "test"))) {
-      pin(line)
-    }
+    for (line in score_lines(scored, "test")) pin(line)
+
+    ## test_truth is already on the original scale: test_data is raw (never
+    ## passed through the recipe)
+    test_truth <- test_data[[outcome_col]]
 
     ## The test rows' predictions, kept beside the out-of-fold ones: .pred,
     ## what the test metrics were scored on and predict() delivers, and the
@@ -667,17 +661,10 @@ fit_single_config <- function(config_row,
     ## and the predictions are back-transformed and scored as the test rows'
     ## are: a reading of how the member fits the rows it learned from.
 
-    train_preds <- unit_step("train_predict", stats::predict(final_fit, new_data = train_data)$.pred)
+    train_scored <- score_rows(final_fit, train_data, "train", outcome_col, transformation, outcome_range,
+                               response_bound)
 
-    train_preds <- unit_step("train_back_transform", back_transform_predictions(
-      train_preds, transformation, outcome_range = outcome_range
-    ))
-
-    train_scored <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds, response_bound))
-
-    for (line in c(bounded_note(train_scored, "train", response_bound), metrics_not_finite_reason(train_scored, "train"))) {
-      pin(line)
-    }
+    for (line in score_lines(train_scored, "train")) pin(line)
 
     ## -----------------------------------------------------------------------
     ## Step 9: The CV-above-test check
@@ -751,7 +738,7 @@ fit_single_config <- function(config_row,
             workflows::extract_recipe(final_fit, estimated = TRUE),
             new_data = test_data, recipes::all_predictors()
           )))
-          test_interval_coverage(uq_result, test_preds, test_features, test_truth,
+          test_interval_coverage(uq_result, scored$pred_unbounded, test_features, test_truth,
                                  config_id, outcome_range)
         }, "coverage", skipped_add_on("Measured test coverage was"))
 

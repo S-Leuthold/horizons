@@ -586,8 +586,7 @@ evaluate_single_config <- function(config_row,
       bound    = response_bound
     ))
 
-    lines <- c(metrics_na_reason(test_scores$metrics), bounded_note(test_scores, "test", response_bound),
-               metrics_not_finite_reason(test_scores, "test"))
+    lines <- c(metrics_na_reason(test_scores$metrics), score_lines(test_scores, "test"))
 
     if (length(lines) > 0) {
 
@@ -602,16 +601,10 @@ evaluate_single_config <- function(config_row,
     ## the predictions are back-transformed and scored as the test rows'
     ## are: a reading of how the final model fits the rows it learned from.
 
-    train_preds <- unit_step("train_predict", stats::predict(tune::extract_workflow(last_fit_obj),
-                                                             new_data = train_data)$.pred)
+    train_scores <- score_rows(tune::extract_workflow(last_fit_obj), train_data, "train", outcome_col,
+                               transformation, outcome_range, response_bound)
 
-    train_preds <- unit_step("train_back_transform", back_transform_predictions(
-      train_preds, transformation, outcome_range = outcome_range
-    ))
-
-    train_scores <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds, response_bound))
-
-    lines <- c(bounded_note(train_scores, "train", response_bound), metrics_not_finite_reason(train_scores, "train"))
+    lines <- score_lines(train_scores, "train")
 
     if (length(lines) > 0) {
 

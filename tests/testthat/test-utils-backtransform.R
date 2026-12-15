@@ -331,12 +331,12 @@ describe("bounded_note() and metrics_not_finite_reason()", {
     truth <- c(1, 2, 3)
     got   <- score_set(truth, c(1, 9.123, 12.456), bound = 5)
 
-    expect_identical(bounded_note(got, "test", 5),
+    expect_identical(bounded_note(got, "test"),
                      "2 test predictions were above the response upper bound (5) and scored at it; the largest was 12.46.")
-    expect_identical(bounded_note(score_set(truth, c(1, 2, 6), bound = 5), "train", 5),
+    expect_identical(bounded_note(score_set(truth, c(1, 2, 6), bound = 5), "train"),
                      "1 training prediction was above the response upper bound (5) and scored at it; the largest was 6.")
-    expect_null(bounded_note(score_set(truth, c(1, 2, 3), bound = 5), "test", 5))
-    expect_null(bounded_note(score_set(truth, c(1, 2, 30)), "test", NULL))
+    expect_null(bounded_note(score_set(truth, c(1, 2, 3), bound = 5), "test"))
+    expect_null(bounded_note(score_set(truth, c(1, 2, 30)), "test"))
 
   })
 
@@ -351,6 +351,32 @@ describe("bounded_note() and metrics_not_finite_reason()", {
 
     ## Bounded, the overflow is the bound, and finite
     expect_null(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, Inf, 3), bound = 5), "test"))
+
+  })
+
+})
+
+describe("score_lines()", {
+
+  it("says what a scored set's bound changed and, with the bound off, why its metrics are not finite, for whose predictions they were", {
+
+    truth <- c(1, 2, 3)
+
+    ## The bound on: the count, the bound and the largest value it replaced
+    expect_identical(score_lines(score_set(truth, c(1, Inf, 7), bound = 5), "train"),
+                     "2 training predictions were above the response upper bound (5) and scored at it; the largest was Inf.")
+    expect_identical(score_lines(score_set(truth, c(1, 9, 3), bound = 5), "test", "the ensemble's"),
+                     "1 of the ensemble's test predictions was above the response upper bound (5) and scored at it; the largest was 9.")
+
+    ## The bound off: the overflow's reason, and nothing more
+    expect_identical(score_lines(score_set(truth, c(1, Inf, 3)), "test"),
+                     "The test-set metrics are not finite: a back-transformed prediction overflowed.")
+    expect_identical(score_lines(score_set(truth, c(1, Inf, 3)), "test", "member \"cfg_001\"'s"),
+                     "Member \"cfg_001\"'s test-set metrics are not finite: a back-transformed prediction overflowed.")
+
+    ## Nothing to say
+    expect_null(score_lines(score_set(truth, c(1, 2, 3), bound = 5), "test"))
+    expect_null(score_lines(score_set(truth, c(1, 2, 3)), "train"))
 
   })
 

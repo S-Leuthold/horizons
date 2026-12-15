@@ -829,11 +829,11 @@ build_ensemble_contract <- function(method,
   ## The scoring's own lines: the predictions the bound changed, with the
   ## largest value it replaced, and metrics an overflowed back-transform left
   ## not finite, for the ensemble and each member, named apart
-  lines <- score_lines(scored, response_bound, "the ensemble's")
+  lines <- score_lines(scored, "test", "the ensemble's")
 
   for (id in names(member_scores)) {
 
-    lines <- c(lines, score_lines(member_scores[[id]], response_bound, paste0("member \"", id, "\"'s")))
+    lines <- c(lines, score_lines(member_scores[[id]], "test", paste0("member \"", id, "\"'s")))
 
   }
 
@@ -895,20 +895,6 @@ stored_readings <- function(score) {
   m$n         <- NULL
   m$n_bounded <- rep(as.integer(score$n_bounded), nrow(m))
   m
-
-}
-
-#' The ensemble's lines about a scored set of test predictions
-#'
-#' @param score From [score_set()].
-#' @param bound Single numeric, or `NULL` when the bound was not applied.
-#' @param whose Character(1). Whose predictions, in the possessive.
-#' @return Character, or `NULL` when there is nothing to say.
-#' @keywords internal
-#' @noRd
-score_lines <- function(score, bound, whose) {
-
-  c(bounded_note(score, "test", bound, whose), metrics_not_finite_reason(score, "test", whose))
 
 }
 

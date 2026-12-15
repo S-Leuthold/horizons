@@ -454,10 +454,10 @@ ensemble <- function(x,
   ## candidates left out, the CV+ intervals not computed, their measured
   ## coverage not computed). horizons' topic warnings go to the log as well,
   ## once.
-  score_lines <- contract$warnings
-  warning_log <- dplyr::bind_rows(unit_warning_records(records),
-                                  if (length(score_lines) > 0) text_records(score_lines, pinned = TRUE),
-                                  warning_log)
+  scoring_lines <- contract$warnings
+  warning_log   <- dplyr::bind_rows(unit_warning_records(records),
+                                    if (length(scoring_lines) > 0) text_records(scoring_lines, pinned = TRUE),
+                                    warning_log)
   x$ensemble["warnings"] <- list(render_warning_log(warning_log))
 
   log_unit_records(collector, records)

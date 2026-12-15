@@ -303,7 +303,10 @@ compute_original_scale_metrics <- function(truth, estimate) {
 #' @return List: `metrics` ([compute_original_scale_metrics()] of the
 #'   bounded predictions), `n_bounded` (the predictions the bound changed,
 #'   an integer, `NA` when `bound` is `NULL`), `pred` (the bounded
-#'   predictions) and `pred_unbounded` (`estimate`).
+#'   predictions), `pred_unbounded` (`estimate`), `bound` (the bound applied,
+#'   or `NULL`) and `over` (a logical vector marking the predictions it
+#'   changed), so what is said of the set ([score_lines()]) reads the score
+#'   alone.
 #' @keywords internal
 #' @noRd
 score_set <- function(truth, estimate, bound = NULL) {
@@ -314,8 +317,66 @@ score_set <- function(truth, estimate, bound = NULL) {
     metrics        = compute_original_scale_metrics(truth, bounded$values),
     n_bounded      = if (is.null(bound)) NA_integer_ else sum(bounded$over),
     pred           = bounded$values,
-    pred_unbounded = estimate
+    pred_unbounded = estimate,
+    bound          = bound,
+    over           = bounded$over
   )
+
+}
+
+#' Predict a set of rows, back-transform the predictions and score them
+#'
+#' @description
+#' One reading of a set as the verbs store it: the workflow predicts the
+#' rows, the predictions are back-transformed and clamped to
+#' `outcome_range` ([back_transform_predictions()]), as `predict()` does,
+#' and [score_set()] scores them under the bound. Each step runs as the
+#' unit's step of the set's name (`test_predict`, `test_back_transform` and
+#' `test_metrics`, or the `train_` ones), so a failure names the step and
+#' the set.
+#'
+#' @param workflow A fitted workflow.
+#' @param rows The rows to predict, raw (not through the recipe), holding
+#'   the outcome.
+#' @param set Character(1). `"test"` or `"train"`.
+#' @param outcome_col Character(1). The outcome column.
+#' @param transformation Character(1). The response transformation.
+#' @param outcome_range Numeric length-2 vector. The outcome's range.
+#' @param bound Single numeric, or `NULL`. The response bound applied.
+#' @return The score ([score_set()]).
+#' @keywords internal
+#' @noRd
+score_rows <- function(workflow, rows, set, outcome_col, transformation, outcome_range, bound) {
+
+  pred <- unit_step(paste0(set, "_predict"), stats::predict(workflow, new_data = rows)$.pred)
+
+  pred <- unit_step(paste0(set, "_back_transform"), back_transform_predictions(
+    pred, transformation, outcome_range = outcome_range
+  ))
+
+  unit_step(paste0(set, "_metrics"), score_set(rows[[outcome_col]], pred, bound))
+
+}
+
+#' What a scored set says about itself
+#'
+#' @description
+#' The lines a stored reading carries: how many predictions the response
+#' bound changed ([bounded_note()]) and, with the bound off, why its metrics
+#' are not finite ([metrics_not_finite_reason()]). `evaluate()` and `fit()`
+#' write them as their units' notes, and the ensemble to its `warnings`,
+#' naming whose predictions they were.
+#'
+#' @param score From [score_set()].
+#' @param set Character(1). `"test"` or `"train"`.
+#' @param whose `NULL`, or Character(1) naming whose predictions they were,
+#'   in the possessive (`"the ensemble's"`).
+#' @return Character, or `NULL` when there is nothing to say.
+#' @keywords internal
+#' @noRd
+score_lines <- function(score, set, whose = NULL) {
+
+  c(bounded_note(score, set, whose), metrics_not_finite_reason(score, set, whose))
 
 }
 
@@ -343,22 +404,23 @@ set_words <- function(set) {
 #' predictions). The ensemble, which keeps its own and its members' lines
 #' in one list, names whose predictions they were.
 #'
-#' @param score From [score_set()].
+#' @param score From [score_set()], which holds the bound it applied and the
+#'   predictions it changed.
 #' @param set Character(1). `"test"` or `"train"`.
-#' @param bound Single numeric. The bound applied.
 #' @param whose `NULL`, or Character(1) naming whose predictions they were,
 #'   in the possessive (`"the ensemble's"`).
 #' @return Character(1), or `NULL` when the bound changed nothing or was not
 #'   applied.
 #' @keywords internal
 #' @noRd
-bounded_note <- function(score, set, bound, whose = NULL) {
+bounded_note <- function(score, set, whose = NULL) {
 
   n <- score$n_bounded
 
   if (is.na(n) || n == 0L) return(NULL)
 
-  largest <- max(score$pred_unbounded[score$pred_unbounded > bound], na.rm = TRUE)
+  bound   <- score$bound
+  largest <- max(score$pred_unbounded[score$over])
   noun    <- set_words(set)$noun
   counted <- if (is.null(whose)) {
     paste0(n, " ", noun, " prediction", if (n != 1L) "s")
