@@ -62,7 +62,7 @@ make_predict_eval <- function(n = 300, n_wn = 10, transformation = "none",
   ## space-filling grid as it does with no point at all.
   tables <- bind_slices(list(hand_scored_slice("cfg_001", "SOC",
                                                test = c(0.4, 0.1, 0.8, 0.85, 1.5, 0.3),
-                                               cv   = c(0.45, 0.11, 0.78, 0.83, 1.4, 0.33))))
+                                               cv   = c(0.45, 0.11, 0.78, 0.83, 1.4, 0.33))), "evaluation")
 
   ## The settings and data evaluate() records once
   scoring <- list(
@@ -142,7 +142,7 @@ add_member_copy <- function(fit, config_id = "cfg_002") {
   fit$config$n_configs <- nrow(fit$config$configs)
 
   ids <- fit$evaluation$results$config_id
-  fit$evaluation[EVALUATION_TABLES] <- relabel_configs(fit$evaluation[EVALUATION_TABLES], c(ids, from),
+  fit$evaluation[RESULTS_TABLES] <- relabel_configs(fit$evaluation[RESULTS_TABLES], c(ids, from),
                                                        c(ids, config_id))
 
   validate_horizons_fit(fit)

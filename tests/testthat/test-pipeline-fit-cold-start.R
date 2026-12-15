@@ -68,7 +68,7 @@ describe("fit() - cold start from one configuration (#45)", {
                                                 below_prune_threshold = NA, bayes_iter = NA_integer_,
                                                 bayes_stop = NA_character_))
 
-    empty <- empty_tables()
+    empty <- empty_tables("evaluation")
 
     for (name in c("metrics", "params", "notes", "candidates")) {
       expect_identical(rec[[name]], empty[[name]], label = name)
@@ -78,7 +78,7 @@ describe("fit() - cold start from one configuration (#45)", {
     ## passes the rules the validator holds evaluate()'s to
     expect_true("scoring" %in% names(rec))
     expect_null(rec$scoring)
-    expect_identical(table_findings(rec, "cfg_001", "SOC"), character(0))
+    expect_identical(table_findings(rec, "cfg_001", "SOC", slot = "evaluation"), character(0))
     expect_identical(validate_horizons_eval(cold), cold)
     expect_equal(rec$n_train + rec$n_test, 60)
 

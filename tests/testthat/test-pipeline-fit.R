@@ -92,8 +92,9 @@ describe("fit() - preflight validation", {
     ids     <- obj$evaluation$results$config_id
     outcome <- obj$evaluation$results$outcome[1]
 
-    obj$evaluation[EVALUATION_TABLES] <- bind_slices(lapply(ids, failed_slice, outcome = outcome,
-                                                            message = "Grid search failed: mocked"))
+    obj$evaluation[RESULTS_TABLES] <- bind_slices(lapply(ids, failed_slice, outcome = outcome,
+                                                            message = "Grid search failed: mocked",
+                                                            slot = "evaluation"), "evaluation")
 
     expect_error(
       fit(obj),

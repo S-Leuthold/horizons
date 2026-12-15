@@ -2297,7 +2297,7 @@ test_that("validate_horizons_eval enforces I5: best_config names a real config",
   ## coverage check reports the same mismatch, and the catalog check names
   ## best_config
   ghost_config <- make_valid_eval()
-  ghost_config$evaluation[EVALUATION_TABLES] <- relabel_configs(ghost_config$evaluation[EVALUATION_TABLES],
+  ghost_config$evaluation[RESULTS_TABLES] <- relabel_configs(ghost_config$evaluation[RESULTS_TABLES],
                                                                 c("cfg_a", "cfg_b"), c("cfg_x", "cfg_b"))
   ghost_config$evaluation$best_config <- "cfg_x"
 
@@ -2345,7 +2345,7 @@ test_that("validate_horizons_eval refuses a broken table through table_findings(
 
   err <- expect_error(suppressMessages(validate_horizons_eval(short)), class = "horizons_error_validation")
   expect_true(any(grepl("metrics must hold 12 pooled rows for each scored configuration", err$findings, fixed = TRUE)))
-  expect_identical(err$findings, table_findings(short$evaluation, c("cfg_a", "cfg_b"), "SOC"))
+  expect_identical(err$findings, table_findings(short$evaluation, c("cfg_a", "cfg_b"), "SOC", slot = "evaluation"))
 
   valid <- make_valid_eval()
   expect_identical(validate_horizons_eval(valid), valid)

@@ -152,8 +152,9 @@ in order, or \code{NULL} with no feature selection). \code{NULL} (default) build
 them here, with the same code.}
 }
 \value{
-The configuration's slice of the results tables (\code{empty_tables()}):
-a named list of \code{results} (its \code{status}, one of \code{EVAL_STATUSES}:
+The configuration's slice of the evaluation's results tables
+(\code{empty_tables("evaluation")}): a named list of \code{results} (its
+\code{status}, one of \code{EVAL_STATUSES}:
 \code{"search_skipped"} means the Bayesian search was skipped and the
 configuration still scored; and \code{runtime_secs}), \code{metrics} (the
 cross-validated mean of each metric of \code{METRICS} at the chosen

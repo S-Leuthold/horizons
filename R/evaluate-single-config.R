@@ -125,8 +125,9 @@
 #'   in order, or `NULL` with no feature selection). `NULL` (default) builds
 #'   them here, with the same code.
 #'
-#' @return The configuration's slice of the results tables (`empty_tables()`):
-#'   a named list of `results` (its `status`, one of `EVAL_STATUSES`:
+#' @return The configuration's slice of the evaluation's results tables
+#'   (`empty_tables("evaluation")`): a named list of `results` (its
+#'   `status`, one of `EVAL_STATUSES`:
 #'   `"search_skipped"` means the Bayesian search was skipped and the
 #'   configuration still scored; and `runtime_secs`), `metrics` (the
 #'   cross-validated mean of each metric of `METRICS` at the chosen
@@ -607,10 +608,10 @@ evaluate_single_config <- function(config_row,
                  message      = unit_failure_message(unit$records, "Evaluation"),
                  class        = failure$class[1],
                  trace        = failure$trace[[1]],
-                 bayes_iter   = bayes_iter,
-                 bayes_stop   = bayes_stop,
+                 search       = list(bayes_iter = bayes_iter, bayes_stop = bayes_stop),
                  notes        = notes,
-                 runtime_secs = runtime)
+                 runtime_secs = runtime,
+                 slot         = "evaluation")
 
   } else {
 
@@ -623,7 +624,8 @@ evaluate_single_config <- function(config_row,
                                   bayes_iter            = bayes_iter,
                                   bayes_stop            = bayes_stop),
               notes        = notes,
-              runtime_secs = runtime)
+              runtime_secs = runtime,
+              slot         = "evaluation")
 
   }
 

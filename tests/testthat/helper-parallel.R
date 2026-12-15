@@ -254,7 +254,7 @@ scored_tables <- function(x) {
 ## on it
 scored_slice <- function(slice) {
 
-  slice <- slice[EVALUATION_TABLES]
+  slice <- slice[RESULTS_TABLES]
   slice$results$runtime_secs <- NULL
   slice
 

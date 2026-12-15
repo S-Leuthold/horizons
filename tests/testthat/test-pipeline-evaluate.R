@@ -33,7 +33,7 @@ mock_eval_row <- function(template, config_id, status, rpd = 1.5,
                             trace = rep(list(NULL), length(warnings)))
 
   if (status == "failed") {
-    return(failed_slice(config_id, outcome, error, notes = notes, runtime_secs = runtime))
+    return(failed_slice(config_id, outcome, error, notes = notes, runtime_secs = runtime, slot = "evaluation"))
   }
 
   metrics <- c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = rpd, mae = 0.4)
@@ -49,7 +49,7 @@ mock_eval_row <- function(template, config_id, status, rpd = 1.5,
 
   new_slice(config_id, outcome, status, cv, tibble::tibble(.metric = names(metrics), .estimate = unname(metrics)),
             candidates, list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
-            notes = notes, runtime_secs = runtime)
+            notes = notes, runtime_secs = runtime, slot = "evaluation")
 
 }
 
@@ -417,14 +417,14 @@ describe("evaluate() - success path", {
     ## Each table with exactly its columns: the stamps a row used to carry
     ## (the scoring schema, the data's fingerprint and the settings) are on
     ## no table
-    empty <- empty_tables()
+    empty <- empty_tables("evaluation")
 
-    for (name in EVALUATION_TABLES) {
+    for (name in RESULTS_TABLES) {
       expect_identical(names(ev[[name]]), names(empty[[name]]), label = name)
     }
 
     stamps <- c("scoring_schema", "data_hash", "data_n_rows", "data_fields", "settings", "prune_threshold")
-    expect_false(any(stamps %in% unlist(lapply(ev[EVALUATION_TABLES], names))))
+    expect_false(any(stamps %in% unlist(lapply(ev[RESULTS_TABLES], names))))
 
     ## The record, once: the scoring schema, the run's settings, and the
     ## training rows' fingerprint
@@ -689,7 +689,7 @@ describe("rank_configs_by_cv()", {
     ## The test set would put a first, the cross-validated values b
     template <- tibble::tibble(outcome = "SOC")
     tables   <- bind_slices(list(mock_eval_row(template, "a", "success", rpd = 3.0),
-                                 mock_eval_row(template, "b", "success", rpd = 1.0)))
+                                 mock_eval_row(template, "b", "success", rpd = 1.0)), "evaluation")
     m        <- tables$metrics
     m$.estimate[m$set == "cv" & m$.metric == "rpd"] <- c(1.5, 2.5)
     tables$metrics <- m
@@ -765,7 +765,7 @@ describe("evaluate() - all configs fail", {
     expect_s3_class(err, "horizons_error_run")
 
     ## The results tables, each configuration's error in its notes
-    expect_identical(names(err$results), EVALUATION_TABLES)
+    expect_identical(names(err$results), RESULTS_TABLES)
     expect_identical(err$results$results$config_id, obj$config$configs$config_id)
     expect_true(all(err$results$results$status == "failed"))
     expect_true(all(grepl("recipe broke for", config_errors(err$results)$error_message, fixed = TRUE)))
@@ -791,7 +791,7 @@ describe("evaluate() - all configs fail", {
   it("names three of the configurations loaded from checkpoints and counts the rest", {
 
     ids     <- sprintf("cfg_%03d", 1:5)
-    results <- bind_slices(lapply(ids, failed_slice, outcome = "SOC", message = "mocked"))
+    results <- bind_slices(lapply(ids, failed_slice, outcome = "SOC", message = "mocked", slot = "evaluation"), "evaluation")
 
     err <- expect_error(
       abort_all_configs_failed(results, checkpoint_ids = ids,
@@ -1746,7 +1746,7 @@ describe("evaluate() - checkpointing", {
     expect_identical(ran, character(0))
     expect_true("\u2502  Configs: 2 total (2 from checkpoint)" %in% out)
 
-    for (name in EVALUATION_TABLES) {
+    for (name in RESULTS_TABLES) {
       expect_identical(again$evaluation[[name]], first$evaluation[[name]], label = name)
     }
 
@@ -2024,7 +2024,7 @@ describe("evaluate() - no window method across a gap in the axis", {
     err <- testthat::with_mocked_bindings(
       evaluate_single_config = function(...) {
         ran <<- ran + 1L
-        failed_slice(list(...)$config_row$config_id, "SOC", "mocked")
+        failed_slice(list(...)$config_row$config_id, "SOC", "mocked", slot = "evaluation")
       },
       tryCatch(suppressWarnings(evaluate(obj, seed = 42L)), error = function(e) e),
       .package = "horizons"
@@ -3293,7 +3293,7 @@ describe("evaluate() - a failed write to output_dir", {
     expect_match(flat_message(err), file.path(parent, "run"), fixed = TRUE)
     ## The directory's own failure, not the manifest's after it
     expect_match(flat_message(err), "checkpoints: cannot create dir", fixed = TRUE)
-    expect_identical(err$results, empty_tables())
+    expect_identical(err$results, empty_tables("evaluation"))
     expect_identical(ran, character(0))
 
   })
@@ -3320,7 +3320,7 @@ describe("evaluate() - a failed write to output_dir", {
     )
 
     expect_match(flat_message(err), "eval_manifest.rds: ", fixed = TRUE)
-    expect_identical(err$results, empty_tables())
+    expect_identical(err$results, empty_tables("evaluation"))
     expect_identical(ran, character(0))
     expect_false(any(grepl("\\.tmp$", list.files(tmpdir, all.files = TRUE))))
 
@@ -4761,7 +4761,7 @@ describe("evaluate() - a worker's death", {
     expect_match(conditionMessage(err$parent), "Argument 1 must be a data frame", fixed = TRUE)
 
     ## The tables, every one present and typed, with no configuration in them
-    expect_identical(err$results, empty_tables())
+    expect_identical(err$results, empty_tables("evaluation"))
 
   })
 
@@ -5093,7 +5093,7 @@ describe("evaluate() - the ranking report when configurations whose search was s
   it("suggests no metric the outcome range refuses: rrmse under a range with a negative lower bound", {
 
     template <- ev60()$evaluation$results[1, ]
-    results  <- bind_slices(rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6)))
+    results  <- bind_slices(rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6)), "evaluation")
     how      <- "`fit(x, metric = )`"
 
     expect_identical(

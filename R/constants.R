@@ -338,9 +338,31 @@ EVAL_STATUSES <- c("success", "search_skipped", "failed", "not_evaluated")
 # for ran). NA when no search ran.
 BAYES_STOPS <- c("no_improve", "stopped_on_error", "completed")
 
-# The tables evaluate() returns its results as, in the order they are stored
-# on the evaluation slot (empty_tables() holds their columns)
-EVALUATION_TABLES <- c("results", "metrics", "params", "search", "notes", "candidates")
+# Every status a member takes in fit()'s results: "success" (fitted and
+# scored) or "failed" (a run failure ended it).
+MEMBER_STATUSES <- c("success", "failed")
+
+# The slots that hold results as tables: evaluate()'s configurations on
+# `evaluation`, fit()'s members on `models`
+RESULTS_SLOTS <- c("evaluation", "models")
+
+# The tables both slots hold their results as, in the order they are stored
+# (empty_tables() holds their columns)
+RESULTS_TABLES <- c("results", "metrics", "params", "search", "notes", "candidates")
+
+# The columns one slot's tables hold and the other's do not, by slot and
+# table: each set of columns, with its types, follows the shared column it
+# is named by. empty_tables() places them; every other column is shared.
+SLOT_COLUMNS <- list(
+  evaluation = list(
+    search  = list(outcome = list(below_prune_threshold = logical(0)))
+  ),
+  models = list(
+    results = list(status     = list(cv_above_test = logical(0), cv_above_test_reason = character(0))),
+    search  = list(outcome    = list(warm_start = logical(0), start_grid_size = integer(0)),
+                   bayes_stop = list(retune_moved = logical(0)))
+  )
+)
 
 # Every set a row of the metrics table is scored on: "cv", the
 # cross-validated mean at the chosen hyperparameters, which ranks; "test",

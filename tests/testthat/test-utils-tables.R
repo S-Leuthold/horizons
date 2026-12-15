@@ -54,7 +54,38 @@ hand_result_slice <- function(config_id = "cfg_001", outcome = "SOC", notes = NU
     candidates = candidates,
     search     = list(below_prune_threshold = FALSE, bayes_iter = 2L, bayes_stop = "completed"),
     notes      = notes,
-    runtime_secs = 1.5
+    runtime_secs = 1.5,
+    slot       = "evaluation"
+  )
+
+}
+
+## A member's slice: with `searched` its re-tune's candidates from the
+## hand-written result, its chosen candidate iter01; without, the point it
+## kept, with no candidates
+hand_member_slice <- function(config_id = "cfg_001", outcome = "SOC", searched = TRUE, notes = NULL) {
+
+  best       <- tibble::tibble(mtry = 3L, min_n = 7L, .config = "iter01")
+  candidates <- if (searched) {
+    candidate_tables(hand_result, best, config_id, outcome)
+  } else {
+    point_tables(best[c("mtry", "min_n")], config_id, outcome)
+  }
+
+  new_slice(
+    config_id  = config_id,
+    outcome    = outcome,
+    status     = "success",
+    cv         = tibble::tibble(.metric = names(METRICS), .estimate = seq_along(METRICS) / 10, std_err = 0.01),
+    test       = tibble::tibble(.metric = names(METRICS), .estimate = seq_along(METRICS) + 0.5),
+    candidates = candidates,
+    search     = list(warm_start = TRUE, start_grid_size = if (searched) 3L else NA_integer_,
+                      bayes_iter = if (searched) 2L else NA_integer_,
+                      bayes_stop = if (searched) "completed" else NA_character_, retune_moved = FALSE),
+    results    = list(cv_above_test = FALSE, cv_above_test_reason = NA_character_),
+    notes      = notes,
+    runtime_secs = 2.5,
+    slot       = "models"
   )
 
 }
@@ -63,9 +94,9 @@ describe("empty_tables() and bind_slices()", {
 
   it("hold the six tables with their columns and types, and bind no slices to the same", {
 
-    empty <- empty_tables()
+    empty <- empty_tables("evaluation")
 
-    expect_named(empty, EVALUATION_TABLES)
+    expect_named(empty, RESULTS_TABLES)
     expect_identical(
       lapply(empty, function(x) vapply(x, typeof, character(1))),
       list(
@@ -84,7 +115,96 @@ describe("empty_tables() and bind_slices()", {
       )
     )
     expect_true(all(vapply(empty, nrow, integer(1)) == 0L))
-    expect_identical(bind_slices(list()), empty)
+    expect_identical(bind_slices(list(), "evaluation"), empty)
+
+  })
+
+  it("give the members their own columns in their places, and the shared columns as the evaluation's", {
+
+    members    <- empty_tables("models")
+    evaluation <- empty_tables("evaluation")
+
+    expect_named(members, RESULTS_TABLES)
+    expect_identical(vapply(members$results, typeof, character(1)),
+                     c(config_id = "character", outcome = "character", status = "character",
+                       cv_above_test = "logical", cv_above_test_reason = "character", runtime_secs = "double"))
+    expect_identical(vapply(members$search, typeof, character(1)),
+                     c(config_id = "character", outcome = "character", warm_start = "logical",
+                       start_grid_size = "integer", bayes_iter = "integer", bayes_stop = "character",
+                       retune_moved = "logical"))
+    for (name in c("metrics", "params", "notes", "candidates")) {
+      expect_identical(members[[name]], evaluation[[name]], label = name)
+    }
+    expect_true(all(vapply(members, nrow, integer(1)) == 0L))
+    expect_identical(bind_slices(list(), "models"), members)
+
+    expect_error(empty_tables("ensemble"), class = "rlang_error")
+
+  })
+
+})
+
+describe("new_slice(), failed_slice() and point_tables() for a member", {
+
+  local_per_fold(hand_per_fold())
+
+  it("writes a member's own columns, and its search's candidates when it searched", {
+
+    slice <- hand_member_slice("cfg_001")
+
+    expect_identical(slice$results[c("status", "cv_above_test", "cv_above_test_reason", "runtime_secs")],
+                     tibble::tibble(status = "success", cv_above_test = FALSE, cv_above_test_reason = NA_character_,
+                                    runtime_secs = 2.5))
+    expect_identical(slice$search[c("warm_start", "start_grid_size", "bayes_iter", "bayes_stop", "retune_moved")],
+                     tibble::tibble(warm_start = TRUE, start_grid_size = 3L, bayes_iter = 2L, bayes_stop = "completed",
+                                    retune_moved = FALSE))
+    expect_identical(nrow(slice$candidates), 5L * length(METRICS))
+    expect_identical(params_point(slice$params, "cfg_001"), tibble::tibble(mtry = 3, min_n = 7))
+
+  })
+
+  it("keeps a failed member's record of its search, and leaves the rest NA", {
+
+    slice <- failed_slice("cfg_003", "SOC", "Final fit failed: boom", class = "simpleError",
+                          search = list(warm_start = TRUE, start_grid_size = 3L, bayes_iter = 4L,
+                                        bayes_stop = "no_improve", retune_moved = TRUE),
+                          runtime_secs = 0.5, slot = "models")
+
+    expect_identical(slice$search[c("warm_start", "start_grid_size", "bayes_iter", "bayes_stop", "retune_moved")],
+                     tibble::tibble(warm_start = TRUE, start_grid_size = 3L, bayes_iter = 4L,
+                                    bayes_stop = "no_improve", retune_moved = TRUE))
+    expect_identical(slice$results[c("status", "cv_above_test", "cv_above_test_reason")],
+                     tibble::tibble(status = "failed", cv_above_test = NA, cv_above_test_reason = NA_character_))
+    expect_identical(slice_failure(slice), list(config_id = "cfg_003", class = "simpleError",
+                                                message = "Final fit failed: boom"))
+    for (table in c("metrics", "params", "candidates")) expect_identical(nrow(slice[[table]]), 0L, label = table)
+
+  })
+
+  it("gives the point a member kept one chosen params row per parameter, with no candidate, and no candidates rows", {
+
+    point <- point_tables(tibble::tibble(mtry = 3L, learn_rate = 0.0123), "cfg_001", "SOC")
+
+    expect_null(point$candidates)
+    expect_identical(point$params, tibble::tibble(config_id = "cfg_001", outcome = "SOC", candidate = NA_integer_,
+                                                  parameter = c("mtry", "learn_rate"), value = c(3, 0.0123),
+                                                  chosen = TRUE))
+    expect_identical(params_point(point$params, "cfg_001"), tibble::tibble(mtry = 3, learn_rate = 0.0123))
+
+    slice <- hand_member_slice("cfg_002", searched = FALSE)
+    expect_identical(nrow(slice$candidates), 0L)
+    expect_identical(slice$search$start_grid_size, NA_integer_)
+
+  })
+
+  it("refuses a results or search row written without one of its columns, or with one its table lacks", {
+
+    expect_error(failed_slice("cfg_003", "SOC", "boom", search = list(below_prune_threshold = NA), slot = "models"),
+                 class = "horizons_error_internal")
+    expect_error(new_slice("cfg_001", "SOC", "success", cv = tibble::tibble(.metric = character(0)),
+                           test = tibble::tibble(.metric = character(0)), candidates = list(),
+                           search = list(bayes_iter = 1L, bayes_stop = "completed"), slot = "models"),
+                 class = "horizons_error_internal")
 
   })
 
@@ -121,8 +241,9 @@ describe("failed_slice() and unevaluated_slice()", {
 
     warned <- warning_notes(text_records("a package warned"), "cfg_002", "SOC")
     slice  <- failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError",
-                           trace = c("1. f()", "2. g()"), bayes_iter = 3L, bayes_stop = "stopped_on_error",
-                           notes = warned, runtime_secs = 0.2)
+                           trace = c("1. f()", "2. g()"),
+                           search = list(bayes_iter = 3L, bayes_stop = "stopped_on_error"),
+                           notes = warned, runtime_secs = 0.2, slot = "evaluation")
 
     expect_identical(slice$results$status, "failed")
     expect_identical(slice$search$bayes_iter, 3L)
@@ -362,7 +483,7 @@ describe("warning_notes() and render_notes()", {
     expect_identical(render_warning_log(records), expected)
 
     ## An error is not a line, and no lines is NULL
-    error_only <- failed_slice("cfg_001", "SOC", "Grid search failed: boom")$notes
+    error_only <- failed_slice("cfg_001", "SOC", "Grid search failed: boom", slot = "evaluation")$notes
     expect_null(render_notes(error_only))
 
   })
@@ -375,8 +496,8 @@ describe("the tables' readers", {
 
   tables <- bind_slices(list(
     hand_result_slice("cfg_001"),
-    failed_slice("cfg_002", "SOC", "Grid search failed: boom in cfg_002", class = "simpleError")
-  ))
+    failed_slice("cfg_002", "SOC", "Grid search failed: boom in cfg_002", class = "simpleError", slot = "evaluation")
+  ), "evaluation")
 
   it("read each configuration's value of a metric in a set, NA for one with no row", {
 
@@ -406,7 +527,7 @@ describe("the tables' readers", {
                      c(x = "Grid search failed: boom in cfg_002 (cfg_002)"))
 
     expect_null(slice_failure(hand_result_slice("cfg_001")))
-    expect_identical(slice_failure(failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError")),
+    expect_identical(slice_failure(failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError", slot = "evaluation")),
                      list(config_id = "cfg_002", class = "simpleError", message = "Grid search failed: boom"))
 
   })
@@ -420,8 +541,8 @@ describe("table_findings()", {
   valid <- function() {
     c(bind_slices(list(
       hand_result_slice("cfg_001"),
-      failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError")
-    )), list(
+      failed_slice("cfg_002", "SOC", "Grid search failed: boom", class = "simpleError", slot = "evaluation")
+    ), "evaluation"), list(
       metric      = "rmse",
       screened    = TRUE,
       scoring     = list(schema = SCORING_SCHEMA,
@@ -431,14 +552,14 @@ describe("table_findings()", {
     ))
   }
 
-  findings_of <- function(ev) table_findings(ev, c("cfg_001", "cfg_002"), "SOC")
+  findings_of <- function(ev) table_findings(ev, c("cfg_001", "cfg_002"), "SOC", slot = "evaluation")
   finds <- function(ev, text) any(grepl(text, findings_of(ev), fixed = TRUE))
 
   it("passes a valid set, and an evaluation nothing was scored in with no scoring record", {
 
     expect_identical(findings_of(valid()), character(0))
 
-    cold <- c(bind_slices(list(unevaluated_slice("cfg_001", "SOC"), unevaluated_slice("cfg_002", "SOC"))),
+    cold <- c(bind_slices(list(unevaluated_slice("cfg_001", "SOC"), unevaluated_slice("cfg_002", "SOC")), "evaluation"),
               list(metric = "rmse", screened = FALSE, scoring = NULL))
     expect_identical(findings_of(cold), character(0))
 
@@ -635,6 +756,93 @@ describe("table_findings()", {
     ev <- valid()
     ev$scoring$settings$metric <- "rpd"
     expect_true(finds(ev, "scoring$settings$metric must be the metric the evaluation records"))
+
+  })
+
+})
+
+describe("table_findings() on the members' tables", {
+
+  local_per_fold(hand_per_fold())
+
+  grid <- c("cfg_001", "cfg_002", "cfg_003", "cfg_004")
+
+  valid <- function() {
+    bind_slices(list(
+      hand_member_slice("cfg_001"),
+      hand_member_slice("cfg_002", searched = FALSE),
+      failed_slice("cfg_003", "SOC", "Final fit failed: boom", class = "simpleError", slot = "models")
+    ), "models")
+  }
+
+  findings_of <- function(models) table_findings(models, grid, "SOC", slot = "models")
+  finds <- function(models, text) any(grepl(text, findings_of(models), fixed = TRUE))
+
+  it("passes members that are some of the grid, one searched, one that kept its point and one failed", {
+
+    expect_identical(findings_of(valid()), character(0))
+
+    ## A member's cross-validated rows are its out-of-fold pass's, which its
+    ## search's reading of the chosen candidate need not equal
+    models <- valid()
+    models$metrics$.estimate[models$metrics$set == "cv" & models$metrics$config_id == "cfg_001"] <- 99
+    expect_identical(findings_of(models), character(0))
+
+  })
+
+  it("names a status outside the members' and a member not in the grid", {
+
+    models <- valid()
+    models$results$status[1] <- "search_skipped"
+    expect_true(finds(models, "status holds \"search_skipped\"; it takes \"success\" or \"failed\""))
+
+    expect_true(any(grepl("results has a row for a configuration not in config$configs: cfg_001",
+                          table_findings(valid(), c("cfg_002", "cfg_003"), "SOC", slot = "models"), fixed = TRUE)))
+
+  })
+
+  it("names a searched member without its chosen candidate", {
+
+    models <- valid()
+    models$candidates$chosen[models$candidates$config_id == "cfg_001"] <- FALSE
+    expect_true(finds(models, "\"cfg_001\" must each have exactly one chosen candidate"))
+
+  })
+
+  it("names a member that searched nothing with candidates, or with params that are not its kept point", {
+
+    rule <- "\"cfg_002\" searched no candidates"
+
+    models <- valid()
+    stray  <- models$candidates[models$candidates$config_id == "cfg_001", ]
+    stray$config_id <- "cfg_002"
+    models$candidates <- dplyr::bind_rows(models$candidates, stray)
+    expect_true(finds(models, rule))
+
+    models <- valid()
+    models$params$candidate[models$params$config_id == "cfg_002"] <- 1L
+    expect_true(finds(models, rule))
+
+    models <- valid()
+    models$params <- models$params[models$params$config_id != "cfg_002", ]
+    expect_true(finds(models, rule))
+
+  })
+
+  it("names an empty members table, and no scoring record is asked of it", {
+
+    expect_true(finds(bind_slices(list(), "models"), "records every member"))
+    expect_false(any(grepl("scoring", findings_of(valid()))))
+
+  })
+
+  it("holds the evaluation's results to the whole grid, as before", {
+
+    expect_true(any(grepl("results has no row for a configuration of config$configs: cfg_002",
+                          table_findings(c(bind_slices(list(hand_result_slice("cfg_001")), "evaluation"),
+                                           list(metric = "rmse", screened = FALSE, scoring = NULL)),
+                                         c("cfg_001", "cfg_002"), "SOC", slot = "evaluation"),
+                          fixed = TRUE)))
 
   })
 

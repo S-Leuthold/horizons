@@ -2445,7 +2445,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
 
   ## The results tables evaluate() writes, the configuration in them not
   ## evaluated, and no scoring record, since nothing was scored
-  tables <- bind_slices(list(unevaluated_slice(configs$config_id, outcome_col)))
+  tables <- bind_slices(list(unevaluated_slice(configs$config_id, outcome_col)), "evaluation")
 
   list(
     evaluation = c(tables, list(

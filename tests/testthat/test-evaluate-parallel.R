@@ -266,7 +266,7 @@ describe("evaluate() parallel worker footprint", {
 
     shared <- worker_payload()
     path   <- worker_payload_file(shared)
-    given  <- horizons:::failed_slice("cfg_001", "SOC", "Grid search failed: mocked")
+    given  <- horizons:::failed_slice("cfg_001", "SOC", "Grid search failed: mocked", slot = "evaluation")
 
     testthat::local_mocked_bindings(
       evaluate_single_config = function(...) given,
@@ -467,7 +467,7 @@ describe("evaluate() parallel worker footprint", {
     )
 
     ## The tables, every one present and typed, with no configuration in them
-    expect_identical(err$results, empty_tables())
+    expect_identical(err$results, empty_tables("evaluation"))
 
   })
 
@@ -1106,7 +1106,7 @@ describe("evaluate() - configs axis", {
       attr(slice, "unit_records") <- NULL
       expect_identical(stored$format, CHECKPOINT_FORMAT, label = id)
       expect_identical(stored$scoring, result$evaluation$scoring, label = id)
-      expect_identical(slice, relabel_configs(result$evaluation[EVALUATION_TABLES], id, id), label = id)
+      expect_identical(slice, relabel_configs(result$evaluation[RESULTS_TABLES], id, id), label = id)
     }
 
     ## The payload the daemons read was removed when the run returned
@@ -2362,7 +2362,7 @@ run_width <- function(w, n, optimize_order = TRUE, fail = FALSE, breaker = 3L, .
     evaluate_single_config  = function(config_row, ..., allow_par) {
       got$started   <- c(got$started, config_row$config_id)
       got$allow_par <- c(got$allow_par, allow_par)
-      if (fail) return(failed_slice(config_row$config_id, "SOC", "The engine failed."))
+      if (fail) return(failed_slice(config_row$config_id, "SOC", "The engine failed.", slot = "evaluation"))
       template_slice(template, config_row$config_id)
     },
     .env = .env
@@ -3229,7 +3229,7 @@ describe("monitor_evaluate()", {
     ## half a minute, and the ETAs below round as expected for 45 seconds.
     unlink(file.path(ckpt, "cfg_004.rds"))
     failed <- readRDS(file.path(ckpt, "cfg_002.rds"))
-    failed$slice <- failed_slice("cfg_002", "SOC", "Grid search failed: mocked")
+    failed$slice <- failed_slice("cfg_002", "SOC", "Grid search failed: mocked", slot = "evaluation")
     saveRDS(failed, file.path(ckpt, "cfg_002.rds"))
 
     three <- snapshot_at(Sys.time() - 3600)
@@ -3773,7 +3773,7 @@ describe("evaluate() - the fold preparations on the daemons", {
     build_fold_stage(units, store, rebuilt$cv_folds$splits[[1]]$data, rebuilt$cv_folds, shared$role_map,
                      shared$seed, shared$sg_window, shared$pca_threshold, debug = FALSE, keep_traces = FALSE,
                      collector = log_open("evaluate"), output_dir = shared$fold_cache_dir,
-                     results = bind_slices(list()))
+                     results = bind_slices(list(), "evaluation"))
 
     seen <- NULL
     testthat::local_mocked_bindings(

@@ -369,9 +369,9 @@ describe("await_round()", {
 ## failure's error note
 task_slice <- function(id, status = "success") {
 
-  if (identical(status, "failed")) return(failed_slice(id, "SOC", "Grid search failed: mocked"))
+  if (identical(status, "failed")) return(failed_slice(id, "SOC", "Grid search failed: mocked", slot = "evaluation"))
 
-  slice         <- empty_tables()
+  slice         <- empty_tables("evaluation")
   slice$results <- tibble::tibble(config_id = id, outcome = "SOC", status = status, runtime_secs = 1)
   slice
 
@@ -399,7 +399,7 @@ describe("dispatch_configs()", {
     finished$slices <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, 1:3, "payload.rds", finished, function() bind_slices(finished$slices),
+      dispatch_configs(configs, 1:3, "payload.rds", finished, function() bind_slices(finished$slices, "evaluation"),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
@@ -482,7 +482,7 @@ describe("dispatch_configs()", {
     finished      <- new.env(parent = emptyenv())
     finished$slices <- list()
 
-    err <- expect_error(dispatch_configs(configs, 1:2, "payload.rds", finished, function() bind_slices(finished$slices),
+    err <- expect_error(dispatch_configs(configs, 1:2, "payload.rds", finished, function() bind_slices(finished$slices, "evaluation"),
                                          finish = function(i, row) NULL),
                         class = "horizons_error_systemic")
     msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err)))
@@ -575,7 +575,7 @@ describe("dispatch_configs()", {
     finished$slices <- list()
 
     err <- expect_error(
-      dispatch_configs(configs, 1:3, unread$path, finished, function() bind_slices(finished$slices),
+      dispatch_configs(configs, 1:3, unread$path, finished, function() bind_slices(finished$slices, "evaluation"),
                        finish = function(i, row) NULL),
       class = "horizons_error_systemic"
     )
@@ -1628,13 +1628,13 @@ describe("resume_hint()", {
     expect_no_match(unread(none), "finished so far", fixed = TRUE)
     expect_match(unread(none), "truncated", fixed = TRUE)
 
-    finished  <- bind_slices(list(failed_slice("cfg_001", "SOC", "Grid search failed: boom")))
+    finished  <- bind_slices(list(failed_slice("cfg_001", "SOC", "Grid search failed: boom", slot = "evaluation")), "evaluation")
     unwritten <- function(results) {
       tryCatch(abort_output_write("out/checkpoints", "read-only", results), horizons_error = flat)
     }
     expect_match(unwritten(finished), said("evaluate"), fixed = TRUE)
-    expect_no_match(unwritten(bind_slices(list())), "finished so far", fixed = TRUE)
-    expect_match(unwritten(bind_slices(list())), "read-only", fixed = TRUE)
+    expect_no_match(unwritten(bind_slices(list(), "evaluation")), "finished so far", fixed = TRUE)
+    expect_match(unwritten(bind_slices(list(), "evaluation")), "read-only", fixed = TRUE)
 
   })
 

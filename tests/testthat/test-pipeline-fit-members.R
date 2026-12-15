@@ -234,7 +234,7 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
 
     ids    <- c("cfg_001", "cfg_002")
     slices <- lapply(seq_along(ids), function(k) {
-      s <- empty_tables()
+      s <- empty_tables("evaluation")
       s$results <- tibble::tibble(config_id = ids[k], outcome = "SOC", status = status, runtime_secs = 1)
       s$search  <- tibble::tibble(config_id = ids[k], outcome = "SOC", below_prune_threshold = below,
                                   bayes_iter = NA_integer_, bayes_stop = NA_character_)
@@ -243,7 +243,7 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
       s
     })
 
-    c(bind_slices(slices), list(scoring = list(settings = eval_settings(prune_threshold = threshold))))
+    c(bind_slices(slices, "evaluation"), list(scoring = list(settings = eval_settings(prune_threshold = threshold))))
 
   }
 

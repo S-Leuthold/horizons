@@ -850,7 +850,7 @@ evaluate <- function(x,
   ## anything is drawn.
   if (axis$axis != "sequential") {
     check_parallel_workers("evaluate", needed_packages(configs$model, configs$feature_selection), collector,
-                           results = bind_slices(list()))
+                           results = bind_slices(list(), "evaluation"))
   }
 
   ## Without mirai's dispatcher the configs axis runs as asked, but loses the
@@ -1061,7 +1061,7 @@ evaluate <- function(x,
     not_created    <- create_output_dir(checkpoint_dir)
 
     if (!is.null(not_created)) {
-      abort_output_write(checkpoint_dir, not_created, bind_slices(list()))
+      abort_output_write(checkpoint_dir, not_created, bind_slices(list(), "evaluation"))
     }
 
     loaded <- load_eval_checkpoints(
@@ -1242,7 +1242,7 @@ evaluate <- function(x,
     ## Before any configuration runs, so the tables so far are the
     ## configurations resumed from the store
     if (!is.null(not_written)) {
-      abort_output_write(manifest_path, not_written, bind_slices(unname(checkpoint_slices)))
+      abort_output_write(manifest_path, not_written, bind_slices(unname(checkpoint_slices), "evaluation"))
     }
 
     ## The call that writes the manifest owns output_dir, so, its checkpoint
@@ -1305,7 +1305,7 @@ evaluate <- function(x,
     finished        <- new.env(parent = emptyenv())
     finished$slices <- lapply(completed_ids, function(id) checkpoint_slices[[id]])
 
-    tables_so_far <- function() bind_slices(in_config_order(finished$slices, configs$config_id))
+    tables_so_far <- function() bind_slices(in_config_order(finished$slices, configs$config_id), "evaluation")
 
     not_created <- create_output_dir(run_dir)
 
@@ -1389,7 +1389,7 @@ evaluate <- function(x,
 
   if (length(fold_units) > 0) {
 
-    fold_store <- open_fold_store(run_dir, bind_slices(unname(checkpoint_slices)))
+    fold_store <- open_fold_store(run_dir, bind_slices(unname(checkpoint_slices), "evaluation"))
 
     if (!is.null(output_dir)) {
       on.exit(if (isTRUE(run_completed)) clear_run_files(output_dir), add = TRUE)
@@ -1404,7 +1404,7 @@ evaluate <- function(x,
       keep_traces   = control$keep_traces,
       collector     = collector,
       output_dir    = output_dir,
-      results       = bind_slices(unname(checkpoint_slices)),
+      results       = bind_slices(unname(checkpoint_slices), "evaluation"),
       ## On a parallel run the preps are built on the daemons, one task each
       daemons       = if (axis$axis != "sequential") {
         list(payload = payload_path, n_left = n_pending, verb = "evaluate")
@@ -1504,7 +1504,7 @@ evaluate <- function(x,
         config_fold_entries(fold_store, cfg, cv_fold_obj, role_map, verb = "evaluate",
                             data = data_fp$data_fields, seed = seed,
                             sg_window = recipe_cfg$sg_window, pca_threshold = recipe_cfg$pca_threshold,
-                            results = bind_slices(collected()))
+                            results = bind_slices(collected(), "evaluation"))
       }
 
       ## Evaluate this config. On the resamples axis tune runs its folds on
@@ -1533,7 +1533,7 @@ evaluate <- function(x,
         isolate         = control$isolate,
         threads         = if (axis$axis == "sequential") control$threads else ENGINE_THREADS,
         fold_entries    = fold_entries
-      ), bind_slices(collected()), output_dir, daemons = axis$tune_allow_par)
+      ), bind_slices(collected(), "evaluation"), output_dir, daemons = axis$tune_allow_par)
 
       slices[[i]] <- slice
 
@@ -1696,7 +1696,7 @@ evaluate <- function(x,
   ## -----------------------------------------------------------------------
 
   slices <- lift_unit_records(slices, collector)
-  tables <- bind_slices(slices)
+  tables <- bind_slices(slices, "evaluation")
 
   ## How many Bayesian searches the stopping rule ended, resumed
   ## configurations' included: a note on the log here, and a line in the
@@ -1938,7 +1938,7 @@ read_checkpoint_file <- function(path) {
 
   slice <- file$slice
 
-  whole <- is.list(slice) && all(EVALUATION_TABLES %in% names(slice)) && is.data.frame(slice$results) &&
+  whole <- is.list(slice) && all(RESULTS_TABLES %in% names(slice)) && is.data.frame(slice$results) &&
     nrow(slice$results) == 1L && is.character(slice$results$config_id) && is.list(file$scoring)
 
   if (!whole) {
@@ -2488,7 +2488,7 @@ finish_config <- function(slice, config, breaker, n_left, checkpoint_dir, scorin
 
   released <- breaker_feed(breaker, slice, config, slice_failure(slice))
 
-  if (breaker$tripped && n_left > 0) abort_breaker_trip(breaker, bind_slices(finished), n_left, call = call)
+  if (breaker$tripped && n_left > 0) abort_breaker_trip(breaker, bind_slices(finished, "evaluation"), n_left, call = call)
 
   if (n_left == 0) released <- c(released, breaker_release(breaker))
 
@@ -2517,7 +2517,7 @@ write_checkpoints <- function(slices, scoring, checkpoint_dir, finished, call = 
 
     if (!is.null(failed)) {
       abort_output_write(checkpoint_path(checkpoint_dir, slice$results$config_id), failed,
-                         bind_slices(finished), call = call)
+                         bind_slices(finished, "evaluation"), call = call)
     }
 
   }

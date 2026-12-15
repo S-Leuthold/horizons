@@ -16,8 +16,8 @@ hand_eval <- function(status = c("success", "success", "search_skipped", "failed
     hand_scored_slice("cfg_a", "SOC", test = c(1.0, 0.1, 0.9, 0.9, 2.0, 0.8), cv = c(1.1, 0.11, 0.88, 0.88, 1.9, 0.9)),
     hand_scored_slice("cfg_b", "SOC", test = c(2.0, 0.2, 0.8, 0.8, 1.5, 1.1), cv = c(0.9, 0.09, 0.78, 0.78, 1.4, 1.2)),
     hand_scored_slice("cfg_c", "SOC", test = c(0.5, 0.05, 0.95, 0.95, 3.0, 0.4), cv = c(0.5, 0.05, 0.95, 0.95, 3.0, 0.4)),
-    failed_slice("cfg_d", "SOC", "Grid search failed: boom", class = "simpleError")
-  ))
+    failed_slice("cfg_d", "SOC", "Grid search failed: boom", class = "simpleError", slot = "evaluation")
+  ), "evaluation")
 
   tables$results$status <- status
 
@@ -31,7 +31,7 @@ hand_eval <- function(status = c("success", "success", "search_skipped", "failed
   x$config$configs$preprocessing <- c("raw", "snv", "raw", "sg")
   x$config$n_configs <- length(ids)
 
-  x$evaluation[EVALUATION_TABLES]      <- tables
+  x$evaluation[RESULTS_TABLES]      <- tables
   x$evaluation$metric                  <- "rmse"
   x$evaluation$scoring$settings$metric <- "rmse"
   x$evaluation$best_config             <- "cfg_b"
@@ -168,7 +168,7 @@ describe("the accessors on an object they cannot read", {
     ## The slot as 0.13.0 wrote it: one flat row per configuration, and the
     ## metric under its old name
     old <- hand_eval()
-    old$evaluation[c(setdiff(EVALUATION_TABLES, "results"), "scoring", "metric")] <- NULL
+    old$evaluation[c(setdiff(RESULTS_TABLES, "results"), "scoring", "metric")] <- NULL
     old$evaluation$results <- tibble::tibble(config_id = c("cfg_a", "cfg_b", "cfg_c", "cfg_d"), status = "success",
                                              rmse = 1.0, cv_rmse = 1.1)
     old$evaluation$rank_metric <- "rmse"

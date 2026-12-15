@@ -495,7 +495,8 @@ hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry =
             ## the prune gate's reading as prune = FALSE writes it, and no
             ## Bayesian search
             search     = list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
-            runtime_secs = 1)
+            runtime_secs = 1,
+            slot       = "evaluation")
 
 }
 
@@ -587,7 +588,7 @@ with_cv_value <- function(x, metric, value, ids = x$evaluation$results$config_id
 #' evaluate_single_config() returns.
 template_slice <- function(tables, config_id) {
 
-  relabel_configs(tables[EVALUATION_TABLES], tables$results$config_id[1], config_id)
+  relabel_configs(tables[RESULTS_TABLES], tables$results$config_id[1], config_id)
 
 }
 
@@ -595,7 +596,7 @@ template_slice <- function(tables, config_id) {
 #' the configuration of `from` beside it, and no other.
 relabel_configs <- function(evaluation, from, to) {
 
-  for (name in EVALUATION_TABLES) {
+  for (name in RESULTS_TABLES) {
 
     x     <- evaluation[[name]]
     parts <- lapply(seq_along(to), function(k) {
@@ -722,7 +723,7 @@ make_valid_eval <- function() {
   tables <- bind_slices(list(
     hand_scored_slice("cfg_a", "SOC", test = c(1.0, 0.1, 0.9, 0.9, 2.0, 0.8), cv = c(1.1, 0.11, 0.88, 0.88, 1.9, 0.9)),
     hand_scored_slice("cfg_b", "SOC", test = c(2.0, 0.2, 0.8, 0.8, 1.5, 1.1), cv = c(2.1, 0.21, 0.78, 0.78, 1.4, 1.2))
-  ))
+  ), "evaluation")
 
   ## The run's record, once
   scoring <- list(

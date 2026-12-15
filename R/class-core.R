@@ -2472,7 +2472,8 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   errors <- c(errors, table_findings(ev,
                                      config_ids = if (is.data.frame(x$config$configs)) cfg_ids,
-                                     outcome    = if (length(outcome_col) == 1L) outcome_col))
+                                     outcome    = if (length(outcome_col) == 1L) outcome_col,
+                                     slot       = "evaluation"))
 
   ## best_config (I5: names a real config) --------------------------------------
 

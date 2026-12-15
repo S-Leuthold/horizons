@@ -644,7 +644,7 @@ check_width <- function(a) {
 }
 
 ## A run's results tables, as evaluate() stores them on its evaluation slot
-eval_tables <- function(run) run$eval$evaluation[horizons:::EVALUATION_TABLES]
+eval_tables <- function(run) run$eval$evaluation[horizons:::RESULTS_TABLES]
 
 ## One run's results against the sequential reference
 compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
@@ -664,7 +664,7 @@ compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
           sprintf("max |difference| in the metrics %.3g", max(c(0, abs(m$.estimate - mr$.estimate)), na.rm = TRUE))
         } else sprintf("%d and %d metrics rows", nrow(m), nrow(mr)))
   untime <- function(x) x[setdiff(names(x), c("runtime_secs", "timestamp"))]
-  rest   <- c("results", setdiff(horizons:::EVALUATION_TABLES, c("results", "metrics")), "scoring")
+  rest   <- c("results", setdiff(horizons:::RESULTS_TABLES, c("results", "metrics")), "scoring")
   differ <- rest[!vapply(rest, function(t) identical(untime(e[[t]]), untime(er[[t]])), logical(1))]
   check(sprintf("%s: the other tables (runtime_secs set aside) and the scoring record identical to the sequential run", A),
         length(differ) == 0L,
