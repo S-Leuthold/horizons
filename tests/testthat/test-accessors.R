@@ -300,7 +300,9 @@ describe("the accessors on a fitted object", {
     expect_identical(collect_metrics(e, from = "evaluate"), collect_metrics(e))
     expect_identical(collect_notes(e, from = "evaluate"), collect_notes(e))
     expect_identical(show_best(e, from = "evaluate"), show_best(e))
-    expect_error(collect_notes(e, from = "evaluation"), "must be one of", class = "horizons_error_input")
+    err <- tryCatch(collect_notes(e, from = "evaluation"), error = function(cnd) cnd)
+    expect_s3_class(err, "horizons_error_input")
+    expect_match(if (inherits(err, "condition")) conditionMessage(err) else "", "must be one of", fixed = TRUE)
 
     for (accessor in list(collect_metrics, collect_notes, show_best)) {
       err <- tryCatch(accessor(e, from = "fit"), error = function(cnd) cnd)
