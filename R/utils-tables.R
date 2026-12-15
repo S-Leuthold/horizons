@@ -675,7 +675,9 @@ slice_failure <- function(slice) {
 #'   with status `"success"`) has each set and metric once, eighteen rows,
 #'   and no other unit has any; a test or training row has no standard
 #'   error; `n_bounded` is `NA` on every cross-validated row, never negative,
-#'   and one value on the rows of one reading;
+#'   and one value on the rows of one reading, and on the test-set and
+#'   training-set rows it is an integer when the slot's control applied the
+#'   response bound and `NA` when it did not ([bounded_count_findings()]);
 #' * `params` is unique on `config_id`, `outcome`, `candidate` and
 #'   `parameter`, and holds scored units' only;
 #' * `search` has one row per unit, its `bayes_stop` one of `BAYES_STOPS` or
@@ -850,23 +852,22 @@ table_findings <- function(tables, config_ids, outcome, slot) {
       found("{.field metrics} holds a standard error on a test-set or training-set row, which is one reading")
     }
 
-    ## The count of predictions the response bound changed: a reading's,
-    ## one value on each of its rows; a cross-validated reading is never
-    ## bounded
+    ## The count of predictions the response bound changed: a cross-validated
+    ## reading is never bounded; a test-set or training-set reading's count
+    ## follows the one rule (bounded_count_findings()), under the setting
+    ## the slot was scored under, its control's
     if (any(!is.na(m$n_bounded[m$set %in% "cv"]))) {
       found("{.field metrics} holds a count {.field n_bounded} on a cross-validated row, which the response bound never reaches")
     }
 
-    if (any(m$n_bounded < 0L, na.rm = TRUE)) {
-      found("{.field metrics} holds a negative count {.field n_bounded}")
-    }
-
-    reading <- paste(m$config_id, m$outcome, m$set, m$group, sep = "\r")
-    counts  <- tapply(m$n_bounded, reading, function(n) length(unique(n)))
-
-    if (any(counts > 1L)) {
-      found("{.field metrics} holds counts {.field n_bounded} that differ within one reading (by configuration, outcome, set and group)")
-    }
+    sets     <- m$set %in% c("test", "train")
+    findings <- c(findings, bounded_count_findings(
+      m$n_bounded[sets],
+      reading = paste(m$config_id, m$outcome, m$set, m$group, sep = "\r")[sets],
+      applied = !isFALSE(tables$control$response_bound),
+      field   = "metrics",
+      by      = "configuration, outcome, set and group"
+    ))
 
   }
 

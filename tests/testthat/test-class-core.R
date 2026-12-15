@@ -1606,6 +1606,13 @@ make_valid_fit <- function() {
 
   obj <- make_valid_eval()
 
+  ## The split the members were scored on, over the data slot's two
+  ## samples: A trains, B is the test row each member predicted
+  obj$evaluation$split <- structure(list(data   = tibble::tibble(sample_id = c("A", "B"), SOC = c(1.0, 2.0)),
+                                         in_id  = 1L,
+                                         out_id = NA),
+                                    class = c("rsplit", "list"))
+
   ## The members' tables: two members that kept evaluate()'s point, with
   ## their test-set and cross-validated value of each metric
   metrics <- function(values) stats::setNames(values, names(METRICS))
@@ -1625,9 +1632,8 @@ make_valid_fit <- function() {
     predictor_schema  = c("4000", "3999", "3998"),
     response_bound    = 45.2,
     cv_predictions    = tibble::tibble(),
-    test_predictions  = tibble::tibble(sample_id = rep(c("S1", "S2"), 2), config_id = rep(c("cfg_a", "cfg_b"), each = 2),
-                                       truth = rep(c(1, 2), 2), .pred = c(1.1, 2.1, 0.9, 2.3),
-                                       .pred_unbounded = c(1.1, 2.1, 0.9, 2.3))
+    test_predictions  = tibble::tibble(sample_id = c("B", "B"), config_id = c("cfg_a", "cfg_b"),
+                                       truth = c(2, 2), .pred = c(2.1, 2.3), .pred_unbounded = c(2.1, 2.3))
   ), bind_slices(lapply(members, `[[`, "slice"), "models"), list(
     uq                = list(cfg_a = list(quantile_model = 1, scores = seq(-1, 1, length.out = 10),
                                           level_default = 0.9)),
@@ -1755,6 +1761,77 @@ test_that("validate_horizons_ensemble refuses predictions without the value befo
   double_count$ensemble$metrics$n_bounded <- 0.5
   err <- expect_error(validate_horizons_ensemble(double_count), class = "horizons_error_validation")
   expect_true(any(grepl("metrics$n_bounded must be integer", err$findings, fixed = TRUE)))
+
+})
+
+test_that("validate_horizons_ensemble holds its counts to the results tables' rule, under the fit's setting", {
+
+  obj <- make_valid_ensemble()
+
+  findings_of <- function(x) {
+    err <- tryCatch(validate_horizons_ensemble(x), horizons_error_validation = function(e) e)
+    if (inherits(err, "horizons_error_validation")) err$findings else character(0)
+  }
+  has <- function(x, text) any(grepl(text, findings_of(x), fixed = TRUE))
+
+  ## Never negative
+  negative <- obj
+  negative$ensemble$member_metrics$n_bounded[1] <- -1L
+  expect_true(has(negative, "member_metrics holds a negative count n_bounded"))
+
+  ## One value on the rows of a reading: the ensemble's, and each member's
+  two <- obj
+  two$ensemble$metrics <- dplyr::bind_rows(obj$ensemble$metrics, tibble::tibble(
+    .metric = "rpd", .estimator = "standard", .estimate = 2, n_bounded = 1L))
+  expect_true(has(two, "metrics holds counts n_bounded that differ within one reading (by the ensemble)"))
+
+  two <- obj
+  two$ensemble$member_metrics <- dplyr::bind_rows(obj$ensemble$member_metrics, tibble::tibble(
+    .metric = "rpd", .estimate = 2, config_id = "cfg_a", n_bounded = 1L))
+  expect_true(has(two, "member_metrics holds counts n_bounded that differ within one reading (by member)"))
+
+  ## The fit applied the bound, so every reading is counted
+  uncounted <- obj
+  uncounted$ensemble$metrics$n_bounded <- NA_integer_
+  expect_true(has(uncounted, "metrics must count on every test-set and training-set row the predictions the response bound changed (n_bounded), since the bound was applied"))
+
+  ## A fit made with it off: its own readings and the ensemble's uncounted
+  off <- obj
+  off$models$control <- control_horizons(response_bound = FALSE)
+  off$models$metrics$n_bounded[off$models$metrics$set != "cv"] <- NA_integer_
+  expect_true(has(off, "metrics holds a count n_bounded, though the response bound was not applied"))
+  expect_true(has(off, "member_metrics holds a count n_bounded, though the response bound was not applied"))
+
+  off$ensemble$metrics$n_bounded        <- NA_integer_
+  off$ensemble$member_metrics$n_bounded <- NA_integer_
+  expect_identical(findings_of(off), character(0))
+
+})
+
+test_that("validate_horizons_fit holds the members' counts to the fit's setting: counted with the bound applied, NA with it off", {
+
+  obj <- make_valid_fit()
+
+  findings_of <- function(x) {
+    err <- tryCatch(validate_horizons_fit(x), horizons_error_validation = function(e) e)
+    if (inherits(err, "horizons_error_validation")) err$findings else character(0)
+  }
+
+  ## Turned off after the members were scored under it
+  off <- obj
+  off$models$control <- control_horizons(response_bound = FALSE)
+  expect_identical(findings_of(off),
+                   "metrics holds a count n_bounded, though the response bound was not applied (`control_horizons(response_bound = FALSE)`)")
+
+  ## Scored with it off, as fit() writes them
+  off$models$metrics$n_bounded[off$models$metrics$set != "cv"] <- NA_integer_
+  expect_identical(findings_of(off), character(0))
+
+  ## Applied, a reading left uncounted
+  on <- obj
+  on$models$metrics$n_bounded[on$models$metrics$set == "train"] <- NA_integer_
+  expect_identical(findings_of(on),
+                   "metrics must count on every test-set and training-set row the predictions the response bound changed (n_bounded), since the bound was applied")
 
 })
 
@@ -2555,17 +2632,47 @@ test_that("validate_horizons_fit refuses test predictions without their columns,
   expect_true(any(startsWith(err$findings, rule)))
 
   obj <- make_valid_fit()
-  obj$models$test_predictions <- obj$models$test_predictions[c(1, 1:4), ]
+  obj$models$test_predictions <- obj$models$test_predictions[c(1, 1:2), ]
   err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
   expect_identical(err$findings, "test_predictions holds a member's prediction of a sample more than once")
 
   obj <- make_valid_fit()
-  obj$models$test_predictions$config_id[1:2] <- "cfg_z"
+  stray <- obj$models$test_predictions[1, ]
+  stray$config_id <- "cfg_z"
+  obj$models$test_predictions <- dplyr::bind_rows(obj$models$test_predictions, stray)
   err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
   expect_identical(err$findings, "test_predictions holds a member with no fitted workflow: \"cfg_z\"")
 
   obj <- make_valid_fit()
   expect_identical(validate_horizons_fit(obj), obj)
+
+})
+
+test_that("validate_horizons_fit refuses test predictions that leave out a member's test row, or hold a sample the split does not test", {
+
+  rule <- paste("test_predictions must hold each member's prediction of every test row of evaluation$split and",
+                "of no other sample;")
+
+  ## cfg_b's prediction of the test row left out
+  obj <- make_valid_fit()
+  obj$models$test_predictions <- obj$models$test_predictions[obj$models$test_predictions$config_id != "cfg_b", ]
+  err <- tryCatch(validate_horizons_fit(obj), horizons_error_validation = function(e) e)
+  expect_s3_class(err, "horizons_error_validation")
+  expect_identical(err$findings, paste(rule, "member \"cfg_b\" does not"))
+
+  ## cfg_a's row moved onto the training sample
+  obj <- make_valid_fit()
+  obj$models$test_predictions$sample_id[obj$models$test_predictions$config_id == "cfg_a"] <- "A"
+  err <- tryCatch(validate_horizons_fit(obj), horizons_error_validation = function(e) e)
+  expect_s3_class(err, "horizons_error_validation")
+  expect_identical(err$findings, paste(rule, "member \"cfg_a\" does not"))
+
+  ## A member with no rows at all
+  obj <- make_valid_fit()
+  obj$models$test_predictions <- obj$models$test_predictions[0, ]
+  err <- tryCatch(validate_horizons_fit(obj), horizons_error_validation = function(e) e)
+  expect_s3_class(err, "horizons_error_validation")
+  expect_identical(err$findings, paste(rule, "members \"cfg_a\" and \"cfg_b\" do not"))
 
 })
 
@@ -2720,7 +2827,7 @@ test_that("validate_horizons_fit reaches the base contract through the eval vali
   obj$data <- valid_data_slot()
 
   ## The split keeps the id and the outcome the role map names
-  obj$evaluation$split$data <- tibble::tibble(sample_id = character(), SOC = numeric())
+  obj$evaluation$split$data <- tibble::tibble(sample_id = c("A", "B"), SOC = c(1.0, 2.0))
 
   expect_identical(validate_horizons_fit(obj), obj)
 

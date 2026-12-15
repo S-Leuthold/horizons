@@ -146,7 +146,7 @@ describe("fit_single_config() - success path", {
     result <- fsc()$result
     expect_true(is.list(result))
     expect_named(result, EXPECTED_FIT_FIELDS)
-    expect_identical(table_findings(result$slice, "fit_test_001", "SOC", slot = "models"), character(0))
+    expect_identical(table_findings(unbounded_slot(result$slice), "fit_test_001", "SOC", slot = "models"), character(0))
     expect_equal(result$slice$results$config_id, "fit_test_001")
     expect_true(is.logical(result$slice$results$cv_above_test))
     expect_true(result$slice$results$runtime_secs > 0)
@@ -576,7 +576,7 @@ describe("fit_single_config() - failure paths", {
     for (table in c("metrics", "params", "candidates")) {
       expect_identical(nrow(result$slice[[table]]), 0L, label = table)
     }
-    expect_identical(table_findings(result$slice, result$slice$results$config_id, "SOC", slot = "models"),
+    expect_identical(table_findings(unbounded_slot(result$slice), result$slice$results$config_id, "SOC", slot = "models"),
                      character(0))
 
   }
@@ -1514,7 +1514,7 @@ describe("fit_single_config() - the ranges searched (tune_ranges)", {
     ## it kept chosen, as a configuration's are
     expect_identical(result$slice[c("candidates", "params")],
                      candidate_tables(seen$results, seen$best, result$slice$results$config_id, "SOC")[c("candidates", "params")])
-    expect_identical(table_findings(result$slice, result$slice$results$config_id, "SOC", slot = "models"),
+    expect_identical(table_findings(unbounded_slot(result$slice), result$slice$results$config_id, "SOC", slot = "models"),
                      character(0))
 
   })
@@ -1964,7 +1964,8 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     expect_identical(status_of(got$result$slice), "success")
     expect_equal(chosen_params(got$result$slice)[c("mtry", "min_n")], got$incumbent)
-    expect_identical(table_findings(got$result$slice, "fit_test_001", "SOC", slot = "models"), character(0))
+    expect_identical(table_findings(unbounded_slot(got$result$slice), "fit_test_001", "SOC", slot = "models"),
+                     character(0))
     expect_false(search_of(got$result$slice)$retune_moved)
     expect_equal(got$result$retune_gain, 0.5)
 

@@ -84,7 +84,7 @@ describe("evaluate_single_config() - success path", {
     result <- esc()
 
     expect_identical(names(result), RESULTS_TABLES)
-    expect_identical(table_findings(result, "test_cfg_001", "SOC", slot = "evaluation"), character(0))
+    expect_identical(table_findings(unbounded_slot(result), "test_cfg_001", "SOC", slot = "evaluation"), character(0))
     expect_identical(result$results$config_id, "test_cfg_001")
     expect_identical(result$results$status, "success")
     expect_true(result$results$runtime_secs > 0)
@@ -608,7 +608,7 @@ describe("evaluate_single_config() - failure paths", {
     expect_identical(c(nrow(result$metrics), nrow(result$params), nrow(result$candidates)), c(0L, 0L, 0L))
     expect_identical(c(nrow(result$results), nrow(result$search)), c(1L, 1L))
     expect_identical(result$notes$type, "error")
-    expect_identical(table_findings(result, "test_cfg_001", "SOC", slot = "evaluation"), character(0))
+    expect_identical(table_findings(unbounded_slot(result), "test_cfg_001", "SOC", slot = "evaluation"), character(0))
     expect_true(is.na(metric_of(result, "rmse")))
     expect_null(chosen_params(result))
 

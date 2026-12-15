@@ -533,8 +533,9 @@ set_cv_value <- function(tables, metric, value, ids = tables$results$config_id) 
 
 #' A set's scores as score_set() returns them, by hand: the value of each
 #' metric of METRICS, in that order (or named), and the count of predictions
-#' the response bound changed, `NA` when it was not applied.
-hand_scores <- function(values, n_bounded = NA_integer_) {
+#' the response bound changed: 0 by default, the bound applied and nothing
+#' above it, as under the default setting; `NA` when it was not applied.
+hand_scores <- function(values, n_bounded = 0L) {
 
   values <- if (is.null(names(values))) stats::setNames(values, names(METRICS)) else values
 
@@ -574,17 +575,22 @@ hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry =
 #' that mock the members: its slice of the members' tables and its fitted
 #' parts. `test`, `train` and `cv` are named values of the metrics (a
 #' metric left out is `NA`), `cv_se` the cross-validated standard errors,
-#' and `n_bounded` the test and training sets' counts; `search` the
+#' and `n_bounded` the test and training sets' counts (0, the bound applied
+#' and nothing above it, as under the default setting; `NA` with it off);
+#' `search` the
 #' member's `search` record, its re-tune off by default, so `params` holds
 #' the point kept and `candidates` nothing; a `start_grid_size` that is not
 #' `NA` gives it one candidate, chosen. `warnings` are its warnings' lines.
 #' A failed member has its `error`, `class` and `trace`, and no fitted parts.
-#' A member's test predictions are `test_predictions`, by default none (a
-#' typed table with no rows).
+#' A member's test predictions are `test_predictions`, or else one row per
+#' test row of `split_F` (the split fit() hands the member, whose test rows
+#' the fit validator holds every member to), each predicted at its observed
+#' value; without either, none (a typed table with no rows). A mock of
+#' fit_single_config() passes its `split_F` through.
 mock_member <- function(config_id, status = "success", outcome = "SOC",
                         test = c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
                         train = test, cv = c(rmse = 0.45, rpd = 1.6), cv_se = c(rmse = 0.03, rpd = 0.1),
-                        n_bounded = c(test = NA_integer_, train = NA_integer_),
+                        n_bounded = c(test = 0L, train = 0L), split_F = NULL,
                         params = list(mtry = 2L), search = list(), cv_above_test = FALSE,
                         cv_above_test_reason = NA_character_, warnings = NULL, error = "mocked",
                         class = NA_character_, trace = NULL, workflow = "fitted workflow",
@@ -625,6 +631,8 @@ mock_member <- function(config_id, status = "success", outcome = "SOC",
     )
   }
 
+  test_data <- if (!is.null(split_F)) rsample::testing(split_F)
+
   list(
     slice = new_slice(config_id, outcome, "success",
                       cv           = metric_rows(cv, cv_se),
@@ -637,11 +645,25 @@ mock_member <- function(config_id, status = "success", outcome = "SOC",
                       runtime_secs = runtime_secs,
                       slot         = "models"),
     workflow = workflow, cv_predictions = cv_predictions,
-    test_predictions = test_predictions %||% tibble::tibble(sample_id = character(0), config_id = character(0),
-                                                            truth = double(0), .pred = double(0),
-                                                            .pred_unbounded = double(0)),
+    test_predictions = test_predictions %||% tibble::tibble(
+      sample_id       = as.character(test_data$sample_id),
+      config_id       = rep(config_id, NROW(test_data)),
+      truth           = as.double(test_data[[outcome]]),
+      .pred           = as.double(test_data[[outcome]]),
+      .pred_unbounded = as.double(test_data[[outcome]])
+    ),
     uq = uq, ad = ad, retune_gain = retune_gain
   )
+
+}
+
+#' A unit's slice as the validator reads it when the unit ran without the
+#' response bound (`response_bound = NULL`, evaluate_single_config()'s and
+#' fit_single_config()'s default): under the setting that turns it off, so
+#' its uncounted test and training rows are what the rule asks.
+unbounded_slot <- function(tables) {
+
+  c(tables, list(control = control_horizons(response_bound = FALSE)))
 
 }
 

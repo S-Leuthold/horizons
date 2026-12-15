@@ -51,7 +51,7 @@ hand_result_slice <- function(config_id = "cfg_001", outcome = "SOC", notes = NU
     status     = "success",
     cv         = chosen_cv_rows(candidates$candidates, 3L),
     test       = list(metrics = tibble::tibble(.metric = rev(names(METRICS)), .estimate = rev(seq_along(METRICS)) + 0.5),
-                      n_bounded = NA_integer_),
+                      n_bounded = 0L),
     train      = hand_scores(seq_along(METRICS) + 0.25),
     candidates = candidates,
     search     = list(below_prune_threshold = FALSE, bayes_iter = 2L, bayes_stop = "completed"),
@@ -641,9 +641,33 @@ describe("table_findings()", {
     ev$metrics$n_bounded[ev$metrics$set == "train"] <- c(1L, rep(0L, 5L))
     expect_true(finds(ev, "metrics holds counts n_bounded that differ within one reading"))
 
-    ## One count on a reading's six rows, and NA, both pass
+    ## One count on a reading's six rows passes
     ev <- valid()
     ev$metrics$n_bounded[ev$metrics$set == "train"] <- 2L
+    expect_identical(findings_of(ev), character(0))
+
+  })
+
+  it("names a test or training row without a count when the bound was applied, and one with a count when it was not", {
+
+    applied <- "metrics must count on every test-set and training-set row the predictions the response bound changed (n_bounded), since the bound was applied"
+    off     <- "metrics holds a count n_bounded, though the response bound was not applied"
+
+    ## The bound applied: the slot's control has it on, or does not say
+    ev <- valid()
+    ev$metrics$n_bounded[ev$metrics$set == "test"] <- NA_integer_
+    expect_true(finds(ev, applied))
+
+    ev$control <- control_horizons(response_bound = TRUE)
+    expect_true(finds(ev, applied))
+
+    ## Turned off: a count on any test or training row is refused, and NA
+    ## on every one passes
+    ev <- valid()
+    ev$control <- control_horizons(response_bound = FALSE)
+    expect_true(finds(ev, off))
+
+    ev$metrics$n_bounded[ev$metrics$set %in% c("test", "train")] <- NA_integer_
     expect_identical(findings_of(ev), character(0))
 
   })

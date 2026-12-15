@@ -1238,9 +1238,11 @@ describe("predict.horizons_fit() - response bound guardrail", {
                    class = "horizons_warning_applicability")
     expect_true(all(p_old$.pred <= bound))
 
-    ## Off: the predictions as the members made them, and no warning
+    ## Off: the predictions as the members made them, and no warning. A fit
+    ## made with it off stored its test and training readings uncounted
     off <- low
     off$models$control$response_bound <- FALSE
+    off$models$metrics$n_bounded[off$models$metrics$set != "cv"] <- NA_integer_
     expect_null(served_response_bound(off))
     expect_no_warning(p_off <- predict(off, new_df, interval = FALSE), class = "horizons_warning_applicability")
     expect_identical(p_off$.pred, p_raw$.pred)

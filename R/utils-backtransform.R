@@ -350,6 +350,13 @@ score_rows <- function(workflow, rows, set, outcome_col, transformation, outcome
 
   pred <- unit_step(paste0(set, "_predict"), stats::predict(workflow, new_data = rows)$.pred)
 
+  ## Scored against the rows' outcomes, and kept beside their ids, by
+  ## position: a recipe step that drops rows at bake would shorten the
+  ## predictions, and a single value would be recycled across every row
+  words <- set_words(set)$noun
+  check_rows_aligned(paste0("The ", words, " predictions"), paste0("the ", words, " rows"),
+                     n = length(pred), n_expected = nrow(rows))
+
   pred <- unit_step(paste0(set, "_back_transform"), back_transform_predictions(
     pred, transformation, outcome_range = outcome_range
   ))

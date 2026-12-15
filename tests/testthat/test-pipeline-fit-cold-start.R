@@ -227,10 +227,11 @@ describe("fit() - cold start from one configuration (#45)", {
   ## A cold start's tuning is its configuration's only tuning and stands in
   ## for evaluate()'s, so it runs evaluate()'s budget, bayesian_iter; a
   ## final_bayesian_iter, the re-tune's budget, is not read
-  cold_member <- function(config_row, search = list()) {
+  cold_member <- function(config_row, search = list(), split_F = NULL) {
     mock_member(config_row$config_id, params = list(mtry = 2L, min_n = 5L),
                 search = utils::modifyList(list(warm_start = FALSE, start_grid_size = 2L, retune_moved = NA),
-                                           search))
+                                           search),
+                split_F = split_F)
   }
 
   it("runs bayesian_iter, as evaluate() would, and prints it as the budget, not final_bayesian_iter", {
@@ -246,9 +247,9 @@ describe("fit() - cold start from one configuration (#45)", {
           fit(budget, compute_uq = FALSE, compute_ad = FALSE, seed = 42L, control = control_horizons(verbose = TRUE)),
           class = "horizons_warning_input"
         ),
-        fit_single_config = function(config_row, ..., final_bayesian_iter) {
+        fit_single_config = function(config_row, ..., final_bayesian_iter, split_F) {
           seen <<- final_bayesian_iter
-          cold_member(config_row, search = list(bayes_iter = 1L, bayes_stop = "no_improve"))
+          cold_member(config_row, search = list(bayes_iter = 1L, bayes_stop = "no_improve"), split_F = split_F)
         },
         .package = "horizons"
       )
@@ -285,9 +286,9 @@ describe("fit() - cold start from one configuration (#45)", {
         fit(budget, compute_uq = FALSE, compute_ad = FALSE, seed = 42L),
         class = "horizons_warning_input"
       ),
-      fit_single_config = function(config_row, ..., final_bayesian_iter) {
+      fit_single_config = function(config_row, ..., final_bayesian_iter, split_F) {
         seen <<- final_bayesian_iter
-        cold_member(config_row)
+        cold_member(config_row, split_F = split_F)
       },
       .package = "horizons"
     )

@@ -356,6 +356,28 @@ describe("bounded_note() and metrics_not_finite_reason()", {
 
 })
 
+describe("score_rows()", {
+
+  it("refuses predictions that do not line up with the rows they score and are kept beside", {
+
+    ## A workflow whose predict() returns one value for three rows, as a
+    ## recipe step that drops rows at bake would shorten them
+    short <- structure(list(), class = "horizons_test_short_workflow")
+    registerS3method("predict", "horizons_test_short_workflow",
+                     function(object, new_data, ...) tibble::tibble(.pred = 1), envir = asNamespace("stats"))
+
+    rows <- tibble::tibble(sample_id = c("a", "b", "c"), SOC = c(1, 2, 3))
+    err  <- tryCatch(score_rows(short, rows, "test", "SOC", "none", c(0, Inf), NULL),
+                     horizons_error_internal = function(e) e)
+
+    expect_s3_class(err, "horizons_error_internal")
+    expect_match(if (inherits(err, "condition")) conditionMessage(err) else "",
+                 "The test predictions do not line up with the test rows", fixed = TRUE)
+
+  })
+
+})
+
 describe("score_lines()", {
 
   it("says what a scored set's bound changed and, with the bound off, why its metrics are not finite, for whose predictions they were", {

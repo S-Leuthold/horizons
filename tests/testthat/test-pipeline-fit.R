@@ -1446,9 +1446,9 @@ fit_header <- function(obj, ...) {
 ## The members are mocked to succeed (the fitted workflow is a stand-in, which
 ## the validator does not read), so each test pays only for fit()'s own draws.
 
-fake_member <- function(config_row, ...) {
+fake_member <- function(config_row, ..., split_F) {
 
-  mock_member(config_row$config_id, search = list(start_grid_size = 2L))
+  mock_member(config_row$config_id, search = list(start_grid_size = 2L), split_F = split_F)
 
 }
 
@@ -1832,7 +1832,7 @@ describe("fit() - the progress tree", {
         params = list(mtry = 2L, min_n = 5L), search = list(start_grid_size = 2L),
         test = c(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
         cv = c(rmse = 0.4567, rpd = 2.0), cv_se = c(rmse = 0.0321, rpd = 0.1234),
-        warnings = "The final fit warned", runtime_secs = 12.34
+        warnings = "The final fit warned", runtime_secs = 12.34, split_F = obj$evaluation$split
       ),
       cfg_002 = mock_member(
         "cfg_002", status = "failed", search = list(start_grid_size = 2L),
@@ -1875,7 +1875,7 @@ describe("fit() - the progress tree", {
         "cfg_001", params = list(mtry = 2L, min_n = 5L), search = list(start_grid_size = 2L),
         test = c(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
         cv = c(rmse = 0.4567, rpd = 2.0), cv_se = c(rmse = 0.0321, rpd = 0.1234),
-        warnings = "The final fit warned", runtime_secs = 12.34
+        warnings = "The final fit warned", runtime_secs = 12.34, split_F = obj$evaluation$split
       ),
       cfg_002 = mock_member(
         "cfg_002", status = "failed", search = list(start_grid_size = 2L),
@@ -1931,15 +1931,16 @@ describe("fit() - its door on daemons", {
     ## Read the fixture before anything is mocked (helper-memo.R)
     obj <- mfo()
 
-    member <- function(id) mock_member(id, params = list(mtry = 2L, min_n = 5L), search = list(start_grid_size = 2L),
-                                       cv = c(rmse = 0.45, rpd = 2.0))
+    member <- function(id, split_F) mock_member(id, params = list(mtry = 2L, min_n = 5L),
+                                                search = list(start_grid_size = 2L), cv = c(rmse = 0.45, rpd = 2.0),
+                                                split_F = split_F)
 
     local_mocked_bindings(
       running_under_load_all = function() FALSE,
       daemon_reports         = matching_daemons,
       check_parallel_backend = function(...) TRUE,
       connected_daemons      = function() 2L,
-      fit_single_config      = function(config_row, ...) member(config_row$config_id)
+      fit_single_config      = function(config_row, ..., split_F) member(config_row$config_id, split_F)
     )
 
     run <- function(...) {

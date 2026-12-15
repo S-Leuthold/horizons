@@ -131,9 +131,11 @@ describe("fit() - response_bound (#68)", {
 
     handed <- function(...) {
       seen <- list()
-      local_mocked_bindings(fit_single_config = function(config_row, ..., response_bound) {
+      local_mocked_bindings(fit_single_config = function(config_row, ..., response_bound, split_F) {
         seen <<- c(seen, list(response_bound))
-        mock_member(config_row$config_id)
+        ## Counted under the bound, NA without it, as a member scores
+        counts <- if (is.null(response_bound)) c(test = NA_integer_, train = NA_integer_) else c(test = 0L, train = 0L)
+        mock_member(config_row$config_id, n_bounded = counts, split_F = split_F)
       })
       got <- suppressWarnings(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 12L, ...))
       list(seen = seen, bound = got$models$response_bound)

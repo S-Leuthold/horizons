@@ -1844,6 +1844,53 @@ value_findings <- function(x, allowed, field, na_ok = FALSE) {
 
 }
 
+#' The findings on the counts of predictions the response bound changed
+#'
+#' @description
+#' The one rule for `n_bounded` wherever a stored test-set or training-set
+#' reading carries it: both slots' `metrics` ([table_findings()]) and the
+#' ensemble's `metrics` and `member_metrics`. A count is never negative, is
+#' one value on the rows of one reading, and is `NA` exactly when the bound
+#' was not applied: an integer on every row under the setting the reading
+#' was scored under (`control_horizons(response_bound = )`, on unless it is
+#' `FALSE`), `NA` on every row with it off.
+#'
+#' @param n Integer. The counts on the test-set and training-set rows.
+#' @param reading Character, one value per row: the reading the row belongs
+#'   to.
+#' @param applied Logical(1). Whether the bound was applied.
+#' @param field Character(1). How the findings name the table.
+#' @param by Character(1). What a reading is keyed by, for the finding.
+#' @return Character vector of findings, empty when the rule holds.
+#' @noRd
+bounded_count_findings <- function(n, reading, applied, field, by) {
+
+  findings <- character(0)
+
+  if (any(n < 0L, na.rm = TRUE)) {
+    findings <- c(findings, cli::format_inline("{.field {field}} holds a negative count {.field n_bounded}"))
+  }
+
+  if (any(tapply(n, reading, function(x) length(unique(x))) > 1L)) {
+    findings <- c(findings, cli::format_inline(
+      "{.field {field}} holds counts {.field n_bounded} that differ within one reading (by {by})"
+    ))
+  }
+
+  if (applied && anyNA(n)) {
+    findings <- c(findings, cli::format_inline(
+      "{.field {field}} must count on every test-set and training-set row the predictions the response bound changed ({.field n_bounded}), since the bound was applied"
+    ))
+  } else if (!applied && any(!is.na(n))) {
+    findings <- c(findings, cli::format_inline(
+      "{.field {field}} holds a count {.field n_bounded}, though the response bound was not applied ({.code control_horizons(response_bound = FALSE)})"
+    ))
+  }
+
+  findings
+
+}
+
 #' The findings on a slot's seed record
 #'
 #' @description
@@ -1907,10 +1954,14 @@ seed_record_findings <- function(record, where) {
 #' 5. **predictions**: data frame with `sample_id`, numeric `.pred`,
 #'    numeric `.pred_unbounded`, numeric `truth`.
 #' 6. **metrics**: data frame with `.metric`, `.estimator`, `.estimate` and
-#'    an integer `n_bounded`.
+#'    an integer `n_bounded`, held to the rule of the results tables' counts
+#'    ([bounded_count_findings()]) under the fit's setting
+#'    (`models$control$response_bound`), which `ensemble()` scores under: one
+#'    value on every row, never negative, `NA` exactly when the setting is
+#'    off.
 #' 7. **member_metrics**: data frame with `.metric`, `.estimate`,
-#'    `config_id` and an integer `n_bounded`; every `config_id` must be a
-#'    known member.
+#'    `config_id` and an integer `n_bounded`, held to the same rule, one
+#'    value on each member's rows; every `config_id` must be a known member.
 #' 8. **improvement**: single numeric; `NA` when the ensemble or every
 #'    member has no value of the rank metric.
 #' 9. **oof_predictions**: NULL, or data frame with `.row`, `.pred`, `truth`.
@@ -2079,8 +2130,12 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 
   ## metrics -------------------------------------------------------------------------
 
-  ## Each reading with the count of the predictions the bound changed
-  m <- ens$metrics
+  ## Each reading with the count of the predictions the bound changed, by
+  ## the rule the results tables' counts follow, under the fit's setting,
+  ## which ensemble() scores under: the ensemble's metrics are one reading,
+  ## and each member's are one
+  m       <- ens$metrics
+  applied <- !isFALSE(x$models$control$response_bound)
 
   if (!is.data.frame(m) ||
       !all(c(".metric", ".estimator", ".estimate", "n_bounded") %in% names(m))) {
@@ -2090,6 +2145,11 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
   } else if (!is.integer(m$n_bounded)) {
 
     errors <- c(errors, cli::format_inline("{.field metrics$n_bounded} must be integer"))
+
+  } else {
+
+    errors <- c(errors, bounded_count_findings(m$n_bounded, rep("ensemble", nrow(m)), applied,
+                                               field = "metrics", by = "the ensemble"))
 
   }
 
@@ -2106,9 +2166,12 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 
     errors <- c(errors, cli::format_inline("{.field member_metrics$n_bounded} must be integer"))
 
-  } else if (w_valid) {
+  } else {
 
-    unknown <- setdiff(unique(mm$config_id), w$member)
+    errors <- c(errors, bounded_count_findings(mm$n_bounded, as.character(mm$config_id), applied,
+                                               field = "member_metrics", by = "member"))
+
+    unknown <- if (w_valid) setdiff(unique(mm$config_id), w$member) else character(0)
 
     if (length(unknown) > 0) {
 
@@ -2753,8 +2816,9 @@ response_bound_findings <- function(rb, rng) {
 #'    `"success"` in `results`.
 #' 15. **test_predictions**: a data frame of exactly `sample_id`,
 #'    `config_id` (character), `truth`, `.pred` and `.pred_unbounded`
-#'    (doubles), one row per member and test row, every member a fitted
-#'    workflow's.
+#'    (doubles), one row per member and test row: every member a fitted
+#'    workflow's, and each fitted workflow's member holding a row for every
+#'    test row of `evaluation$split` and for no other sample, each once.
 #'
 #' @param x `horizons_fit`. The object to validate.
 #' @param call The frame the error reports: the verb that validated.
@@ -3069,9 +3133,11 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
   }
 
   ## The members' test predictions ------------------------------------------------
-  ## ensemble()'s diagnostics read them by member and sample, so each pair
-  ## is one row, and a member is one fitted workflow's. A missing key is the
-  ## completeness check's finding.
+  ## A record the ensemble's diagnostics are to read by member and sample,
+  ## so each pair is one row, a member is one fitted workflow's, and each
+  ## member predicted every test row of the stored split and no other
+  ## sample: its rows are read off the stored split alone. A missing key is
+  ## the completeness check's finding.
 
   tp <- md$test_predictions
 
@@ -3096,6 +3162,20 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
       if (wf_valid && length(stray) > 0) {
         errors <- c(errors, cli::format_inline("{.field test_predictions} holds {cli::qty(length(stray))}{?a member/members} with no fitted workflow: {.val {stray}}"))
+      }
+
+      ## The split's ids were checked above; a split whose ids repeat has
+      ## its own finding, and the rows are not compared against it
+      test_ids <- if (wf_valid && anyDuplicated(split_ids) == 0) {
+        as.character(rsample::testing(x$evaluation$split)[[id_column(x$data$role_map)]])
+      }
+      partial  <- if (!is.null(test_ids)) {
+        wf_keys[!vapply(wf_keys, function(k) setequal(as.character(tp$sample_id[tp$config_id == k]), test_ids),
+                        logical(1))]
+      }
+
+      if (length(partial) > 0) {
+        errors <- c(errors, cli::format_inline("{.field test_predictions} must hold each member's prediction of every test row of {.field evaluation$split} and of no other sample; {cli::qty(length(partial))}member{?s} {.val {partial}} {?does/do} not"))
       }
 
     }

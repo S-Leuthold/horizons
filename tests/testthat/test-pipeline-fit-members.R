@@ -420,10 +420,10 @@ describe("fit() - each member is one unit", {
   ## A member that succeeded, with a warning, and one that failed, as
   ## fit_single_config() returns them; `search` and `retune_gain` set a
   ## member's re-tune record
-  fitted_member <- function(config_row, search = list(), retune_gain = NA_real_) {
+  fitted_member <- function(config_row, search = list(), retune_gain = NA_real_, split_F = NULL) {
 
     mock_member(config_row$config_id, search = utils::modifyList(list(start_grid_size = 2L), search),
-                warnings = "The member's engine warned", retune_gain = retune_gain)
+                warnings = "The member's engine warned", retune_gain = retune_gain, split_F = split_F)
 
   }
 
@@ -447,9 +447,9 @@ describe("fit() - each member is one unit", {
         fitted <- testthat::with_mocked_bindings(
           suppressWarnings(fit(from, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                                control = control_horizons(verbose = TRUE), ...)),
-          fit_single_config = function(config_row, ..., metric = NULL) {
+          fit_single_config = function(config_row, ..., metric = NULL, split_F) {
             seen[[config_row$config_id]] <<- metric
-            fitted_member(config_row)
+            fitted_member(config_row, split_F = split_F)
           },
           .package = "horizons"
         )
@@ -508,9 +508,9 @@ describe("fit() - each member is one unit", {
       fitted <- testthat::with_mocked_bindings(
         suppressWarnings(fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                              control = control_horizons(no_improve = 3L, verbose = TRUE))),
-        fit_single_config = function(config_row, ..., no_improve) {
+        fit_single_config = function(config_row, ..., no_improve, split_F) {
           seen[[config_row$config_id]] <<- no_improve
-          fitted_member(config_row, search = list(
+          fitted_member(config_row, split_F = split_F, search = list(
             bayes_iter = 3L, bayes_stop = if (config_row$config_id == "cfg_001") "no_improve" else "completed"
           ))
         },
@@ -544,9 +544,9 @@ describe("fit() - each member is one unit", {
       fitted <- testthat::with_mocked_bindings(
         suppressWarnings(fit(obj, n_best = 3L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                              control = control_horizons(verbose = TRUE))),
-        fit_single_config = function(config_row, ...) {
+        fit_single_config = function(config_row, ..., split_F) {
           calls <<- calls + 1L
-          fitted_member(config_row, search = list(retune_moved = c(FALSE, TRUE, NA)[calls]),
+          fitted_member(config_row, split_F = split_F, search = list(retune_moved = c(FALSE, TRUE, NA)[calls]),
                         retune_gain = c(0.4, 1.8, NA)[calls])
         },
         .package = "horizons"
@@ -602,7 +602,7 @@ describe("fit() - each member is one unit", {
       testthat::with_mocked_bindings(
         suppressWarnings(fit(obj, n_best = 4L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                              control = control_horizons(verbose = TRUE))),
-        fit_single_config = function(config_row, ...) fitted_member(config_row),
+        fit_single_config = function(config_row, ..., split_F) fitted_member(config_row, split_F = split_F),
         .package = "horizons"
       )
     )
@@ -646,7 +646,7 @@ describe("fit() - each member is one unit", {
       fitted <- testthat::with_mocked_bindings(
         suppressWarnings(fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                              control = control_horizons(verbose = TRUE))),
-        fit_single_config = function(config_row, ...) fitted_member(config_row, search = list(retune_moved = FALSE)),
+        fit_single_config = function(config_row, ..., split_F) fitted_member(config_row, split_F = split_F, search = list(retune_moved = FALSE)),
         .package = "horizons"
       )
     )
@@ -671,8 +671,8 @@ describe("fit() - each member is one unit", {
     got <- collect_warnings(
       testthat::with_mocked_bindings(
         fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L),
-        fit_single_config = function(config_row, ...) {
-          if (config_row$config_id == "cfg_002") failed_member(config_row) else fitted_member(config_row)
+        fit_single_config = function(config_row, ..., split_F) {
+          if (config_row$config_id == "cfg_002") failed_member(config_row) else fitted_member(config_row, split_F = split_F)
         },
         .package = "horizons"
       ),
@@ -711,9 +711,9 @@ describe("fit() - each member is one unit", {
                              compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                              control = control_horizons(allow_par = TRUE, debug = TRUE,
                                                         keep_traces = TRUE, verbose = TRUE))),
-        fit_single_config = function(config_row, ..., allow_par, debug, keep_traces) {
+        fit_single_config = function(config_row, ..., allow_par, debug, keep_traces, split_F) {
           seen <<- list(allow_par = allow_par, debug = debug, keep_traces = keep_traces)
-          fitted_member(config_row)
+          fitted_member(config_row, split_F = split_F)
         },
         check_parallel_backend = function(...) stop("the backend was checked"),
         .package = "horizons"
@@ -806,10 +806,10 @@ describe("fit() - each member is one unit", {
         check_parallel_backend = function(...) TRUE,
         check_parallel_workers = function(...) invisible(NULL),
         connected_daemons      = function() if (fallen) 1L else 2L,
-        fit_single_config      = function(config_row, ...) {
+        fit_single_config      = function(config_row, ..., split_F) {
           ran <<- c(ran, config_row$config_id)
           if (length(ran) == 2L) fallen <<- TRUE
-          fitted_member(config_row)
+          fitted_member(config_row, split_F = split_F)
         },
         .package = "horizons"
       ),
@@ -1510,9 +1510,10 @@ describe("fit() - the members axis (#60)", {
   ## A member as fit_single_config() returns one, fitted or failed, for the
   ## tests of what fit() does with them; the fitted workflow is a stand-in,
   ## which nothing past the validator reads
-  stand_in <- function(config_row, failed = FALSE) {
+  stand_in <- function(config_row, failed = FALSE, split_F = NULL) {
     mock_member(config_row$config_id, status = if (failed) "failed" else "success",
-                error = "Final model fit failed: the engine broke on 12 rows", class = "simpleError")
+                error = "Final model fit failed: the engine broke on 12 rows", class = "simpleError",
+                split_F = split_F)
   }
 
   it("hands each member evaluate()'s chosen point as stored, in this session and in its task, and fits it at the values dials types, integers where they are", {
@@ -1607,7 +1608,7 @@ describe("fit() - the members axis (#60)", {
     obj <- members_axis_obj()
 
     local_tasks_in_session(2L)
-    local_mocked_bindings(fit_single_config = function(config_row, ...) stand_in(config_row))
+    local_mocked_bindings(fit_single_config = function(config_row, ..., split_F) stand_in(config_row, split_F = split_F))
 
     axis_at <- function(w) {
       suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE,
@@ -1630,7 +1631,7 @@ describe("fit() - the members axis (#60)", {
     obj <- ranked_members(3L)
 
     local_tasks_in_session(4L)
-    local_mocked_bindings(fit_single_config = function(config_row, ...) stand_in(config_row))
+    local_mocked_bindings(fit_single_config = function(config_row, ..., split_F) stand_in(config_row, split_F = split_F))
 
     sent        <- integer(0)
     real_worker <- fit_member_worker
@@ -1668,9 +1669,9 @@ describe("fit() - the members axis (#60)", {
     local_mocked_bindings(config_costs = function(configs, n_rows) as.numeric(seq_len(nrow(configs))))
 
     started <- character(0)
-    local_mocked_bindings(fit_single_config = function(config_row, ..., allow_par) {
+    local_mocked_bindings(fit_single_config = function(config_row, ..., allow_par, split_F) {
       started <<- c(started, config_row$config_id)
-      stand_in(config_row)
+      stand_in(config_row, split_F = split_F)
     })
 
     run <- function(n, w, optimize_order) {
@@ -1717,7 +1718,7 @@ describe("fit() - the members axis (#60)", {
     ## Equal costs, so the window starts them in rank order, each member on
     ## one daemon
     local_mocked_bindings(
-      fit_single_config = function(config_row, ...) stand_in(config_row, config_row$config_id %in% fails),
+      fit_single_config = function(config_row, ..., split_F) stand_in(config_row, config_row$config_id %in% fails, split_F = split_F),
       config_costs      = function(configs, n_rows) rep(1, nrow(configs))
     )
 
@@ -1756,7 +1757,7 @@ describe("fit() - the members axis (#60)", {
     ## it again without them
     local_tasks_in_session(4L)
     local_mocked_bindings(
-      fit_single_config   = function(config_row, ...) stand_in(config_row),
+      fit_single_config   = function(config_row, ..., split_F) stand_in(config_row, split_F = split_F),
       start_inner_daemons = function(...) TRUE,
       watch_inner_daemons = function(expr, n, id) {
         value <- expr
@@ -1788,7 +1789,7 @@ describe("fit() - the members axis (#60)", {
     obj <- members_axis_obj()
 
     local_mocked_bindings(
-      fit_single_config      = function(config_row, ...) stand_in(config_row),
+      fit_single_config      = function(config_row, ..., split_F) stand_in(config_row, split_F = split_F),
       check_parallel_backend = function(...) stop("the backend was checked"),
       fit_member_worker      = function(...) stop("a member was sent out")
     )
