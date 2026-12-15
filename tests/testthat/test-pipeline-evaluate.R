@@ -1297,6 +1297,48 @@ describe("evaluate() - response outliers are trimmed from the training partition
 
   })
 
+  it("records and compares the rows the trim set aside only under the response bound: with it off a corrected one resumes every configuration, and switching it on is refused by its setting", {
+
+    tmpdir <- withr::local_tempdir()
+    off    <- control_horizons(output_dir = tmpdir, response_bound = FALSE)
+
+    first <- suppressWarnings(evaluate(v, prune = FALSE, seed = 307L, control = off))
+    expect_false("trimmed_fields" %in% names(first$evaluation$scoring$data))
+
+    ## The largest trimmed outcome corrected, as in the bound-on case above
+    rows      <- v$data$analysis
+    top       <- trim$trimmed_ids[which.max(rows$SOC[match(trim$trimmed_ids, rows$sample_id)])]
+    corrected <- v
+    corrected$data$analysis$SOC[rows$sample_id == top] <- max(rows$SOC) + 5
+
+    real <- evaluate_single_config
+    ran  <- 0L
+    local_mocked_bindings(evaluate_single_config = function(...) {
+      ran <<- ran + 1L
+      real(...)
+    })
+
+    ## Without the bound nothing stored depends on that row: every
+    ## configuration resumes
+    again <- tryCatch(
+      suppressWarnings(evaluate(corrected, prune = FALSE, seed = 307L, control = off)),
+      horizons_error = function(e) e
+    )
+    expect_s3_class(again, "horizons_eval")
+    expect_identical(ran, 0L)
+
+    ## Turned on over a store scored without it: refused by the setting
+    on <- tryCatch(
+      suppressWarnings(evaluate(corrected, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir))),
+      horizons_error_input = function(e) e
+    )
+    expect_s3_class(on, "horizons_error_input")
+    msg <- if (inherits(on, "condition")) gsub("\\s+", " ", conditionMessage(on)) else ""
+    expect_match(msg, "response_bound = FALSE (this run: TRUE)", fixed = TRUE)
+    expect_identical(ran, 0L)
+
+  })
+
   it("round-trips the trimmed split through the parallel transport", {
 
     split    <- rebuild_split(ev)$split

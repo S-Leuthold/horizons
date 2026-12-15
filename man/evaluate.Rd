@@ -229,7 +229,8 @@ under: the scoring \code{schema}, the \code{settings} (see "Checkpoints") and th
 fingerprints of the training and test rows (\code{data}: \code{data_hash},
 \code{data_n_rows} and \code{data_fields} for the training rows, \code{trimmed_fields}
 for the training rows a response trim set aside, whose outcomes set the
-response bound, and \code{test_n_rows} and \code{test_fields} for the test rows).
+response bound, recorded when the bound is applied, and \code{test_n_rows} and
+\code{test_fields} for the test rows).
 }
 
 \section{The Bayesian search's stopping rule}{
@@ -270,8 +271,8 @@ the \code{id}, \code{outcome} and \code{predictor} roles, and the outcome and pr
 values) and on its test rows (their sample ids, outcome values and
 predictor values, which its test-set metrics were computed on), with
 the same outcome values on the training rows a response trim set aside
-(their sample ids and outcome values, which set the response bound),
-and tuned with this run's settings
+when the response bound is applied (their sample ids and outcome
+values, which set the bound), and tuned with this run's settings
 (\code{cv_folds}, \code{grid_size}, \code{bayesian_iter}, the tuning ranges and the
 weight budget \code{max_weights} \code{configure()} recorded, \code{metric}, \code{prune},
 \code{prune_threshold} when pruning, \code{seed},

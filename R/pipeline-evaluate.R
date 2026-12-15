@@ -168,7 +168,8 @@
 #' fingerprints of the training and test rows (`data`: `data_hash`,
 #' `data_n_rows` and `data_fields` for the training rows, `trimmed_fields`
 #' for the training rows a response trim set aside, whose outcomes set the
-#' response bound, and `test_n_rows` and `test_fields` for the test rows).
+#' response bound, recorded when the bound is applied, and `test_n_rows` and
+#' `test_fields` for the test rows).
 #'
 #' @section The Bayesian search's stopping rule:
 #' Each configuration's Bayesian search stops once `no_improve` iterations in
@@ -205,8 +206,8 @@
 #'   values) and on its test rows (their sample ids, outcome values and
 #'   predictor values, which its test-set metrics were computed on), with
 #'   the same outcome values on the training rows a response trim set aside
-#'   (their sample ids and outcome values, which set the response bound),
-#'   and tuned with this run's settings
+#'   when the response bound is applied (their sample ids and outcome
+#'   values, which set the bound), and tuned with this run's settings
 #'   (`cv_folds`, `grid_size`, `bayesian_iter`, the tuning ranges and the
 #'   weight budget `max_weights` `configure()` recorded, `metric`, `prune`,
 #'   `prune_threshold` when pruning, `seed`,
@@ -1070,15 +1071,17 @@ evaluate <- function(x,
   if (length(isolated_models(configs$model)) > 0) settings$isolate <- control$isolate
 
   ## The run's record: the scoring schema, the settings and the fingerprints
-  ## of the training rows, of the training rows the trim set aside, whose
-  ## outcomes set the response bound, and of the test rows, which a resumed
+  ## of the training rows, of the training rows the trim set aside when the
+  ## response bound is applied, since their outcomes reach the stored
+  ## readings only through it, and of the test rows, which a resumed
   ## configuration's test metrics were computed on. Stored once on the
   ## evaluation, and with each checkpoint, which a resumed run holds to its
   ## own (checkpoint_verdict()). The fold preparations are keyed by the
   ## training rows' fields alone (`data_fp`).
   trimmed_rows <- drawn_rows[drawn_rows[[id_column(role_map)]] %in% trim_ids, , drop = FALSE]
   scoring      <- list(schema = SCORING_SCHEMA, settings = settings,
-                       data = c(data_fp, trimmed_rows_fingerprint(trimmed_rows, role_map),
+                       data = c(data_fp,
+                                if (!is.null(bound_applied)) trimmed_rows_fingerprint(trimmed_rows, role_map),
                                 test_rows_fingerprint(test_data, role_map)))
 
   ## -----------------------------------------------------------------------
@@ -2078,8 +2081,9 @@ read_checkpoint_store <- function(output_dir) {
 #' `SEED_RULE`), whose split and folds are others, so that a bump of the
 #' rule re-evaluates rather than refuses. Every other checkpoint passes a
 #' fixed gate order: the data's fingerprint (the training rows' fields, then
-#' the trimmed rows', then the test rows'), then the tuning settings, then
-#' the scoring schema. The
+#' the trimmed rows' when this run and the checkpoint both applied the
+#' response bound, then the test rows'), then the tuning settings, then the
+#' scoring schema. The
 #' fingerprint is compared field by
 #' field: the fields carry everything `data_hash` does, and the hash sorts
 #' the ids in the session's collation, so the same rows can hash differently
@@ -2108,10 +2112,18 @@ checkpoint_verdict <- function(file, scoring) {
   run_fp    <- recorded_fingerprint(scoring$data)
   settings  <- scoring$settings
 
+  kept      <- if (is.list(stored$settings)) normalize_eval_settings(stored$settings)
+  cmp       <- compare_record(kept, settings[names(settings) != "seed_rule"])
+
   ## The training fields, then the trimmed rows' and the test rows' under
-  ## names of their own, so a refusal says which rows changed
+  ## names of their own, so a refusal says which rows changed. The rows a
+  ## trim set aside reach the stored readings only through the response
+  ## bound, so they are recorded only when it is applied, and compared only
+  ## when this run and the checkpoint both applied it; a run that switches
+  ## the bound on or off is refused by its setting (`response_bound`)
+  bounded     <- !isFALSE(settings[["response_bound"]]) && !isFALSE(kept[["response_bound"]])
   train_cmp   <- compare_record(stored_fp$data_fields, run_fp$data_fields)
-  trimmed_cmp <- compare_record(stored_fp$trimmed_fields, run_fp$trimmed_fields)
+  trimmed_cmp <- if (bounded) compare_record(stored_fp$trimmed_fields, run_fp$trimmed_fields)
   test_cmp    <- compare_record(stored_fp$test_fields, run_fp$test_fields)
   data_cmp    <- list(
     differ  = c(train_cmp$differ,
@@ -2119,9 +2131,6 @@ checkpoint_verdict <- function(file, scoring) {
                 if (length(test_cmp$differ) > 0) paste0("test_", test_cmp$differ)),
     missing = c(train_cmp$missing, trimmed_cmp$missing, test_cmp$missing)
   )
-
-  kept      <- if (is.list(stored$settings)) normalize_eval_settings(stored$settings)
-  cmp       <- compare_record(kept, settings[names(settings) != "seed_rule"])
 
   ## The seeding rule is a schema, not a setting: a checkpoint drawn under
   ## another rule, or before there was one, was scored on another split, so
@@ -3266,10 +3275,12 @@ row_value_hashes <- function(data, role_map = NULL) {
 #' rows fitted on and the rows trimmed), so a resumed configuration's stored
 #' readings are only as current as they are. Their ids and outcome values
 #' are hashed by the training rows' rule ([row_value_hashes()]) into a record
-#' of their own, which the checkpoint gate compares after the training
-#' fields, refusing a difference as it refuses a changed training row. Their
-#' predictors reach nothing a run stores, so they are not recorded, and the
-#' fold preparations are not keyed by the record, since no fold reads a
+#' of their own, which `evaluate()` keeps only when it applies the bound,
+#' since without it they shape nothing stored, and which the checkpoint gate
+#' compares after the training fields when the run and the checkpoint both
+#' applied it, refusing a difference as it refuses a changed training row.
+#' Their predictors reach nothing a run stores, so they are not recorded, and
+#' the fold preparations are not keyed by the record, since no fold reads a
 #' trimmed row. Without a trim it is the record of no rows.
 #'
 #' @param trimmed_rows The training rows the trim set aside, with their
