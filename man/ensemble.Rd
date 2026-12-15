@@ -105,11 +105,12 @@ The ensemble's (\code{metrics}) are scored on its combined prediction bounded
 once by the fit's response upper bound (\code{models$response_bound}), as
 \code{predict()} on the ensemble serves it, and each member's
 (\code{member_metrics}) on its predictions bounded as \code{predict()} serves that
-member's, so they equal its test metrics in \code{models$metrics}; the members'
-predictions the meta-learner combines are not bounded. Each reading
-records how many predictions the bound changed, \code{n_bounded}, the same on
-its six rows, and \code{predictions} holds the combined test predictions as
-scored and served (\code{.pred}) and before the bound (\code{.pred_unbounded}).
+member's, so, on the same test rows, they equal its test metrics in
+\code{models$metrics}; the members' predictions the meta-learner combines are
+not bounded. Each reading records how many predictions the bound changed,
+\code{n_bounded}, the same on its six rows, and \code{predictions} holds the
+combined test predictions as scored and served (\code{.pred}) and before the
+bound (\code{.pred_unbounded}).
 When any count is above zero, \code{ensemble()} says so in one
 \code{horizons_warning_applicability}, a line in its summary, and a line in
 \code{ensemble$warnings} for the ensemble and each member, giving the largest

@@ -87,7 +87,7 @@ tune::show_best
 #' `outcome`, `set`, `group` (`NA` for a reading over every row), `.metric`,
 #' `.estimate`, `std_err` (`NA` on test-set and training-set rows) and
 #' `n_bounded` (how many predictions the response bound changed, `NA` on
-#' cross-validated rows).
+#' cross-validated rows and on every row where the bound was not applied).
 #'
 #' `collect_metrics(type = "wide")` and `show_best()`: `config_id`, the four
 #' descriptors, `outcome`, `group`, and one column of estimates per set

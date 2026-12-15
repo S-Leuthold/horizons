@@ -108,7 +108,7 @@
 #'   fences; the reported test metrics stay untrimmed. Default `NULL` (no
 #'   trim: the check reads the test RPD).
 #' @param response_bound Single numeric, or `NULL`. The response bound the
-#'   stored test-set and training-set metrics are scored under ([score_set()]):
+#'   stored test-set and training-set metrics are scored under (`score_set()`):
 #'   `fit()` passes `models$response_bound`, computed before any member runs,
 #'   or `NULL` under `control_horizons(response_bound = FALSE)`. The
 #'   CV-above-test check reads the bounded test predictions, as the test

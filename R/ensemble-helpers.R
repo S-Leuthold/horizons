@@ -718,7 +718,7 @@ fit_tuned_meta_learner <- function(object,
 #' performance scoring happens here so that metrics, member metrics, and the
 #' improvement comparison are computed the same way for every method.
 #'
-#' Scoring goes through [score_set()], the scorer of every stored test-set
+#' Scoring goes through `score_set()`, the scorer of every stored test-set
 #' reading in `evaluate()` and `fit()`, so an ensemble's metrics are directly
 #' comparable to its members' metrics. Each reading is of what `predict()`
 #' delivers: the combined point bounded once by the response bound, as
@@ -757,7 +757,7 @@ fit_tuned_meta_learner <- function(object,
 #'   calibration partition in its own unit, `ensemble/cvplus`, with the
 #'   seeding rule's version (`seed_rule`).
 #' @param response_bound Single numeric, the bound the fitted object serves
-#'   under ([served_response_bound()]), or `NULL` when `fit()` ran with
+#'   under (`served_response_bound()`), or `NULL` when `fit()` ran with
 #'   `control_horizons(response_bound = FALSE)`.
 #'
 #' @return A list matching the `ensemble` slot contract: `method`, `model`,

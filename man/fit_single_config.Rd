@@ -134,7 +134,7 @@ fences; the reported test metrics stay untrimmed. Default \code{NULL} (no
 trim: the check reads the test RPD).}
 
 \item{response_bound}{Single numeric, or \code{NULL}. The response bound the
-stored test-set and training-set metrics are scored under (\code{\link[=score_set]{score_set()}}):
+stored test-set and training-set metrics are scored under (\code{score_set()}):
 \code{fit()} passes \code{models$response_bound}, computed before any member runs,
 or \code{NULL} under \code{control_horizons(response_bound = FALSE)}. The
 CV-above-test check reads the bounded test predictions, as the test

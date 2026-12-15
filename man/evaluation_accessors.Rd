@@ -71,7 +71,7 @@ A tibble.
 \code{outcome}, \code{set}, \code{group} (\code{NA} for a reading over every row), \code{.metric},
 \code{.estimate}, \code{std_err} (\code{NA} on test-set and training-set rows) and
 \code{n_bounded} (how many predictions the response bound changed, \code{NA} on
-cross-validated rows).
+cross-validated rows and on every row where the bound was not applied).
 
 \code{collect_metrics(type = "wide")} and \code{show_best()}: \code{config_id}, the four
 descriptors, \code{outcome}, \code{group}, and one column of estimates per set

@@ -171,7 +171,7 @@ new_horizons_data <- function(analysis = NULL,
     ## (#45) writes the same keys less the run provenance, with screened FALSE.
     ## The six results tables are empty_tables()'s (R/utils-tables.R).
     evaluation = list(results          = NULL,  ## tibble: one row per config: status, runtime_secs
-                      metrics          = NULL,  ## tibble: cv and test value of each metric, twelve rows per scored config
+                      metrics          = NULL,  ## tibble: cv, test and train value of each metric, eighteen rows per scored config
                       params           = NULL,  ## tibble: every candidate's tuned parameters, the chosen one marked
                       search           = NULL,  ## tibble: one row per config: the prune gate's reading, the Bayesian search's iterations and end
                       notes            = NULL,  ## tibble: each config's error, distinct warnings and the package's notes
@@ -184,7 +184,7 @@ new_horizons_data <- function(analysis = NULL,
                       n_train          = NULL,  ## integer: training rows after any trim
                       n_test           = NULL,  ## integer
                       response_trim    = NULL,  ## list: the training-partition response trim and its fences, or NULL when none was requested (#77)
-                      response_bound   = NULL,  ## numeric: the response bound the test and training metrics were scored under, by fit()'s rule from the training part; NULL on a cold start
+                      response_bound   = NULL,  ## numeric: the response bound, by fit()'s rule from the training part, recorded whether or not the test and training metrics were scored under it; NULL on a cold start
                       workers          = NULL,  ## integer: the daemons connected when the run began, 1 when sequential
                       layout           = NULL,  ## list: how the run was laid out across the daemons (workers_per_config, width, groups, unused, order, reruns), NULL when sequential or nothing was left to run
                       recipe           = NULL,  ## list: sg_window, sg_window_cm, pca_threshold the configs ran with
@@ -209,7 +209,7 @@ new_horizons_data <- function(analysis = NULL,
                   cv_predictions    = NULL,  ## tibble: .row, sample_id, .fold, config_id, .pred_trans, truth, .pred
                   test_predictions  = NULL,  ## tibble: sample_id, config_id, truth, .pred (as scored and served), .pred_unbounded
                   results           = NULL,  ## tibble: one row per member: status, the CV-above-test check, runtime_secs
-                  metrics           = NULL,  ## tibble: cv (out-of-fold) and test value of each metric, twelve rows per member that succeeded
+                  metrics           = NULL,  ## tibble: cv (out-of-fold), test and train value of each metric, eighteen rows per member that succeeded
                   params            = NULL,  ## tibble: every candidate's tuned parameters, the kept one marked; with the re-tune off the point kept
                   search            = NULL,  ## tibble: one row per member: how its re-tune started, its Bayesian search's iterations and end, whether it moved
                   notes             = NULL,  ## tibble: each member's error, distinct warnings and the package's notes
@@ -2322,7 +2322,7 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    search-skipped and not-evaluated configs keep their rows, so a config
 #'    with no row was lost, and a row with no config describes a config that
 #'    isn't there), its `status` one of `EVAL_STATUSES`; every table's
-#'    `outcome` the role map's outcome column; twelve pooled `metrics` rows
+#'    `outcome` the role map's outcome column; eighteen pooled `metrics` rows
 #'    for each scored configuration and none for any other; one `search` row
 #'    per configuration, its `bayes_stop` one of `BAYES_STOPS` or `NA`; one
 #'    `error` note for each failed configuration; one chosen candidate for
@@ -2741,7 +2741,7 @@ response_bound_findings <- function(rb, rng) {
 #' 13. **The members' results tables** ([table_findings()], the `models`
 #'    slot's rules): each table with exactly its columns and types;
 #'    `results` at least one row, each member once and a configuration of
-#'    `x$config$configs`, its `status` `"success"` or `"failed"`; twelve
+#'    `x$config$configs`, its `status` `"success"` or `"failed"`; eighteen
 #'    pooled `metrics` rows for each member that succeeded and none for one
 #'    that failed; one `search` row per member; one `error` note for each
 #'    failed member; one chosen candidate, the same in `params` and
@@ -3330,9 +3330,10 @@ has_ad <- function(x) {
 #' Find the member fit() selected, for print() and summary()
 #'
 #' @description
-#' Returns the `models$results` row of `models$best_config`, the member
-#' `fit()` chose on cross-validated ranks and the one `predict()` uses by
-#' default, with the label `fit()`'s console gives it. The member with the
+#' Returns the readings of `models$best_config`, the member `fit()` chose
+#' on cross-validated ranks and the one `predict()` uses by default, from
+#' its rows of the results tables, with the label `fit()`'s console gives
+#' it. The member with the
 #' lowest test error is never reported in its place: that is a best of N on
 #' the held-out rows, optimistic, and can name a different configuration.
 #'

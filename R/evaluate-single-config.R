@@ -102,7 +102,7 @@
 #'   `evaluate()` reads it from `configure()`'s `config$outcome_range`.
 #'   Default `c(0, Inf)`.
 #' @param response_bound Single numeric, or `NULL`. The response bound the
-#'   test-set and training-set metrics are scored under ([score_set()]), as
+#'   test-set and training-set metrics are scored under (`score_set()`), as
 #'   `predict()` would bound the predictions: `evaluate()` passes
 #'   `evaluation$response_bound`, from its training part, or `NULL` under
 #'   `control_horizons(response_bound = FALSE)`. The cross-validated metrics

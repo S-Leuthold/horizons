@@ -102,7 +102,7 @@ back_transform_predictions <- function(predictions, transformation,
 #' configuration's in `predict_one_config()`, and the combined output in
 #' `predict.horizons_ensemble()`; and the verbs apply it to the predictions
 #' every stored test-set and training-set metric is scored on
-#' ([score_set()]), so a stored reading describes what `predict()` serves.
+#' (`score_set()`), so a stored reading describes what `predict()` serves.
 #' Values above `upper_bound` are clamped to it; `upper_bound = NULL` is a
 #' no-op. Silent itself: it returns which values it clamped, and `predict()`
 #' reports them once per call, in one `horizons_warning_applicability`

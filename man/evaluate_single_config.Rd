@@ -124,7 +124,7 @@ response, the tuning predictions) are clamped to before scoring.
 Default \code{c(0, Inf)}.}
 
 \item{response_bound}{Single numeric, or \code{NULL}. The response bound the
-test-set and training-set metrics are scored under (\code{\link[=score_set]{score_set()}}), as
+test-set and training-set metrics are scored under (\code{score_set()}), as
 \code{predict()} would bound the predictions: \code{evaluate()} passes
 \code{evaluation$response_bound}, from its training part, or \code{NULL} under
 \code{control_horizons(response_bound = FALSE)}. The cross-validated metrics

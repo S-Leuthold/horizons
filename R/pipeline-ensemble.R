@@ -38,11 +38,12 @@
 #' once by the fit's response upper bound (`models$response_bound`), as
 #' `predict()` on the ensemble serves it, and each member's
 #' (`member_metrics`) on its predictions bounded as `predict()` serves that
-#' member's, so they equal its test metrics in `models$metrics`; the members'
-#' predictions the meta-learner combines are not bounded. Each reading
-#' records how many predictions the bound changed, `n_bounded`, the same on
-#' its six rows, and `predictions` holds the combined test predictions as
-#' scored and served (`.pred`) and before the bound (`.pred_unbounded`).
+#' member's, so, on the same test rows, they equal its test metrics in
+#' `models$metrics`; the members' predictions the meta-learner combines are
+#' not bounded. Each reading records how many predictions the bound changed,
+#' `n_bounded`, the same on its six rows, and `predictions` holds the
+#' combined test predictions as scored and served (`.pred`) and before the
+#' bound (`.pred_unbounded`).
 #' When any count is above zero, `ensemble()` says so in one
 #' `horizons_warning_applicability`, a line in its summary, and a line in
 #' `ensemble$warnings` for the ensemble and each member, giving the largest

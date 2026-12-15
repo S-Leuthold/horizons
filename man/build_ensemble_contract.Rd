@@ -59,7 +59,7 @@ calibration partition in its own unit, \code{ensemble/cvplus}, with the
 seeding rule's version (\code{seed_rule}).}
 
 \item{response_bound}{Single numeric, the bound the fitted object serves
-under (\code{\link[=served_response_bound]{served_response_bound()}}), or \code{NULL} when \code{fit()} ran with
+under (\code{served_response_bound()}), or \code{NULL} when \code{fit()} ran with
 \code{control_horizons(response_bound = FALSE)}.}
 }
 \value{
@@ -83,7 +83,7 @@ back the fitted model, the member weights, and \code{test_F} predictions; all
 performance scoring happens here so that metrics, member metrics, and the
 improvement comparison are computed the same way for every method.
 
-Scoring goes through \code{\link[=score_set]{score_set()}}, the scorer of every stored test-set
+Scoring goes through \code{score_set()}, the scorer of every stored test-set
 reading in \code{evaluate()} and \code{fit()}, so an ensemble's metrics are directly
 comparable to its members' metrics. Each reading is of what \code{predict()}
 delivers: the combined point bounded once by the response bound, as
