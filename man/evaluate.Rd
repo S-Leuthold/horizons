@@ -172,14 +172,18 @@ name:
 \code{"search_skipped"} (scored, its Bayesian search skipped because its best
 grid RPD fell below \code{prune_threshold}), \code{"failed"} (see "Failed
 configurations") or, on \code{\link[=fit]{fit()}}'s cold start, \code{"not_evaluated"}.
-\item \code{metrics}: twelve rows for each scored configuration, a
-cross-validated (\code{set} \code{"cv"}) and a test-set (\code{"test"}) row for each
-metric (\code{.metric}, \code{.estimate}), and none for one that was not. A
-cross-validated row is the mean over the folds at the chosen
-hyperparameters, with its standard error (\code{std_err}); a test-set row is
-one reading, with none. A value that is not defined is a row with
-\code{.estimate} \code{NA}. \code{group} is \code{NA} on every row: each reading is pooled
-over the rows it was scored on.
+\item \code{metrics}: eighteen rows for each scored configuration, a
+cross-validated (\code{set} \code{"cv"}), a test-set (\code{"test"}) and a
+training-set (\code{"train"}) row for each metric (\code{.metric}, \code{.estimate}),
+and none for one that was not. A cross-validated row is the mean over
+the folds at the chosen hyperparameters, with its standard error
+(\code{std_err}). A test-set row is one reading of the held-out test rows,
+and a training-set row one reading of the training rows by the model
+fitted on them at those hyperparameters, each with no standard error
+and with \code{n_bounded}, the predictions the response bound changed (\code{NA}
+on a cross-validated row, and where the bound was not applied). A value
+that is not defined is a row with \code{.estimate} \code{NA}. \code{group} is \code{NA} on
+every row: each reading is pooled over the rows it was scored on.
 \item \code{params}: every tuned hyperparameter of every candidate the search
 scored (\code{candidate}, \code{parameter}, and \code{value}, a double whatever the
 parameter's type), with \code{chosen} \code{TRUE} on the candidate whose
@@ -233,12 +237,13 @@ searched under another is not resumed.
 With \code{control_horizons(output_dir = )}, each config's results are
 written to \verb{<output_dir>/checkpoints/<config_id>.rds} as it finishes, and
 a rerun into the same directory resumes from those files. A file holds
-its checkpoint format (\code{CHECKPOINT_FORMAT}, 2 since 0.14.0), the
+its checkpoint format (\code{CHECKPOINT_FORMAT}, 3 since 0.14.0), the
 configuration's rows of the results tables, and the run's \code{scoring}
-record. The format is read first: a file written by horizons 0.13.0 or
-earlier (format 1, one result row with no format marker), or by a later
-version in a later format, is dropped and its configuration evaluated
-again, with a line in the progress tree. It raises
+record. The format is read first: a file written in an earlier format,
+by horizons 0.13.0 or earlier (one result row with no format marker) or
+by an earlier development build of 0.14.0, or by a later version in a
+later format, is dropped and its configuration evaluated again, with a
+line in the progress tree. It raises
 again the warnings the resumed configs raised when they ran, and
 records them and their notes on the \code{log}, as a run from the start
 would; another package's warnings stay in each configuration's \code{notes}.

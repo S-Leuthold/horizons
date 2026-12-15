@@ -7,7 +7,12 @@
 \alias{show_best.horizons_eval}
 \title{Read an evaluation's results tables}
 \usage{
-\method{collect_metrics}{horizons_eval}(x, ..., type = c("long", "wide"), set = c("cv", "test"))
+\method{collect_metrics}{horizons_eval}(
+  x,
+  ...,
+  type = c("long", "wide"),
+  set = c("cv", "test", "train")
+)
 
 \method{collect_notes}{horizons_eval}(x, ..., type = c("error", "warning", "note"))
 
@@ -23,8 +28,9 @@ or ensembled from one.}
 For \code{collect_notes()}, the note types to return, any of \code{"error"},
 \code{"warning"} and \code{"note"}; all three by default.}
 
-\item{set}{The metric sets to return, any of \code{"cv"} (cross-validated) and
-\code{"test"} (the test set); both by default.}
+\item{set}{The metric sets to return, any of \code{"cv"} (cross-validated),
+\code{"test"} (the test set) and \code{"train"} (the training rows the final
+model was fitted on); all three by default.}
 
 \item{metric}{The metric to rank by, one of \code{"rmse"}, \code{"rrmse"},
 \code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"} and \code{"mae"}; the metric the evaluation
@@ -38,7 +44,9 @@ A tibble.
 
 \code{collect_metrics(type = "long")}: \code{config_id}, the four descriptors,
 \code{outcome}, \code{set}, \code{group} (\code{NA} for a reading over every row), \code{.metric},
-\code{.estimate} and \code{std_err} (\code{NA} on test-set rows).
+\code{.estimate}, \code{std_err} (\code{NA} on test-set and training-set rows) and
+\code{n_bounded} (how many predictions the response bound changed, \code{NA} on
+cross-validated rows).
 
 \code{collect_metrics(type = "wide")} and \code{show_best()}: \code{config_id}, the four
 descriptors, \code{outcome}, \code{group}, and one column of estimates per set
@@ -59,8 +67,9 @@ reshape and sort what is stored and compute nothing.
 \itemize{
 \item \code{collect_metrics()} returns the \code{metrics} rows of the sets asked for:
 long, one row per reading, or wide, one row per configuration with a
-column per set and metric (\code{cv_rmse}, \code{test_rmse}, ...) holding the
-estimates. The cross-validated standard errors are in the long form.
+column per set and metric (\code{cv_rmse}, \code{test_rmse}, \code{train_rmse}, ...)
+holding the estimates. The cross-validated standard errors and each
+reading's \code{n_bounded} are in the long form.
 \item \code{collect_notes()} returns the \code{notes} rows of the types asked for: each
 configuration's error, each distinct warning it raised with its class
 and count, and horizons' own explanatory notes.

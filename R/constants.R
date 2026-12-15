@@ -366,8 +366,9 @@ SLOT_COLUMNS <- list(
 
 # Every set a row of the metrics table is scored on: "cv", the
 # cross-validated mean at the chosen hyperparameters, which ranks; "test",
-# the held-out test set, which is reported and never ranks
-METRIC_SETS <- c("cv", "test")
+# the held-out test set, and "train", the rows the final model was fitted
+# on, which are reported and never rank
+METRIC_SETS <- c("cv", "test", "train")
 
 # Every type of a row of the notes table: "error" (a configuration's
 # failure), "warning" (a warning, another package's or horizons', with its
@@ -743,10 +744,12 @@ SCORING_SCHEMA <- 12L
 # any of the results tables do (empty_tables()), so a file written in another
 # layout is evaluated again rather than read with a column missing. History:
 #   1  0.10.0 to 0.13.0: the configuration's one-row result, with no marker.
-#   2  0.14.0: a list of `format`, the configuration's `slice` of the results
-#      tables (its unit's records on it) and the run's `scoring` record.
+#   2  0.14.0 development builds: a list of `format`, the configuration's
+#      `slice` of the results tables (its unit's records on it) and the
+#      run's `scoring` record.
+#   3  0.14.0: `metrics` gains the training-set rows and `n_bounded`.
 # A file of any other format is dropped and its configuration re-evaluated.
-CHECKPOINT_FORMAT <- 2L
+CHECKPOINT_FORMAT <- 3L
 
 # Schema of eval_manifest.rds, which evaluate() writes at the start of every
 # run with an output_dir and monitor_evaluate() reads. Schema 4 (#42) records

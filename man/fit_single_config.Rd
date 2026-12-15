@@ -183,8 +183,10 @@ The slice holds one \code{results} row (\code{status} \code{"success"} or \code{
 \code{cv_above_test}, \code{NA} when the check could not run or the member
 failed, and \code{cv_above_test_reason}, and \code{runtime_secs}); the six
 cross-validated \code{metrics} rows, read from its out-of-fold predictions
-at the hyperparameters it kept, with their standard errors, and the six
-test-set rows; \code{params} and \code{candidates}, every candidate its re-tune
+at the hyperparameters it kept, with their standard errors, the six
+test-set rows and the six training-set rows, the final fit's
+predictions of the fit rows (\code{train_data}); \code{params} and \code{candidates},
+every candidate its re-tune
 scored, the one kept marked \code{chosen}, or, with the re-tune off, the
 point it kept in \code{params} (\code{candidate} \code{NA}) and no \code{candidates}; one
 \code{search} row; and \code{notes}: its failure, with its step, cause, root

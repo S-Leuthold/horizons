@@ -30,8 +30,9 @@ tune::show_best
 #'
 #' - `collect_metrics()` returns the `metrics` rows of the sets asked for:
 #'   long, one row per reading, or wide, one row per configuration with a
-#'   column per set and metric (`cv_rmse`, `test_rmse`, ...) holding the
-#'   estimates. The cross-validated standard errors are in the long form.
+#'   column per set and metric (`cv_rmse`, `test_rmse`, `train_rmse`, ...)
+#'   holding the estimates. The cross-validated standard errors and each
+#'   reading's `n_bounded` are in the long form.
 #' - `collect_notes()` returns the `notes` rows of the types asked for: each
 #'   configuration's error, each distinct warning it raised with its class
 #'   and count, and horizons' own explanatory notes.
@@ -61,8 +62,9 @@ tune::show_best
 #' @param type For `collect_metrics()`, `"long"` (the default) or `"wide"`.
 #'   For `collect_notes()`, the note types to return, any of `"error"`,
 #'   `"warning"` and `"note"`; all three by default.
-#' @param set The metric sets to return, any of `"cv"` (cross-validated) and
-#'   `"test"` (the test set); both by default.
+#' @param set The metric sets to return, any of `"cv"` (cross-validated),
+#'   `"test"` (the test set) and `"train"` (the training rows the final
+#'   model was fitted on); all three by default.
 #' @param metric The metric to rank by, one of `"rmse"`, `"rrmse"`,
 #'   `"rsq_trad"`, `"ccc"`, `"rpd"` and `"mae"`; the metric the evaluation
 #'   was ranked by when `NULL`. Metrics to maximize sort downward.
@@ -73,7 +75,9 @@ tune::show_best
 #'
 #' `collect_metrics(type = "long")`: `config_id`, the four descriptors,
 #' `outcome`, `set`, `group` (`NA` for a reading over every row), `.metric`,
-#' `.estimate` and `std_err` (`NA` on test-set rows).
+#' `.estimate`, `std_err` (`NA` on test-set and training-set rows) and
+#' `n_bounded` (how many predictions the response bound changed, `NA` on
+#' cross-validated rows).
 #'
 #' `collect_metrics(type = "wide")` and `show_best()`: `config_id`, the four
 #' descriptors, `outcome`, `group`, and one column of estimates per set
@@ -102,7 +106,7 @@ NULL
 
 #' @rdname evaluation_accessors
 #' @export
-collect_metrics.horizons_eval <- function(x, ..., type = c("long", "wide"), set = c("cv", "test")) {
+collect_metrics.horizons_eval <- function(x, ..., type = c("long", "wide"), set = c("cv", "test", "train")) {
 
   x <- validate_horizons_eval(x)
   check_accessor_dots()

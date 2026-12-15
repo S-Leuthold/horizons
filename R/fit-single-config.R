@@ -151,8 +151,10 @@
 #'   `cv_above_test`, `NA` when the check could not run or the member
 #'   failed, and `cv_above_test_reason`, and `runtime_secs`); the six
 #'   cross-validated `metrics` rows, read from its out-of-fold predictions
-#'   at the hyperparameters it kept, with their standard errors, and the six
-#'   test-set rows; `params` and `candidates`, every candidate its re-tune
+#'   at the hyperparameters it kept, with their standard errors, the six
+#'   test-set rows and the six training-set rows, the final fit's
+#'   predictions of the fit rows (`train_data`); `params` and `candidates`,
+#'   every candidate its re-tune
 #'   scored, the one kept marked `chosen`, or, with the re-tune off, the
 #'   point it kept in `params` (`candidate` `NA`) and no `candidates`; one
 #'   `search` row; and `notes`: its failure, with its step, cause, root
@@ -625,10 +627,25 @@ fit_single_config <- function(config_row,
 
     ## Six NAs when fewer than two test rows have a prediction, and the
     ## member's warnings say why
-    scored    <- unit_step("test_metrics", compute_original_scale_metrics(test_truth, test_preds))
-    na_reason <- metrics_na_reason(scored)
+    scored    <- unit_step("test_metrics", score_set(test_truth, test_preds))
+    na_reason <- metrics_na_reason(scored$metrics)
 
     if (!is.null(na_reason)) pin(na_reason)
+
+    ## -----------------------------------------------------------------------
+    ## Step 8b: The fit rows, scored as the test rows are
+    ## -----------------------------------------------------------------------
+    ## The final fit predicts the rows it was fitted on, before it is slimmed,
+    ## and the predictions are back-transformed and scored as the test rows'
+    ## are: a reading of how the member fits the rows it learned from.
+
+    train_preds <- unit_step("train_predict", stats::predict(final_fit, new_data = train_data)$.pred)
+
+    train_preds <- unit_step("train_back_transform", back_transform_predictions(
+      train_preds, transformation, outcome_range = outcome_range
+    ))
+
+    train_scored <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds))
 
     ## -----------------------------------------------------------------------
     ## Step 9: The CV-above-test check
@@ -758,6 +775,7 @@ fit_single_config <- function(config_row,
       ad             = ad_result,
       cv             = cv_rows,
       test           = scored,
+      train          = train_scored,
       candidates     = candidates,
       above_test     = above_test
     )
@@ -808,6 +826,7 @@ fit_single_config <- function(config_row,
                                  status       = "success",
                                  cv           = value$cv,
                                  test         = value$test,
+                                 train        = value$train,
                                  candidates   = value$candidates,
                                  search       = search,
                                  results      = list(cv_above_test        = value$above_test$cv_above_test,

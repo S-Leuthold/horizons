@@ -132,7 +132,9 @@
 #'   configuration still scored; and `runtime_secs`), `metrics` (the
 #'   cross-validated mean of each metric of `METRICS` at the chosen
 #'   hyperparameters, with its standard error, which `evaluate()` and `fit()`
-#'   rank on, and the test-set value of each), `params` and `candidates`
+#'   rank on, and the test-set and training-set value of each, the latter
+#'   scored on the final fit's predictions of the training part it was
+#'   fitted on), `params` and `candidates`
 #'   (every candidate the search scored, with its tuned parameters and its
 #'   cross-validated metrics, the one chosen marked `chosen`), `search`
 #'   (`below_prune_threshold`, `NA` when `prune = FALSE`; `bayes_iter` and
@@ -569,12 +571,12 @@ evaluate_single_config <- function(config_row,
 
     ## Every metric NA when fewer than two test rows have a prediction, and
     ## a note says why
-    test_scores <- unit_step("test_metrics", compute_original_scale_metrics(
+    test_scores <- unit_step("test_metrics", score_set(
       truth    = test_predictions[[outcome_col]],
       estimate = test_predictions$.pred
     ))
 
-    na_reason <- metrics_na_reason(test_scores)
+    na_reason <- metrics_na_reason(test_scores$metrics)
 
     if (!is.null(na_reason)) {
 
@@ -582,9 +584,26 @@ evaluate_single_config <- function(config_row,
 
     }
 
+    ## -----------------------------------------------------------------------
+    ## Step 9b: The training rows, scored as the test rows are
+    ## -----------------------------------------------------------------------
+    ## The workflow last_fit() fitted on the training part predicts it, and
+    ## the predictions are back-transformed and scored as the test rows'
+    ## are: a reading of how the final model fits the rows it learned from.
+
+    train_preds <- unit_step("train_predict", stats::predict(tune::extract_workflow(last_fit_obj),
+                                                             new_data = train_data)$.pred)
+
+    train_preds <- unit_step("train_back_transform", back_transform_predictions(
+      train_preds, transformation, outcome_range = outcome_range
+    ))
+
+    train_scores <- unit_step("train_metrics", score_set(train_data[[outcome_col]], train_preds))
+
     list(status     = if (skip_bayesian) "search_skipped" else "success",
          cv         = cv_rows,
          test       = test_scores,
+         train      = train_scores,
          candidates = candidates)
 
   }, unit = "configuration", id = config_id, debug = debug, keep_traces = keep_traces)
@@ -619,6 +638,7 @@ evaluate_single_config <- function(config_row,
               status       = unit$value$status,
               cv           = unit$value$cv,
               test         = unit$value$test,
+              train        = unit$value$train,
               candidates   = unit$value$candidates,
               search       = list(below_prune_threshold = below_prune_threshold,
                                   bayes_iter            = bayes_iter,

@@ -239,7 +239,8 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
       s$search  <- tibble::tibble(config_id = ids[k], outcome = "SOC", below_prune_threshold = below,
                                   bayes_iter = NA_integer_, bayes_stop = NA_character_)
       s$metrics <- tibble::tibble(config_id = ids[k], outcome = "SOC", set = c("cv", "test"), group = NA_character_,
-                                  .metric = "rpd", .estimate = c(cv_rpd[k], cv_rpd[k] + 1), std_err = NA_real_)
+                                  .metric = "rpd", .estimate = c(cv_rpd[k], cv_rpd[k] + 1), std_err = NA_real_,
+                                  n_bounded = NA_integer_)
       s
     })
 

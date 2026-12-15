@@ -68,10 +68,16 @@ describe("collect_metrics()", {
     at <- match(long$config_id, x$config$configs$config_id)
     expect_identical(long$preprocessing, x$config$configs$preprocessing[at])
 
+    ## Every set by default, the training rows' among them
+    expect_identical(unique(long$set), c("cv", "test", "train"))
+
     ## One set
     cv <- collect_metrics(x, set = "cv")
     expect_identical(unique(cv$set), "cv")
     expect_identical(cv[names(stored)], stored[stored$set == "cv", ])
+
+    train <- collect_metrics(x, set = "train")
+    expect_identical(train[names(stored)], stored[stored$set == "train", ])
 
     ## The failed configuration has no readings
     expect_false("cfg_d" %in% long$config_id)
@@ -87,11 +93,11 @@ describe("collect_metrics()", {
     x    <- hand_eval()
     wide <- collect_metrics(x, type = "wide")
 
-    columns <- c(paste0("cv_", names(METRICS)), paste0("test_", names(METRICS)))
+    columns <- c(paste0("cv_", names(METRICS)), paste0("test_", names(METRICS)), paste0("train_", names(METRICS)))
     expect_identical(names(wide), c("config_id", descriptors, "outcome", "group", columns))
     expect_identical(wide$config_id, c("cfg_a", "cfg_b", "cfg_c"))
 
-    for (s in c("cv", "test")) {
+    for (s in c("cv", "test", "train")) {
       for (m in names(METRICS)) {
         expect_identical(wide[[paste0(s, "_", m)]], unname(metric_values(x$evaluation, s, m)[wide$config_id]),
                          label = paste(s, m))
@@ -196,7 +202,7 @@ describe("the accessors' arguments", {
     expect_error(show_best(x, foo = 1), class = "horizons_error_input")
 
     expect_error(collect_metrics(x, type = "flat"), "must be one of", class = "horizons_error_input")
-    expect_error(collect_metrics(x, set = "train"), "must be one or more of", class = "horizons_error_input")
+    expect_error(collect_metrics(x, set = "fit"), "must be one or more of", class = "horizons_error_input")
     expect_error(collect_notes(x, type = "info"), "must be one or more of", class = "horizons_error_input")
     expect_error(show_best(x, metric = "r2"), class = "horizons_error_input")
     expect_error(show_best(x, n = 0), class = "horizons_error_input")

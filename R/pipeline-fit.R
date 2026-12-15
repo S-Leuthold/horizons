@@ -159,16 +159,19 @@
 #'   `"failed"`: see "Members that fail"), its CV-above-test check
 #'   (`cv_above_test` and `cv_above_test_reason`; see Value) and
 #'   `runtime_secs`.
-#' * `metrics`: twelve rows for each member that succeeded, a
-#'   cross-validated (`set` `"cv"`) and a test-set (`"test"`) row for each
-#'   metric, and none for one that failed. A member's cross-validated rows
-#'   are read from its out-of-fold predictions (`models$cv_predictions`) at
-#'   the hyperparameters it kept: each metric's mean over the folds, with its
-#'   standard error (`std_err`), `NA` unless it could be computed on every
-#'   fold. They can differ from the re-tune's own reading of the same
-#'   candidate in `candidates`, since the out-of-fold fits draw their own
-#'   seeds. A test-set row is one reading of the held-out test rows, with no
-#'   standard error. `group` is `NA` on every row.
+#' * `metrics`: eighteen rows for each member that succeeded, a
+#'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
+#'   training-set (`"train"`) row for each metric, and none for one that
+#'   failed. A member's cross-validated rows are read from its out-of-fold
+#'   predictions (`models$cv_predictions`) at the hyperparameters it kept:
+#'   each metric's mean over the folds, with its standard error (`std_err`),
+#'   `NA` unless it could be computed on every fold. They can differ from the
+#'   re-tune's own reading of the same candidate in `candidates`, since the
+#'   out-of-fold fits draw their own seeds. A test-set row is one reading of
+#'   the held-out test rows, and a training-set row one reading of the rows
+#'   the member's final model was fitted on, by that model, each with no
+#'   standard error and with `n_bounded`, the predictions the response bound
+#'   changed (`NA` where it was not applied). `group` is `NA` on every row.
 #' * `params` and `candidates`: with the re-tune on (and on a cold start),
 #'   every candidate the member's search scored, with its tuned parameters
 #'   (`params`) and its cross-validated metrics (`candidates`), the one kept

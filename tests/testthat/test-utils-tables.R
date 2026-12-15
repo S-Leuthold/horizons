@@ -50,7 +50,9 @@ hand_result_slice <- function(config_id = "cfg_001", outcome = "SOC", notes = NU
     outcome    = outcome,
     status     = "success",
     cv         = chosen_cv_rows(candidates$candidates, 3L),
-    test       = tibble::tibble(.metric = rev(names(METRICS)), .estimate = rev(seq_along(METRICS)) + 0.5),
+    test       = list(metrics = tibble::tibble(.metric = rev(names(METRICS)), .estimate = rev(seq_along(METRICS)) + 0.5),
+                      n_bounded = NA_integer_),
+    train      = hand_scores(seq_along(METRICS) + 0.25),
     candidates = candidates,
     search     = list(below_prune_threshold = FALSE, bayes_iter = 2L, bayes_stop = "completed"),
     notes      = notes,
@@ -77,7 +79,8 @@ hand_member_slice <- function(config_id = "cfg_001", outcome = "SOC", searched =
     outcome    = outcome,
     status     = "success",
     cv         = tibble::tibble(.metric = names(METRICS), .estimate = seq_along(METRICS) / 10, std_err = 0.01),
-    test       = tibble::tibble(.metric = names(METRICS), .estimate = seq_along(METRICS) + 0.5),
+    test       = hand_scores(seq_along(METRICS) + 0.5),
+    train      = hand_scores(seq_along(METRICS) + 0.25),
     candidates = candidates,
     search     = list(warm_start = TRUE, start_grid_size = if (searched) 3L else NA_integer_,
                       bayes_iter = if (searched) 2L else NA_integer_,
@@ -102,7 +105,7 @@ describe("empty_tables() and bind_slices()", {
       list(
         results    = c(config_id = "character", outcome = "character", status = "character", runtime_secs = "double"),
         metrics    = c(config_id = "character", outcome = "character", set = "character", group = "character",
-                       .metric = "character", .estimate = "double", std_err = "double"),
+                       .metric = "character", .estimate = "double", std_err = "double", n_bounded = "integer"),
         params     = c(config_id = "character", outcome = "character", candidate = "integer",
                        parameter = "character", value = "double", chosen = "logical"),
         search     = c(config_id = "character", outcome = "character", below_prune_threshold = "logical",
@@ -202,7 +205,7 @@ describe("new_slice(), failed_slice() and point_tables() for a member", {
     expect_error(failed_slice("cfg_003", "SOC", "boom", search = list(below_prune_threshold = NA), slot = "models"),
                  class = "horizons_error_internal")
     expect_error(new_slice("cfg_001", "SOC", "success", cv = tibble::tibble(.metric = character(0)),
-                           test = tibble::tibble(.metric = character(0)), candidates = list(),
+                           test = hand_scores(rep(NA_real_, 6)), train = hand_scores(rep(NA_real_, 6)), candidates = list(),
                            search = list(bayes_iter = 1L, bayes_stop = "completed"), slot = "models"),
                  class = "horizons_error_internal")
 
@@ -214,22 +217,39 @@ describe("new_slice()", {
 
   local_per_fold(hand_per_fold())
 
-  it("gives twelve metrics rows, cross-validated then test in METRICS' order, with no standard error on a test row, and the parameters as doubles", {
+  it("gives eighteen metrics rows, cross-validated then test then train in METRICS' order, with no standard error on a test or training row, and the parameters as doubles", {
 
     slice <- hand_result_slice()
 
     expect_identical(slice$results$status, "success")
-    expect_identical(slice$metrics$set, rep(c("cv", "test"), each = length(METRICS)))
-    expect_identical(slice$metrics$.metric, rep(names(METRICS), 2L))
+    expect_identical(slice$metrics$set, rep(c("cv", "test", "train"), each = length(METRICS)))
+    expect_identical(slice$metrics$.metric, rep(names(METRICS), 3L))
     expect_true(all(is.na(slice$metrics$group)))
-    expect_true(all(is.na(slice$metrics$std_err[slice$metrics$set == "test"])))
+    expect_true(all(is.na(slice$metrics$std_err[slice$metrics$set %in% c("test", "train")])))
     expect_true(all(!is.na(slice$metrics$std_err[slice$metrics$set == "cv"])))
+    expect_identical(slice$metrics$.estimate[slice$metrics$set == "train"], seq_along(METRICS) + 0.25)
     ## The test values in METRICS' order, whatever order they came in
     expect_identical(slice$metrics$.estimate[slice$metrics$set == "test"], seq_along(METRICS) + 0.5)
     expect_type(slice$params$value, "double")
     expect_identical(slice$search[c("below_prune_threshold", "bayes_iter", "bayes_stop")],
                      tibble::tibble(below_prune_threshold = FALSE, bayes_iter = 2L, bayes_stop = "completed"))
     expect_identical(nrow(slice$notes), 0L)
+
+  })
+
+  it("writes each set's count of bounded predictions on its six rows, and none on the cross-validated rows", {
+
+    slice <- new_slice("cfg_001", "SOC", "success",
+                       cv         = tibble::tibble(.metric = names(METRICS), .estimate = 1, std_err = 0.1),
+                       test       = hand_scores(rep(2, 6), n_bounded = 3L),
+                       train      = hand_scores(rep(3, 6), n_bounded = 0L),
+                       candidates = point_tables(tibble::tibble(mtry = 2), "cfg_001", "SOC"),
+                       search     = list(warm_start = TRUE, start_grid_size = NA_integer_, bayes_iter = NA_integer_,
+                                         bayes_stop = NA_character_, retune_moved = FALSE),
+                       results    = list(cv_above_test = FALSE, cv_above_test_reason = NA_character_),
+                       slot       = "models")
+
+    expect_identical(slice$metrics$n_bounded, rep(c(NA, 3L, 0L), each = length(METRICS)))
 
   })
 
@@ -581,7 +601,11 @@ describe("table_findings()", {
 
     ev <- valid()
     ev$metrics <- ev$metrics[-1, ]
-    expect_true(finds(ev, "metrics must hold 12 pooled rows for each scored configuration"))
+    expect_true(finds(ev, "metrics must hold 18 pooled rows for each scored configuration"))
+
+    ev <- valid()
+    ev$metrics <- ev$metrics[ev$metrics$set != "train" | ev$metrics$.metric != "mae", ]
+    expect_true(finds(ev, "metrics must hold 18 pooled rows for each scored configuration, a cross-validated, a test and a training value of each metric"))
 
     ev <- valid()
     extra <- ev$metrics[1, ]
@@ -591,11 +615,36 @@ describe("table_findings()", {
 
   })
 
-  it("names a standard error on a test row", {
+  it("names a standard error on a test or training row", {
 
     ev <- valid()
     ev$metrics$std_err[ev$metrics$set == "test"][1] <- 0.1
-    expect_true(finds(ev, "standard error on a test-set row"))
+    expect_true(finds(ev, "standard error on a test-set or training-set row"))
+
+    ev <- valid()
+    ev$metrics$std_err[ev$metrics$set == "train"][1] <- 0.1
+    expect_true(finds(ev, "standard error on a test-set or training-set row"))
+
+  })
+
+  it("names a count on a cross-validated row, a negative count, and counts that differ within one reading", {
+
+    ev <- valid()
+    ev$metrics$n_bounded[ev$metrics$set == "cv"] <- 0L
+    expect_true(finds(ev, "metrics holds a count n_bounded on a cross-validated row"))
+
+    ev <- valid()
+    ev$metrics$n_bounded[ev$metrics$set == "test"] <- -1L
+    expect_true(finds(ev, "metrics holds a negative count n_bounded"))
+
+    ev <- valid()
+    ev$metrics$n_bounded[ev$metrics$set == "train"] <- c(1L, rep(0L, 5L))
+    expect_true(finds(ev, "metrics holds counts n_bounded that differ within one reading"))
+
+    ## One count on a reading's six rows, and NA, both pass
+    ev <- valid()
+    ev$metrics$n_bounded[ev$metrics$set == "train"] <- 2L
+    expect_identical(findings_of(ev), character(0))
 
   })
 
@@ -640,8 +689,8 @@ describe("table_findings()", {
     expect_true(finds(ev, "notes holds a configuration results does not"))
 
     ev <- valid()
-    ev$metrics$set[ev$metrics$set == "test"][1] <- "train"
-    expect_true(finds(ev, "set holds \"train\"; it takes \"cv\" or \"test\""))
+    ev$metrics$set[ev$metrics$set == "test"][1] <- "fit"
+    expect_true(finds(ev, "set holds \"fit\"; it takes \"cv\", \"test\", or \"train\""))
 
     ev <- valid()
     info <- ev$notes[ev$notes$type == "error", ]

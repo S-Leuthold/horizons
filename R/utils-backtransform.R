@@ -259,6 +259,41 @@ compute_original_scale_metrics <- function(truth, estimate) {
 
 }
 
+#' Score a set of predictions as the verbs store them
+#'
+#' @description
+#' The one scorer of every stored test-set and training-set reading:
+#' `evaluate()`'s, `fit()`'s and the ensemble's. The predictions arrive
+#' back-transformed and clamped to `outcome_range`; the response bound is
+#' applied to them as `predict()` applies it ([apply_response_bound()]), and
+#' the metrics are those of the bounded values, so a stored reading is a
+#' reading of what `predict()` delivers. Cross-validated readings are not
+#' scored here: the search ranks on them, clamped to `outcome_range` only.
+#'
+#' @param truth Numeric. The observed values, original scale.
+#' @param estimate Numeric. The predictions, back-transformed and clamped to
+#'   `outcome_range`.
+#' @param bound Single numeric, the response bound, or `NULL` when it is not
+#'   applied.
+#' @return List: `metrics` ([compute_original_scale_metrics()] of the
+#'   bounded predictions), `n_bounded` (the predictions the bound changed,
+#'   an integer, `NA` when `bound` is `NULL`), `pred` (the bounded
+#'   predictions) and `pred_unbounded` (`estimate`).
+#' @keywords internal
+#' @noRd
+score_set <- function(truth, estimate, bound = NULL) {
+
+  bounded <- apply_response_bound(estimate, bound)
+
+  list(
+    metrics        = compute_original_scale_metrics(truth, bounded$values),
+    n_bounded      = if (is.null(bound)) NA_integer_ else sum(bounded$over),
+    pred           = bounded$values,
+    pred_unbounded = estimate
+  )
+
+}
+
 #' Why a configuration's or member's test-set metrics are NA
 #'
 #' @param metrics The test set's table from [compute_original_scale_metrics()].

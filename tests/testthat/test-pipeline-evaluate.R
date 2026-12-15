@@ -47,7 +47,7 @@ mock_eval_row <- function(template, config_id, status, rpd = 1.5,
                                 value = 2, chosen = TRUE)
   )
 
-  new_slice(config_id, outcome, status, cv, tibble::tibble(.metric = names(metrics), .estimate = unname(metrics)),
+  new_slice(config_id, outcome, status, cv, hand_scores(metrics), hand_scores(metrics),
             candidates, list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
             notes = notes, runtime_secs = runtime, slot = "evaluation")
 
@@ -500,7 +500,7 @@ describe("evaluate() - success path", {
 
     expect_error(
       suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 2), seed = 42L)),
-      regexp = "must hold 12 pooled rows for each scored configuration", fixed = TRUE,
+      regexp = "must hold 18 pooled rows for each scored configuration", fixed = TRUE,
       class = "horizons_error_validation"
     )
 
@@ -1777,8 +1777,8 @@ describe("evaluate() - checkpointing", {
     ))
 
     expect_identical(ran, c("cfg_001", "cfg_002"))
-    expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by horizons 0.13.0 or",
-                      "earlier (will be re-evaluated)") %in% out)
+    expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by an earlier version",
+                      "of horizons (will be re-evaluated)") %in% out)
     expect_true(paste("\u2502  Dropped 1 checkpoint written in a later checkpoint format, by a later version of",
                       "horizons (will be re-evaluated)") %in% out)
 
@@ -1789,6 +1789,40 @@ describe("evaluate() - checkpointing", {
     ## Each written again in this version's format
     expect_identical(readRDS(file.path(ckpt, "cfg_001.rds"))$format, CHECKPOINT_FORMAT)
     expect_identical(readRDS(file.path(ckpt, "cfg_002.rds"))$format, CHECKPOINT_FORMAT)
+
+  })
+
+  it("names a file an earlier development build wrote, before the training rows, as an earlier format, and resumes its own", {
+
+    ck   <- ck_a()
+    ckpt <- file.path(ck$dir, "checkpoints")
+
+    ## cfg_001 as the development builds before the training rows and the
+    ## count wrote it, format 2; cfg_002 as this version wrote it
+    format_2 <- readRDS(file.path(ckpt, "cfg_001.rds"))
+    format_2$format <- 2L
+    format_2$slice$metrics <- format_2$slice$metrics[format_2$slice$metrics$set != "train",
+                                                     setdiff(names(format_2$slice$metrics), "n_bounded")]
+    saveRDS(format_2, file.path(ckpt, "cfg_001.rds"))
+
+    template <- ck$value$first$evaluation
+    ran      <- character(0)
+
+    local_mocked_bindings(evaluate_single_config = function(config_row, ...) {
+      ran <<- c(ran, config_row$config_id)
+      template_slice(template, config_row$config_id)
+    })
+
+    out <- utils::capture.output(again <- suppressWarnings(
+      evaluate(ck$value$obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = ck$dir, verbose = TRUE))
+    ))
+
+    expect_identical(ran, "cfg_001")
+    expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by an earlier version",
+                      "of horizons (will be re-evaluated)") %in% out)
+    expect_identical(again$evaluation$metrics[again$evaluation$metrics$config_id == "cfg_002", ],
+                     template$metrics[template$metrics$config_id == "cfg_002", ])
+    expect_identical(readRDS(file.path(ckpt, "cfg_001.rds"))$format, CHECKPOINT_FORMAT)
 
   })
 
@@ -3142,7 +3176,8 @@ describe("evaluate() - one checkpoint store (#42)", {
 
     ## This format's marker on a file without the configuration's tables
     expect_match(read_checkpoint_file(write(list(format = CHECKPOINT_FORMAT, slice = list())))$error,
-                 "marked as checkpoint format 2, but it holds no configuration's tables", fixed = TRUE)
+                 paste0("marked as checkpoint format ", CHECKPOINT_FORMAT, ", but it holds no configuration's tables"),
+                 fixed = TRUE)
 
   })
 

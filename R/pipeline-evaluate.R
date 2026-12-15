@@ -112,14 +112,18 @@
 #'   `"search_skipped"` (scored, its Bayesian search skipped because its best
 #'   grid RPD fell below `prune_threshold`), `"failed"` (see "Failed
 #'   configurations") or, on [fit()]'s cold start, `"not_evaluated"`.
-#' * `metrics`: twelve rows for each scored configuration, a
-#'   cross-validated (`set` `"cv"`) and a test-set (`"test"`) row for each
-#'   metric (`.metric`, `.estimate`), and none for one that was not. A
-#'   cross-validated row is the mean over the folds at the chosen
-#'   hyperparameters, with its standard error (`std_err`); a test-set row is
-#'   one reading, with none. A value that is not defined is a row with
-#'   `.estimate` `NA`. `group` is `NA` on every row: each reading is pooled
-#'   over the rows it was scored on.
+#' * `metrics`: eighteen rows for each scored configuration, a
+#'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
+#'   training-set (`"train"`) row for each metric (`.metric`, `.estimate`),
+#'   and none for one that was not. A cross-validated row is the mean over
+#'   the folds at the chosen hyperparameters, with its standard error
+#'   (`std_err`). A test-set row is one reading of the held-out test rows,
+#'   and a training-set row one reading of the training rows by the model
+#'   fitted on them at those hyperparameters, each with no standard error
+#'   and with `n_bounded`, the predictions the response bound changed (`NA`
+#'   on a cross-validated row, and where the bound was not applied). A value
+#'   that is not defined is a row with `.estimate` `NA`. `group` is `NA` on
+#'   every row: each reading is pooled over the rows it was scored on.
 #' * `params`: every tuned hyperparameter of every candidate the search
 #'   scored (`candidate`, `parameter`, and `value`, a double whatever the
 #'   parameter's type), with `chosen` `TRUE` on the candidate whose
@@ -168,12 +172,13 @@
 #' With `control_horizons(output_dir = )`, each config's results are
 #'   written to `<output_dir>/checkpoints/<config_id>.rds` as it finishes, and
 #'   a rerun into the same directory resumes from those files. A file holds
-#'   its checkpoint format (`CHECKPOINT_FORMAT`, 2 since 0.14.0), the
+#'   its checkpoint format (`CHECKPOINT_FORMAT`, 3 since 0.14.0), the
 #'   configuration's rows of the results tables, and the run's `scoring`
-#'   record. The format is read first: a file written by horizons 0.13.0 or
-#'   earlier (format 1, one result row with no format marker), or by a later
-#'   version in a later format, is dropped and its configuration evaluated
-#'   again, with a line in the progress tree. It raises
+#'   record. The format is read first: a file written in an earlier format,
+#'   by horizons 0.13.0 or earlier (one result row with no format marker) or
+#'   by an earlier development build of 0.14.0, or by a later version in a
+#'   later format, is dropped and its configuration evaluated again, with a
+#'   line in the progress tree. It raises
 #'   again the warnings the resumed configs raised when they ran, and
 #'   records them and their notes on the `log`, as a run from the start
 #'   would; another package's warnings stay in each configuration's `notes`.
@@ -2218,7 +2223,7 @@ load_eval_checkpoints <- function(output_dir, config_ids, scoring, collector, ca
   ## those that record less than this run cannot be checked against it.
   notes <- c(
     dropped(gated$n_earlier_format,
-            "written in an earlier checkpoint format, by horizons 0.13.0 or earlier (will be re-evaluated)"),
+            "written in an earlier checkpoint format, by an earlier version of horizons (will be re-evaluated)"),
     dropped(gated$n_later_format,
             "written in a later checkpoint format, by a later version of horizons (will be re-evaluated)"),
     dropped(gated$n_not_in_grid,

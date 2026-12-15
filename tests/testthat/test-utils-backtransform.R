@@ -292,3 +292,34 @@ describe("compute_original_scale_metrics()", {
   })
 
 })
+
+describe("score_set()", {
+
+  truth    <- c(1, 2, 3, 4, 5)
+  estimate <- c(1.1, 2.2, 7, 5, NA)
+
+  it("scores the estimates themselves, and counts nothing, with no bound", {
+
+    got <- score_set(truth, estimate)
+
+    expect_identical(got$metrics, compute_original_scale_metrics(truth, estimate))
+    expect_identical(got$n_bounded, NA_integer_)
+    expect_identical(got$pred, estimate)
+    expect_identical(got$pred_unbounded, estimate)
+
+  })
+
+  it("scores the predictions bounded as predict() bounds them, counting the values above the bound, and neither one at it nor an NA", {
+
+    got <- score_set(truth, estimate, bound = 5)
+
+    expect_identical(got$pred, c(1.1, 2.2, 5, 5, NA))
+    expect_identical(got$pred_unbounded, estimate)
+    expect_identical(got$n_bounded, 1L)
+    expect_identical(got$metrics, compute_original_scale_metrics(truth, c(1.1, 2.2, 5, 5, NA)))
+
+    expect_identical(score_set(truth[1:3], c(1, 2, 3), bound = 5)$n_bounded, 0L)
+
+  })
+
+})

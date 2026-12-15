@@ -475,10 +475,23 @@ set_cv_value <- function(tables, metric, value, ids = tables$results$config_id) 
 ## Reading a configuration's slice, or the results tables
 ## ---------------------------------------------------------------------------
 
+#' A set's scores as score_set() returns them, by hand: the value of each
+#' metric of METRICS, in that order (or named), and the count of predictions
+#' the response bound changed, `NA` when it was not applied.
+hand_scores <- function(values, n_bounded = NA_integer_) {
+
+  values <- if (is.null(names(values))) stats::setNames(values, names(METRICS)) else values
+
+  list(metrics   = tibble::tibble(.metric = names(METRICS), .estimate = unname(values[names(METRICS)])),
+       n_bounded = as.integer(n_bounded))
+
+}
+
 #' A scored configuration's slice built by hand: its test-set and
-#' cross-validated value of each metric of METRICS, in that order, and one
-#' chosen candidate holding `params`.
-hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry = 2)) {
+#' cross-validated value of each metric of METRICS, in that order, its
+#' training-set value (the test set's unless given), and one chosen
+#' candidate holding `params`.
+hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry = 2), train = test) {
 
   candidates <- list(
     candidates = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, iter = 0L,
@@ -490,7 +503,8 @@ hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry =
 
   new_slice(config_id, outcome, "success",
             cv         = tibble::tibble(.metric = names(METRICS), .estimate = cv, std_err = 0.05),
-            test       = tibble::tibble(.metric = names(METRICS), .estimate = test),
+            test       = hand_scores(test),
+            train      = hand_scores(train),
             candidates = candidates,
             ## the prune gate's reading as prune = FALSE writes it, and no
             ## Bayesian search
@@ -502,15 +516,17 @@ hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry =
 
 #' A member as fit_single_config() returns it, built by hand, for the tests
 #' that mock the members: its slice of the members' tables and its fitted
-#' parts. `test` and `cv` are named values of the metrics (a metric left out
-#' is `NA`), `cv_se` the cross-validated standard errors; `search` the
+#' parts. `test`, `train` and `cv` are named values of the metrics (a
+#' metric left out is `NA`), `cv_se` the cross-validated standard errors,
+#' and `n_bounded` the test and training sets' counts; `search` the
 #' member's `search` record, its re-tune off by default, so `params` holds
 #' the point kept and `candidates` nothing; a `start_grid_size` that is not
 #' `NA` gives it one candidate, chosen. `warnings` are its warnings' lines.
 #' A failed member has its `error`, `class` and `trace`, and no fitted parts.
 mock_member <- function(config_id, status = "success", outcome = "SOC",
                         test = c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
-                        cv = c(rmse = 0.45, rpd = 1.6), cv_se = c(rmse = 0.03, rpd = 0.1),
+                        train = test, cv = c(rmse = 0.45, rpd = 1.6), cv_se = c(rmse = 0.03, rpd = 0.1),
+                        n_bounded = c(test = NA_integer_, train = NA_integer_),
                         params = list(mtry = 2L), search = list(), cv_above_test = FALSE,
                         cv_above_test_reason = NA_character_, warnings = NULL, error = "mocked",
                         class = NA_character_, trace = NULL, workflow = "fitted workflow",
@@ -553,7 +569,8 @@ mock_member <- function(config_id, status = "success", outcome = "SOC",
   list(
     slice = new_slice(config_id, outcome, "success",
                       cv           = metric_rows(cv, cv_se),
-                      test         = metric_rows(test),
+                      test         = list(metrics = metric_rows(test), n_bounded = n_bounded[["test"]]),
+                      train        = list(metrics = metric_rows(train), n_bounded = n_bounded[["train"]]),
                       candidates   = candidates,
                       search       = search,
                       results      = list(cv_above_test = cv_above_test, cv_above_test_reason = cv_above_test_reason),

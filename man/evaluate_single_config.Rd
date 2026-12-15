@@ -159,7 +159,9 @@ The configuration's slice of the evaluation's results tables
 configuration still scored; and \code{runtime_secs}), \code{metrics} (the
 cross-validated mean of each metric of \code{METRICS} at the chosen
 hyperparameters, with its standard error, which \code{evaluate()} and \code{fit()}
-rank on, and the test-set value of each), \code{params} and \code{candidates}
+rank on, and the test-set and training-set value of each, the latter
+scored on the final fit's predictions of the training part it was
+fitted on), \code{params} and \code{candidates}
 (every candidate the search scored, with its tuned parameters and its
 cross-validated metrics, the one chosen marked \code{chosen}), \code{search}
 (\code{below_prune_threshold}, \code{NA} when \code{prune = FALSE}; \code{bayes_iter} and

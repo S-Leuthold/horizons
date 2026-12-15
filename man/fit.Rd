@@ -276,16 +276,19 @@ outcome column's name. They hold the members only, in rank order:
 \code{"failed"}: see "Members that fail"), its CV-above-test check
 (\code{cv_above_test} and \code{cv_above_test_reason}; see Value) and
 \code{runtime_secs}.
-\item \code{metrics}: twelve rows for each member that succeeded, a
-cross-validated (\code{set} \code{"cv"}) and a test-set (\code{"test"}) row for each
-metric, and none for one that failed. A member's cross-validated rows
-are read from its out-of-fold predictions (\code{models$cv_predictions}) at
-the hyperparameters it kept: each metric's mean over the folds, with its
-standard error (\code{std_err}), \code{NA} unless it could be computed on every
-fold. They can differ from the re-tune's own reading of the same
-candidate in \code{candidates}, since the out-of-fold fits draw their own
-seeds. A test-set row is one reading of the held-out test rows, with no
-standard error. \code{group} is \code{NA} on every row.
+\item \code{metrics}: eighteen rows for each member that succeeded, a
+cross-validated (\code{set} \code{"cv"}), a test-set (\code{"test"}) and a
+training-set (\code{"train"}) row for each metric, and none for one that
+failed. A member's cross-validated rows are read from its out-of-fold
+predictions (\code{models$cv_predictions}) at the hyperparameters it kept:
+each metric's mean over the folds, with its standard error (\code{std_err}),
+\code{NA} unless it could be computed on every fold. They can differ from the
+re-tune's own reading of the same candidate in \code{candidates}, since the
+out-of-fold fits draw their own seeds. A test-set row is one reading of
+the held-out test rows, and a training-set row one reading of the rows
+the member's final model was fitted on, by that model, each with no
+standard error and with \code{n_bounded}, the predictions the response bound
+changed (\code{NA} where it was not applied). \code{group} is \code{NA} on every row.
 \item \code{params} and \code{candidates}: with the re-tune on (and on a cold start),
 every candidate the member's search scored, with its tuned parameters
 (\code{params}) and its cross-validated metrics (\code{candidates}), the one kept

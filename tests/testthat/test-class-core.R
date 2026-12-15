@@ -2327,7 +2327,7 @@ test_that("validate_horizons_eval refuses a broken table through table_findings(
   short$evaluation$metrics <- short$evaluation$metrics[short$evaluation$metrics$config_id == "cfg_a", ]
 
   err <- expect_error(suppressMessages(validate_horizons_eval(short)), class = "horizons_error_validation")
-  expect_true(any(grepl("metrics must hold 12 pooled rows for each scored configuration", err$findings, fixed = TRUE)))
+  expect_true(any(grepl("metrics must hold 18 pooled rows for each scored configuration", err$findings, fixed = TRUE)))
   expect_identical(err$findings, table_findings(short$evaluation, c("cfg_a", "cfg_b"), "SOC", slot = "evaluation"))
 
   valid <- make_valid_eval()
@@ -2736,7 +2736,7 @@ test_that("validate_horizons_fit requires every metric of each member in metrics
     obj$models$metrics <- obj$models$metrics[!(obj$models$metrics$config_id == "cfg_a" &
                                                  obj$models$metrics$.metric == metric), ]
     expect_error(suppressMessages(validate_horizons_fit(obj)),
-                 "metrics must hold 12 pooled rows for each scored configuration",
+                 "metrics must hold 18 pooled rows for each scored configuration",
                  fixed = TRUE, class = "horizons_error_validation", info = metric)
 
   }
@@ -3936,7 +3936,7 @@ describe("the class validators' new checks (#234)", {
     obj <- make_valid_eval()
     m   <- obj$evaluation$metrics
     obj$evaluation$metrics <- m[!(m$config_id == "cfg_b" & m$set == "cv" & m$.metric == "rpd"), ]
-    expect_true(any(grepl("metrics must hold 12 pooled rows for each scored configuration",
+    expect_true(any(grepl("metrics must hold 18 pooled rows for each scored configuration",
                           finding_of(validate_horizons_eval(obj)), fixed = TRUE)))
 
     ## No configuration has the ranking metric: the evaluation is returned,

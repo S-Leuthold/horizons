@@ -456,7 +456,7 @@ describe("evaluate() rebuilt by hand", {
 
   })
 
-  it("fits the chosen count on the training rows and scores the test rows as their definitions give", {
+  it("fits the chosen count on the training rows and scores the test rows, and the training rows, as their definitions give", {
 
     skip_unless_slow_tier()
 
@@ -484,11 +484,21 @@ describe("evaluate() rebuilt by hand", {
         x_new  <- scores(x_new)
       }
 
-      pred <- as.numeric(back(plsr_hand_predict(plsr_hand_fit(x_fit, forward(parts$train$SOC), k), x_new, k)))
-      want <- hand_metrics(parts$test$SOC, pred)
-      got  <- unlist(res[, names(want)])
+      model <- plsr_hand_fit(x_fit, forward(parts$train$SOC), k)
+      pred  <- as.numeric(back(plsr_hand_predict(model, x_new, k)))
+      want  <- hand_metrics(parts$test$SOC, pred)
+      got   <- unlist(res[, names(want)])
 
       expect_lt(max(abs(got - want)), 1e-8, label = id)
+
+      ## The training rows, by the model fitted on them
+      fitted     <- as.numeric(back(plsr_hand_predict(model, x_fit, k)))
+      want_train <- hand_metrics(parts$train$SOC, fitted)
+      got_train  <- vapply(names(want_train), function(m) {
+        metric_of(ref$evaluated$evaluation, m, "train", id)
+      }, numeric(1))
+
+      expect_lt(max(abs(got_train - want_train)), 1e-8, label = paste(id, "train"))
 
     }
 
@@ -609,7 +619,7 @@ describe("fit() rebuilt by hand", {
 
   })
 
-  it("fits each member on the fit rows and scores the test rows as their definitions give", {
+  it("fits each member on the fit rows and scores the test rows, and the fit rows, as their definitions give", {
 
     skip_unless_slow_tier()
 
@@ -628,6 +638,12 @@ describe("fit() rebuilt by hand", {
       got  <- vapply(names(want), function(m) metric_of(fitted$models, m, "test", id), numeric(1))
 
       expect_lt(max(abs(got - want)), 1e-8, label = id)
+
+      ## The fit rows, every one, by the member's model
+      want_train <- hand_metrics(parts$fit_rows$SOC, member$predict(parts$fit_rows$sample_id))
+      got_train  <- vapply(names(want_train), function(m) metric_of(fitted$models, m, "train", id), numeric(1))
+
+      expect_lt(max(abs(got_train - want_train)), 1e-8, label = paste(id, "train"))
 
     }
 

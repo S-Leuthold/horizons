@@ -658,7 +658,7 @@ compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
   ## The chosen hyperparameters as fit() reads them, one point a configuration
   chosen <- function(ev) lapply(stats::setNames(config_ids, config_ids), function(id) horizons:::params_point(ev$params, id))
   m <- e$metrics; mr <- er$metrics
-  check(sprintf("%s: status, the twelve metrics and the chosen hyperparameters identical to the sequential run", A),
+  check(sprintf("%s: status, the eighteen metrics and the chosen hyperparameters identical to the sequential run", A),
         identical(r$status, rr$status) && identical(m, mr) && identical(chosen(e), chosen(er)),
         if (identical(dim(m), dim(mr))) {
           sprintf("max |difference| in the metrics %.3g", max(c(0, abs(m$.estimate - mr$.estimate)), na.rm = TRUE))

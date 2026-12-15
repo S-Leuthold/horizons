@@ -381,6 +381,22 @@ describe("fit_single_config() - the test-set metrics rows", {
 
   })
 
+  it("score the fit rows as the test rows, from the stored workflow's predictions of every one of them", {
+
+    shared   <- fsc()
+    slice    <- shared$result$slice
+    fit_rows <- rsample::training(shared$setup$split_F)
+    preds    <- stats::predict(shared$result$workflow, new_data = fit_rows)$.pred
+    want     <- compute_original_scale_metrics(fit_rows$SOC, back_transform_predictions(preds, "none"))
+
+    train <- slice$metrics[slice$metrics$set == "train", ]
+    expect_identical(train$.metric, names(METRICS))
+    expect_identical(train$.estimate, want$.estimate)
+    expect_true(all(is.na(train$std_err)))
+    expect_identical(unique(want$n), nrow(fit_rows))
+
+  })
+
 })
 
 
@@ -437,6 +453,18 @@ describe("fit_single_config() - log transformation", {
     preds <- back_transform_predictions(preds, "log")
 
     expect_equal(metric_of(result$slice, "rmse"), yardstick::rmse_vec(test_data$SOC, preds))
+
+  })
+
+  it("scores every fit row, from the stored workflow's back-transformed predictions of them", {
+
+    fit_rows <- rsample::training(setup$split_F)
+    preds    <- back_transform_predictions(stats::predict(result$workflow, new_data = fit_rows)$.pred, "log")
+    want     <- compute_original_scale_metrics(fit_rows$SOC, preds)
+
+    expect_identical(unique(want$n), nrow(fit_rows))
+    expect_identical(test_rows_of(result$slice)$.metric, want$.metric)
+    expect_equal(result$slice$metrics$.estimate[result$slice$metrics$set == "train"], want$.estimate)
 
   })
 

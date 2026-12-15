@@ -28,13 +28,15 @@
 #'   `EVAL_STATUSES` for a configuration, `MEMBER_STATUSES` for a member) and
 #'   `runtime_secs`; a member's also `cv_above_test` and
 #'   `cv_above_test_reason`, after `status`.
-#' * `metrics`: twelve rows per scored unit (a configuration with status
+#' * `metrics`: eighteen rows per scored unit (a configuration with status
 #'   `"success"` or `"search_skipped"`, a member with status `"success"`), a
-#'   cross-validated and a test-set row per metric of `METRICS`, and none
-#'   for any other: `set` (one of `METRIC_SETS`), `group`, `.metric`,
-#'   `.estimate`, and `std_err`, the cross-validated mean's standard error
-#'   (`NA` on a test row). A value that is not defined is a row with
-#'   `.estimate` `NA`.
+#'   cross-validated, a test-set and a training-set row per metric of
+#'   `METRICS`, and none for any other: `set` (one of `METRIC_SETS`),
+#'   `group`, `.metric`, `.estimate`, `std_err`, the cross-validated mean's
+#'   standard error (`NA` on a test or training row), and `n_bounded`, the
+#'   predictions the response bound changed in that reading (`NA` on a
+#'   cross-validated row, and where the bound was not applied). A value that
+#'   is not defined is a row with `.estimate` `NA`.
 #' * `params`: the tuned hyperparameters, one row per candidate and
 #'   parameter of a scored unit: `candidate`, `parameter`, `value` (a
 #'   double, whatever the parameter's type) and `chosen` (`TRUE` on the
@@ -73,7 +75,7 @@ empty_tables <- function(slot) {
   shared <- list(
     results    = c(key, list(status = character(0), runtime_secs = double(0))),
     metrics    = c(key, list(set = character(0), group = character(0), .metric = character(0),
-                             .estimate = double(0), std_err = double(0))),
+                             .estimate = double(0), std_err = double(0), n_bounded = integer(0))),
     params     = c(key, list(candidate = integer(0), parameter = character(0), value = double(0),
                              chosen = logical(0))),
     search     = c(key, list(bayes_iter = integer(0), bayes_stop = character(0))),
@@ -138,8 +140,9 @@ bind_slices <- function(slices, slot) {
 #' @param cv Tibble with `.metric`, `.estimate` and `std_err`: the
 #'   cross-validated readings at the chosen hyperparameters
 #'   ([chosen_cv_rows()] for a configuration; a member's out-of-fold pass).
-#' @param test Tibble with `.metric` and `.estimate`: the test set's scores
-#'   ([compute_original_scale_metrics()]).
+#' @param test,train The test set's and the training rows' scores
+#'   ([score_set()]): `metrics`, with `.metric` and `.estimate`, and
+#'   `n_bounded`.
 #' @param candidates List with `candidates` and `params`, from
 #'   [candidate_tables()], or for a member whose search did not run from
 #'   [point_tables()].
@@ -154,33 +157,46 @@ bind_slices <- function(slices, slot) {
 #' @param runtime_secs Numeric(1).
 #' @param slot Character(1). One of `RESULTS_SLOTS`.
 #' @return Named list of the six tables: one `results` and one `search` row,
-#'   the twelve `metrics` rows (cross-validated, then test, each in
-#'   `METRICS`' order; a metric with no value is a row with `.estimate`
-#'   `NA`), and the candidates' rows.
+#'   the eighteen `metrics` rows (cross-validated, then test, then training,
+#'   each in `METRICS`' order; a metric with no value is a row with
+#'   `.estimate` `NA`), and the candidates' rows.
 #' @keywords internal
 #' @noRd
-new_slice <- function(config_id, outcome, status, cv, test, candidates, search, results = list(), notes = NULL,
-                      runtime_secs = NA_real_, slot) {
+new_slice <- function(config_id, outcome, status, cv, test, train, candidates, search, results = list(),
+                      notes = NULL, runtime_secs = NA_real_, slot) {
 
   slice   <- empty_tables(slot)
   metrics <- names(METRICS)
-  cv      <- cv[match(metrics, cv$.metric), , drop = FALSE]
-  test    <- test[match(metrics, test$.metric), , drop = FALSE]
   key     <- list(config_id = config_id, outcome = outcome)
 
   slice$results <- table_row(slice$results, c(key, list(status = status), results,
                                                list(runtime_secs = runtime_secs)))
 
-  slice$metrics <- dplyr::bind_rows(slice$metrics, tibble::tibble(
-    config_id = config_id,
-    outcome   = outcome,
-    set       = rep(METRIC_SETS, each = length(metrics)),
-    group     = NA_character_,
-    .metric   = rep(metrics, length(METRIC_SETS)),
-    .estimate = as.double(c(cv$.estimate, test$.estimate)),
-    ### A test-set value is one reading, with no standard error
-    std_err   = as.double(c(cv$std_err, rep(NA_real_, length(metrics))))
-  ))
+  ## Each set's six readings in METRICS' order. A test-set or training-set
+  ## value is one reading, with no standard error, and records how many
+  ## predictions the response bound changed; a cross-validated one is not
+  ## bounded, so it has no count.
+  scores <- list(cv    = list(metrics = cv, n_bounded = NA_integer_),
+                 test  = test,
+                 train = train)
+
+  slice$metrics <- dplyr::bind_rows(c(list(slice$metrics), lapply(METRIC_SETS, function(name) {
+
+    got     <- scores[[name]]$metrics[match(metrics, scores[[name]]$metrics$.metric), , drop = FALSE]
+    std_err <- if (name == "cv") as.double(got$std_err) else NA_real_
+
+    tibble::tibble(
+      config_id = config_id,
+      outcome   = outcome,
+      set       = name,
+      group     = NA_character_,
+      .metric   = metrics,
+      .estimate = as.double(got$.estimate),
+      std_err   = std_err,
+      n_bounded = as.integer(scores[[name]]$n_bounded)
+    )
+
+  })))
 
   slice$params     <- dplyr::bind_rows(slice$params, candidates$params)
   slice$candidates <- dplyr::bind_rows(slice$candidates, candidates$candidates)
@@ -656,8 +672,10 @@ slice_failure <- function(slice) {
 #'   `.metric`, its `set` one of `METRIC_SETS` and `.metric` one of
 #'   `names(METRICS)`; among the pooled rows (`group` `NA`) each scored unit
 #'   (a configuration with status `"success"` or `"search_skipped"`, a member
-#'   with status `"success"`) has each set and metric once, twelve rows, and
-#'   no other unit has any; a test row has no standard error;
+#'   with status `"success"`) has each set and metric once, eighteen rows,
+#'   and no other unit has any; a test or training row has no standard
+#'   error; `n_bounded` is `NA` on every cross-validated row, never negative,
+#'   and one value on the rows of one reading;
 #' * `params` is unique on `config_id`, `outcome`, `candidate` and
 #'   `parameter`, and holds scored units' only;
 #' * `search` has one row per unit, its `bayes_stop` one of `BAYES_STOPS` or
@@ -821,15 +839,33 @@ table_findings <- function(tables, config_ids, outcome, slot) {
     extra <- setdiff(names(counts)[counts > 0], scored)
 
     if (length(short) > 0) {
-      found("{.field metrics} must hold {n_want} pooled rows for each scored configuration, a cross-validated and a test value of each metric; {.val {short}} {?does/do} not")
+      found("{.field metrics} must hold {n_want} pooled rows for each scored configuration, a cross-validated, a test and a training value of each metric; {.val {short}} {?does/do} not")
     }
 
     if (length(extra) > 0) {
       found("{.field metrics} holds rows of {.val {extra}}, which {?was/were} not scored")
     }
 
-    if (any(!is.na(m$std_err[m$set %in% "test"]))) {
-      found("{.field metrics} holds a standard error on a test-set row, which is one reading")
+    if (any(!is.na(m$std_err[m$set %in% c("test", "train")]))) {
+      found("{.field metrics} holds a standard error on a test-set or training-set row, which is one reading")
+    }
+
+    ## The count of predictions the response bound changed: a reading's,
+    ## one value on each of its rows; a cross-validated reading is never
+    ## bounded
+    if (any(!is.na(m$n_bounded[m$set %in% "cv"]))) {
+      found("{.field metrics} holds a count {.field n_bounded} on a cross-validated row, which the response bound never reaches")
+    }
+
+    if (any(m$n_bounded < 0L, na.rm = TRUE)) {
+      found("{.field metrics} holds a negative count {.field n_bounded}")
+    }
+
+    reading <- paste(m$config_id, m$outcome, m$set, m$group, sep = "\r")
+    counts  <- tapply(m$n_bounded, reading, function(n) length(unique(n)))
+
+    if (any(counts > 1L)) {
+      found("{.field metrics} holds counts {.field n_bounded} that differ within one reading (by configuration, outcome, set and group)")
     }
 
   }

@@ -89,10 +89,10 @@ describe("evaluate_single_config() - success path", {
     expect_identical(result$results$status, "success")
     expect_true(result$results$runtime_secs > 0)
 
-    ## Twelve readings, the six metrics cross-validated then on the test set,
-    ## every one of them a value here
-    expect_identical(result$metrics$set, rep(c("cv", "test"), each = 6L))
-    expect_identical(result$metrics$.metric, rep(names(METRICS), 2L))
+    ## Eighteen readings, the six metrics cross-validated, then on the test
+    ## set, then on the training part, every one of them a value here
+    expect_identical(result$metrics$set, rep(c("cv", "test", "train"), each = 6L))
+    expect_identical(result$metrics$.metric, rep(names(METRICS), 3L))
     expect_false(anyNA(result$metrics$.estimate))
 
     ## A clean run has no error and no warning to record
