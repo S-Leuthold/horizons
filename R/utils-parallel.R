@@ -428,11 +428,10 @@ resume_hint <- function(results, output_dir) {
 #' How many units a stop's results hold
 #'
 #' @description
-#' A stop carries the verb's results so far: `fit()`'s members table, one
-#' row per member, or `evaluate()`'s tables, whose `results` holds one row
-#' per configuration. The one place the two shapes are told apart.
+#' A stop carries the verb's results tables so far, `evaluate()`'s or
+#' `fit()`'s, whose `results` holds one row per configuration or member.
 #'
-#' @param results A data frame, a list of tables with `results`, or `NULL`.
+#' @param results The results tables ([bind_slices()]), or `NULL`.
 #' @return Integer(1): the units finished; 0 for `NULL`.
 #' @keywords internal
 #' @noRd
@@ -440,7 +439,7 @@ n_finished <- function(results) {
 
   if (is.null(results)) return(0L)
 
-  nrow(if (is.data.frame(results)) results else results$results)
+  nrow(results$results)
 
 }
 

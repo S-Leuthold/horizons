@@ -1606,34 +1606,17 @@ make_valid_fit <- function() {
 
   obj <- make_valid_eval()
 
-  ## The members' flat table
-  results <- tibble::tibble(
-    config_id = c("cfg_a", "cfg_b"),
-    status    = c("success", "success"),
-    rmse      = c(1.0, 2.0),  rrmse = c(0.1, 0.2),
-    rsq_trad  = c(0.9, 0.8),  ccc   = c(0.9, 0.8),
-    rpd       = c(2.0, 1.5),  mae   = c(0.8, 1.1),
-    ## cross-validated means at the selected hyperparameters (#50)
-    cv_rmse   = c(1.1, 2.1),  cv_rrmse = c(0.11, 0.21),
-    cv_rsq_trad = c(0.88, 0.78), cv_ccc = c(0.88, 0.78),
-    cv_rpd    = c(1.9, 1.4),  cv_mae   = c(0.9, 1.2),
-    class     = NA_character_,
-    ## the prune gate's reading, as prune = FALSE writes it
-    below_prune_threshold = NA,
-    prune_threshold       = NA_real_,
-    ## the Bayesian search's record, as a run without one writes it
-    bayes_iter            = NA_integer_,
-    bayes_stop            = NA_character_,
-    ## the settings evaluate() stamps on every row
-    settings  = rep(list(eval_settings(
-      cv_folds = 5L, grid_size = 10L, bayesian_iter = 15L,
-      prune = FALSE, prune_threshold = NA_real_, seed = 42L, seed_rule = SEED_RULE,
-      sg_window = DEFAULT_SG_WINDOW, pca_threshold = DEFAULT_PCA_THRESHOLD,
-      outcome_range = DEFAULT_OUTCOME_RANGE, response_threshold = NA_real_
-    )), 2)
+  ## The members' tables: two members that kept evaluate()'s point, with
+  ## their test-set and cross-validated value of each metric
+  metrics <- function(values) stats::setNames(values, names(METRICS))
+  members <- list(
+    mock_member("cfg_a", test = metrics(c(1.0, 0.1, 0.9, 0.9, 2.0, 0.8)),
+                cv = metrics(c(1.1, 0.11, 0.88, 0.88, 1.9, 0.9)), cv_se = metrics(rep(0.05, 6))),
+    mock_member("cfg_b", test = metrics(c(2.0, 0.2, 0.8, 0.8, 1.5, 1.1)),
+                cv = metrics(c(2.1, 0.21, 0.78, 0.78, 1.4, 1.2)), cv_se = metrics(rep(0.05, 6)))
   )
 
-  obj$models <- list(
+  obj$models <- c(list(
     workflows         = list(cfg_a = structure(list(), class = "workflow"),
                              cfg_b = structure(list(), class = "workflow")),
     n_models          = 2L,
@@ -1641,8 +1624,8 @@ make_valid_fit <- function() {
     metric            = "rpd",
     predictor_schema  = c("4000", "3999", "3998"),
     response_bound    = 45.2,
-    cv_predictions    = tibble::tibble(),
-    results           = results,
+    cv_predictions    = tibble::tibble()
+  ), bind_slices(lapply(members, `[[`, "slice"), "models"), list(
     uq                = list(cfg_a = list(quantile_model = 1, scores = seq(-1, 1, length.out = 10),
                                           level_default = 0.9)),
     ad                = list(cfg_a = list(form = "full", centroid = c(f1 = 0), cov_matrix = matrix(1),
@@ -1655,7 +1638,7 @@ make_valid_fit <- function() {
     control           = NULL,
     timestamp         = Sys.time(),
     runtime_secs      = 30.1
-  )
+  ))
 
   class(obj) <- c("horizons_fit", "horizons_eval", "horizons_data", "list")
   obj
@@ -2397,10 +2380,9 @@ test_that("both validators refuse results holding rsq in place of rsq_trad, and 
   expect_true(any(grepl(".metric holds \"rsq\"", err$findings, fixed = TRUE)))
 
   old_fit <- make_valid_fit()
-  names(old_fit$models$results) <- sub("^rsq_trad$", "rsq", names(old_fit$models$results))
-  expect_error(suppressMessages(validate_horizons_fit(old_fit)),
-               "and a column per metric (rmse, rrmse, rsq_trad, ccc, rpd, mae)",
-               fixed = TRUE, class = "horizons_error_validation")
+  old_fit$models$metrics$.metric[old_fit$models$metrics$.metric == "rsq_trad"] <- "rsq"
+  err <- expect_error(suppressMessages(validate_horizons_fit(old_fit)), class = "horizons_error_validation")
+  expect_true(any(grepl(".metric holds \"rsq\"", err$findings, fixed = TRUE)))
 
   ## rsq is no metric of the set; rsq_trad ranks like any other
   ev  <- make_valid_eval()
@@ -2459,43 +2441,41 @@ test_that("validate_horizons_fit passes a well-formed models slot", {
 
 })
 
-test_that("validate_horizons_fit refuses a results column of the wrong type, naming each (#203)", {
+test_that("validate_horizons_fit refuses a broken members table through table_findings(), and a workflow whose member did not succeed", {
 
-  ## A member that lacks a field records a typed NA, so a wrong default
-  ## shows only on fits where a member failed
+  ## A column of another type than the members' tables hold, named by the
+  ## same check the evaluation's tables are held to
   obj <- make_valid_fit()
   obj$models$results$cv_above_test   <- c(FALSE, NA_integer_)
-  obj$models$results$start_grid_size <- c(9, NA_real_)
-  obj$models$results$config_id       <- c(1, 2)
-  obj$models$results$retune_moved    <- c("FALSE", NA)
+  obj$models$search$start_grid_size <- c(9, NA_real_)
 
-  for (col in c("cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")) {
-    obj$models$results[[col]] <- c(1L, NA_integer_)
+  err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
+
+  role_map <- obj$data$role_map
+  expect_identical(err$findings, table_findings(obj$models, obj$config$configs$config_id,
+                                                role_map$variable[role_map$role == "outcome"], slot = "models"))
+  expect_true(any(startsWith(err$findings, "results must have exactly the columns")))
+  expect_true(any(startsWith(err$findings, "search must have exactly the columns")))
+
+  ## A member's own rule: a status the members do not take
+  obj <- make_valid_fit()
+  obj$models$results$status[2] <- "search_skipped"
+  err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
+  expect_true(any(grepl("status holds \"search_skipped\"", err$findings, fixed = TRUE)))
+
+  ## A fitted workflow is a member that succeeded
+  obj <- make_valid_fit()
+  failed <- mock_member("cfg_b", status = "failed")$slice
+  for (name in RESULTS_TABLES) {
+    obj$models[[name]] <- dplyr::bind_rows(obj$models[[name]][obj$models[[name]]$config_id != "cfg_b", ],
+                                           failed[[name]])
   }
+  err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
+  expect_identical(err$findings,
+                   "workflows holds a member without status \"success\" in results: \"cfg_b\"")
 
-  err <- expect_error(suppressMessages(validate_horizons_fit(obj)),
-                      class = "horizons_error_validation")
-
-  msg <- conditionMessage(err)
-  expect_match(msg, "cv_above_test is integer, not logical", fixed = TRUE)
-  expect_match(msg, "start_grid_size is double, not integer", fixed = TRUE)
-  expect_match(msg, "config_id is double, not character", fixed = TRUE)
-  expect_match(msg, "retune_moved is character, not logical", fixed = TRUE)
-
-  for (col in c("cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")) {
-    expect_match(msg, paste0(col, " is integer, not double"), fixed = TRUE, info = col)
-  }
-
-  ## The same columns with the types fit() writes pass
-  obj$models$results$cv_above_test   <- c(FALSE, NA)
-  obj$models$results$start_grid_size <- c(9L, NA_integer_)
-  obj$models$results$config_id       <- c("cfg_a", "cfg_b")
-  obj$models$results$retune_moved    <- c(FALSE, NA)
-
-  for (col in c("cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")) {
-    obj$models$results[[col]] <- c(1.1, NA_real_)
-  }
-
+  ## The tables fit() writes pass
+  obj <- make_valid_fit()
   expect_identical(validate_horizons_fit(obj), obj)
 
 })
@@ -2746,17 +2726,17 @@ test_that("validate_horizons_fit rejects a uq or ad slot that is not a named lis
 
 })
 
-test_that("validate_horizons_fit requires every metric in results and an rsplit split", {
+test_that("validate_horizons_fit requires every metric of each member in metrics and an rsplit split", {
 
   ## The fit slot's own copies, not the evaluation's: a broken models slot
   ## must not pass while evaluation stays clean
   for (metric in names(METRICS)) {
 
     obj <- make_valid_fit()
-    obj$models$results[[metric]] <- NULL
+    obj$models$metrics <- obj$models$metrics[!(obj$models$metrics$config_id == "cfg_a" &
+                                                 obj$models$metrics$.metric == metric), ]
     expect_error(suppressMessages(validate_horizons_fit(obj)),
-                 paste0("results must be a data frame with config_id, status, and a column per metric (",
-                        paste(names(METRICS), collapse = ", "), ")"),
+                 "metrics must hold 12 pooled rows for each scored configuration",
                  fixed = TRUE, class = "horizons_error_validation", info = metric)
 
   }
@@ -3290,13 +3270,24 @@ models_section <- function(out, heading) {
 ## lowest test RMSE, so a best-of-N on the test rows would name it instead.
 make_fit_with_lower_test_rival <- function() {
 
-  fx    <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
+  ## No intervals, which the tests that read them add (with_two_uq_bundles())
+  fx    <- make_valid_fit()
+  fx$models$uq <- NULL
   rival <- setdiff(fx$models$results$config_id, fx$models$best_config)[1]
+  test  <- fx$models$metrics$set == "test" & fx$models$metrics$.metric == "rmse"
 
-  fx$models$results$rmse[fx$models$results$config_id == rival] <-
-    min(fx$models$results$rmse) - 0.5
+  fx$models$metrics$.estimate[test & fx$models$metrics$config_id == rival] <-
+    min(fx$models$metrics$.estimate[test]) - 0.5
 
   list(fit = fx, rival = rival)
+
+}
+
+## The selected member's value of a metric in a set of `models$metrics`, or
+## its standard error
+best_value <- function(fx, metric, set = "test", column = ".estimate") {
+
+  unname(metric_values(fx$models, set, metric, column)[fx$models$best_config])
 
 }
 
@@ -3306,15 +3297,14 @@ test_that("print() reports models$best_config, not the lowest test RMSE", {
   ## Arrange
   case     <- make_fit_with_lower_test_rival()
   fx       <- case$fit
-  best_row <- fx$models$results[fx$models$results$config_id == fx$models$best_config, ]
 
   ## Act
   section <- models_section(utils::capture.output(print(fx)), "Models")
 
   ## Assert
   expect_true(any(grepl(paste0("CV-selected: ", fx$models$best_config,
-                               " — test RMSE = ", round(best_row$rmse, 3),
-                               ", RPD = ", round(best_row$rpd, 2)),
+                               " — test RMSE = ", round(best_value(fx, "rmse"), 3),
+                               ", RPD = ", round(best_value(fx, "rpd"), 2)),
                         section, fixed = TRUE)))
   expect_false(any(grepl(case$rival, section, fixed = TRUE)))
   expect_false(any(grepl("Best test", section, fixed = TRUE)))
@@ -3344,7 +3334,6 @@ test_that("summary() reports models$best_config, its test and CV metrics, and it
   ## Arrange
   case     <- make_fit_with_lower_test_rival()
   fx       <- with_two_uq_bundles(case)
-  best_row <- fx$models$results[fx$models$results$config_id == fx$models$best_config, ]
 
   ## Act
   section <- models_section(utils::capture.output(summary(fx)), "Models (fit)")
@@ -3354,11 +3343,11 @@ test_that("summary() reports models$best_config, its test and CV metrics, and it
   expect_length(at, 1)
   expect_identical(
     section[at + 1:2],
-    c(paste0("   │     ├─ Test RMSE = ", round(best_row$rmse, 3),
-             ", RPD = ", round(best_row$rpd, 2),
-             ", R² = ", round(best_row$rsq_trad, 3)),
-      paste0("   │     └─ CV RMSE = ", round(best_row$cv_rmse_mean, 3),
-             " ± ", round(best_row$cv_rmse_se, 3)))
+    c(paste0("   │     ├─ Test RMSE = ", round(best_value(fx, "rmse"), 3),
+             ", RPD = ", round(best_value(fx, "rpd"), 2),
+             ", R² = ", round(best_value(fx, "rsq_trad"), 3)),
+      paste0("   │     └─ CV RMSE = ", round(best_value(fx, "rmse", "cv"), 3),
+             " ± ", round(best_value(fx, "rmse", "cv", "std_err"), 3)))
   )
   ## Measured coverage beside nominal, through the one formatter every
   ## place that reports intervals uses (its wording is tested with it)
@@ -4177,8 +4166,8 @@ describe("the class validators' new checks (#234)", {
       findings, fixed = TRUE)))
 
     obj <- make_valid_fit()
-    obj$models$results$status[1]     <- "search_skipped"
-    obj$models$results$bayes_stop[1] <- "failed"
+    obj$models$results$status[1]    <- "search_skipped"
+    obj$models$search$bayes_stop[1] <- "failed"
     findings <- finding_of(validate_horizons_fit(obj))
     expect_true(any(grepl("status holds \"search_skipped\"; it takes \"success\" or \"failed\"", findings,
                           fixed = TRUE)))
@@ -4193,7 +4182,7 @@ describe("the class validators' new checks (#234)", {
 
   })
 
-  it("require the failure class column on the evaluation's notes and the members' results", {
+  it("require the failure class column on the evaluation's notes and the members' notes", {
 
     obj <- make_valid_fit()
     obj$evaluation$notes$class <- NULL
@@ -4201,8 +4190,8 @@ describe("the class validators' new checks (#234)", {
                           fixed = TRUE)))
 
     obj <- make_valid_fit()
-    obj$models$results$class <- NULL
-    expect_true(any(grepl("results has no class column for its members' failures",
+    obj$models$notes$class <- NULL
+    expect_true(any(grepl("notes must have exactly the columns",
                           finding_of(validate_horizons_fit(obj)), fixed = TRUE)))
 
   })

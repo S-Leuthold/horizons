@@ -144,8 +144,8 @@ NONTRIVIAL_RMSE_SHARE <- 0.9
 #' and a cross-validated RMSE under NONTRIVIAL_RMSE_SHARE of the standard
 #' deviation of the outcome on the training rows: it beats predicting their
 #' mean by a tenth of that standard deviation, which a fit to noise does not.
-#' A fit's results hold no cross-validated CCC, so for a fit the folds'
-#' condition is that its out-of-fold predictions vary within every fold.
+#' For a fit the folds' condition is also that its out-of-fold predictions
+#' vary within every fold.
 #'
 #' @param x A `horizons_eval` or a `horizons_fit` with at least one success.
 #'
@@ -165,9 +165,9 @@ expect_fits_nontrivial <- function(x) {
     folds <- vapply(res$config_id, function(id) {
       own <- oof[oof$config_id == id, ]
       nrow(own) > 0 && isTRUE(all(tapply(own$.pred, own$.fold, stats::sd) > 0))
-    }, logical(1))
-    cv_rmse  <- res$cv_rmse_mean
-    test_ccc <- res$ccc
+    }, logical(1)) & !is.na(metric_values(x$models, "cv", "ccc"))
+    cv_rmse  <- unname(metric_values(x$models, "cv", "rmse"))
+    test_ccc <- unname(metric_values(x$models, "test", "ccc"))
 
   } else {
 

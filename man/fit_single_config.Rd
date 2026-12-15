@@ -167,37 +167,49 @@ built them, shaped as \code{\link[=evaluate_single_config]{evaluate_single_confi
 (default) builds them here, with the same code.}
 }
 \value{
-List with fields: config_id, status, cv_above_test (\code{NA} when
-the check could not run), cv_above_test_reason, fitted_workflow,
-best_params, warm_start, start_grid_size, bayes_iter, bayes_stop,
-retune_moved, retune_gain, cv_predictions, test_metrics, cv_metrics,
-uq, ad, warnings, error_message (the failed step and the cause), class
-(the failure's root class), trace (the backtrace as text under
-\code{keep_traces}, else \code{NULL}), runtime_secs. \code{uq}, when present, carries
-the measured coverage on the held-out test rows: \code{test_coverage},
-\code{test_mean_width} and \code{n_test}. The unit's records, with its add-ons'
-warnings and notes, ride on the list as the attribute
+List: \code{slice}, the member's slice of the members' results tables
+(\code{empty_tables("models")}); \code{workflow}, its fitted workflow, slimmed;
+\code{cv_predictions}, its out-of-fold predictions; \code{uq} and \code{ad}, its
+intervals' and applicability domain's bundles, or \code{NULL}; and
+\code{retune_gain}, the best candidate's lead over \code{evaluate()}'s
+hyperparameters in its own standard errors (\code{choose_member_params()}),
+for the tree, \code{NA} with none to keep. A failed member has its slice and
+\code{retune_gain}, and \code{NULL} for the rest. The unit's records, with its
+add-ons' warnings and notes, ride on the list as the attribute
 \code{"unit_records"}, for \code{fit()} to lift its horizons warnings and notes
 onto the log.
+
+The slice holds one \code{results} row (\code{status} \code{"success"} or \code{"failed"},
+\code{cv_above_test}, \code{NA} when the check could not run or the member
+failed, and \code{cv_above_test_reason}, and \code{runtime_secs}); the six
+cross-validated \code{metrics} rows, read from its out-of-fold predictions
+at the hyperparameters it kept, with their standard errors, and the six
+test-set rows; \code{params} and \code{candidates}, every candidate its re-tune
+scored, the one kept marked \code{chosen}, or, with the re-tune off, the
+point it kept in \code{params} (\code{candidate} \code{NA}) and no \code{candidates}; one
+\code{search} row; and \code{notes}: its failure, with its step, cause, root
+class and, under \code{keep_traces}, backtrace, and its warnings and the
+package's lines. \code{uq}, when present, carries the measured coverage on
+the held-out test rows: \code{test_coverage}, \code{test_mean_width} and
+\code{n_test}.
+
+The \code{search} row records how the re-tune started and what it kept.
 \code{warm_start} is \code{TRUE} when \code{best_params_eval} was usable, so the
-re-tune starts from it and d points drawn around it, or from
-the whole space when that fits the budget (\code{exhaustive_grid()}), \code{FALSE}
-when it fell back to a
-space-filling grid, and \code{NA} (both) when the config failed before
-tuning. \code{start_grid_size} is the starting grid's points, \code{NA} with
-\code{warm_start} \code{TRUE} when the re-tune is off. \code{bayes_iter}
-and \code{bayes_stop} are the iterations the re-tune's Bayesian search began
-and why it ended (one of \code{BAYES_STOPS}: \code{"no_improve"}, \code{"completed"}
-or \code{"stopped_on_error"}), both \code{NA}
-when no search ran. \code{retune_moved} is \code{FALSE} when the member kept
-\code{evaluate()}'s parameters, clamped into its range, \code{TRUE} when the
-re-tune chose another candidate (one past the margin, or any when
-\code{evaluate()}'s lacked the metric on a fold), and \code{NA} with none to
-keep (a cold start, unusable parameters, or a member that failed before
-the choice); \code{retune_gain} is the best candidate's lead over them in its
-own standard errors (\code{choose_member_params()}), for the tree, kept as
-\code{retune_moved} is by a member that fails after the choice, so its line
-does not read as a member whose parameters missed a fold.
+re-tune starts from it and d points drawn around it, or from the whole
+space when that fits the budget (\code{exhaustive_grid()}), \code{FALSE} when it
+fell back to a space-filling grid, and \code{NA} when the member failed
+before tuning. \code{start_grid_size} is the starting grid's points, \code{NA}
+with \code{warm_start} \code{TRUE} when the re-tune is off. \code{bayes_iter} and
+\code{bayes_stop} are the iterations the re-tune's Bayesian search began and
+why it ended (one of \code{BAYES_STOPS}: \code{"no_improve"}, \code{"completed"} or
+\code{"stopped_on_error"}), both \code{NA} when no search ran. \code{retune_moved} is
+\code{FALSE} when the member kept \code{evaluate()}'s parameters, clamped into
+its range, \code{TRUE} when the re-tune chose another candidate (one past the
+margin, or any when \code{evaluate()}'s lacked the metric on a fold), and
+\code{NA} with none to keep (a cold start, unusable parameters, or a member
+that failed before the choice). A member that fails after the choice
+keeps \code{retune_moved} and \code{retune_gain}, so its line does not read as a
+member whose parameters missed a fold.
 }
 \description{
 Inner-loop function for \code{fit()}. Takes a single config row from the

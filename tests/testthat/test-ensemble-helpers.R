@@ -16,6 +16,35 @@
 
 
 ## =========================================================================
+## gather_members() - the members an ensemble is built from
+## =========================================================================
+
+describe("gather_members()", {
+
+  it("takes the members that succeeded, with a workflow and out-of-fold predictions, and leaves out one that failed", {
+
+    ## A fit's slot by hand: three members, the second failed, each with a
+    ## stand-in workflow and out-of-fold predictions
+    tables <- bind_slices(list(mock_member("cfg_a")$slice, mock_member("cfg_b", status = "failed")$slice,
+                               mock_member("cfg_c")$slice), "models")
+    object <- list(models = c(tables, list(
+      workflows      = list(cfg_a = "workflow", cfg_b = "workflow", cfg_c = "workflow"),
+      cv_predictions = tibble::tibble(config_id = c("cfg_a", "cfg_b", "cfg_c"), .row = 1L),
+      best_config    = "cfg_a",
+      metric         = "rmse"
+    )))
+
+    got <- gather_members(object)
+
+    expect_identical(got$members, c("cfg_a", "cfg_c"))
+    expect_identical(names(got$workflows), c("cfg_a", "cfg_c"))
+
+  })
+
+})
+
+
+## =========================================================================
 ## build_oof_matrix() - row order
 ## =========================================================================
 

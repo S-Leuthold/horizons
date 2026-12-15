@@ -171,8 +171,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
           fit_single_config = function(...) {
             args <- list(...)
             seen <<- list(split = args$split_F, train = args$train_data)
-            list(config_id = args$config_row$config_id, status = "failed",
-                 error_message = "mocked", runtime_secs = 0)
+            mock_member(args$config_row$config_id, status = "failed", runtime_secs = 0)
           },
           .package = "horizons"
         ),
@@ -252,7 +251,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
     expect_false(any(trimmed %in% unique(f$models$cv_predictions$sample_id)))
     expect_setequal(unique(f$models$cv_predictions$sample_id),
                     rsample::training(ev$evaluation$split)$sample_id)
-    expect_true(is.finite(f$models$results$rmse))
+    expect_true(is.finite(metric_of(f$models, "rmse")))
 
   })
 
@@ -295,8 +294,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
       fit_single_config = function(...) {
         args <- list(...)
         seen <<- list(train = args$train_data, calib = args$calib_data, folds = args$cv_resamples)
-        list(config_id = args$config_row$config_id, status = "failed",
-             error_message = "mocked", runtime_secs = 0)
+        mock_member(args$config_row$config_id, status = "failed", runtime_secs = 0)
       },
       .package = "horizons"
     )
@@ -491,7 +489,7 @@ describe("fit() - a trim request changed after evaluate() (#137)", {
     f_same   <- suppressWarnings(fit(same, compute_uq = FALSE, compute_ad = FALSE, seed = 307L))
 
     expect_s3_class(f_same, "horizons_fit")
-    expect_identical(f_same$models$results$rmse, f_before$models$results$rmse)
+    expect_identical(metric_of(f_same$models, "rmse"), metric_of(f_before$models, "rmse"))
     expect_setequal(unique(f_same$models$cv_predictions$sample_id),
                     rsample::training(trimmed$evaluation$split)$sample_id)
 
@@ -534,8 +532,7 @@ describe("fit() - calibration after a response trim (#77)", {
       args <- list(...)
       seen <<- list(split = args$split_F, train = args$train_data,
                     calib = args$calib_data, fences = args$response_fences)
-      list(config_id = args$config_row$config_id, status = "failed",
-           error_message = "mocked", runtime_secs = 0)
+      mock_member(args$config_row$config_id, status = "failed", runtime_secs = 0)
     },
     .package = "horizons"
   )

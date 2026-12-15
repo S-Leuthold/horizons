@@ -541,7 +541,7 @@ describe("a d13C-like outcome with outcome_range = c(-Inf, Inf)", {
 
     expect_s3_class(fitted, "horizons_fit")
     expect_true(all(fitted$models$cv_predictions$.pred < 0))
-    expect_lt(fitted$models$results$rmse, 5)
+    expect_lt(metric_of(fitted$models, "rmse"), 5)
 
     fit_rows <- hd$data$analysis$sample_id %in% unique(fitted$models$cv_predictions$sample_id)
     y_fit    <- truth[fit_rows]

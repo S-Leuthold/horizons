@@ -135,37 +135,49 @@
 #'   built them, shaped as [evaluate_single_config()] takes them. `NULL`
 #'   (default) builds them here, with the same code.
 #'
-#' @return List with fields: config_id, status, cv_above_test (`NA` when
-#'   the check could not run), cv_above_test_reason, fitted_workflow,
-#'   best_params, warm_start, start_grid_size, bayes_iter, bayes_stop,
-#'   retune_moved, retune_gain, cv_predictions, test_metrics, cv_metrics,
-#'   uq, ad, warnings, error_message (the failed step and the cause), class
-#'   (the failure's root class), trace (the backtrace as text under
-#'   `keep_traces`, else `NULL`), runtime_secs. `uq`, when present, carries
-#'   the measured coverage on the held-out test rows: `test_coverage`,
-#'   `test_mean_width` and `n_test`. The unit's records, with its add-ons'
-#'   warnings and notes, ride on the list as the attribute
+#' @return List: `slice`, the member's slice of the members' results tables
+#'   (`empty_tables("models")`); `workflow`, its fitted workflow, slimmed;
+#'   `cv_predictions`, its out-of-fold predictions; `uq` and `ad`, its
+#'   intervals' and applicability domain's bundles, or `NULL`; and
+#'   `retune_gain`, the best candidate's lead over `evaluate()`'s
+#'   hyperparameters in its own standard errors (`choose_member_params()`),
+#'   for the tree, `NA` with none to keep. A failed member has its slice and
+#'   `retune_gain`, and `NULL` for the rest. The unit's records, with its
+#'   add-ons' warnings and notes, ride on the list as the attribute
 #'   `"unit_records"`, for `fit()` to lift its horizons warnings and notes
 #'   onto the log.
+#'
+#'   The slice holds one `results` row (`status` `"success"` or `"failed"`,
+#'   `cv_above_test`, `NA` when the check could not run or the member
+#'   failed, and `cv_above_test_reason`, and `runtime_secs`); the six
+#'   cross-validated `metrics` rows, read from its out-of-fold predictions
+#'   at the hyperparameters it kept, with their standard errors, and the six
+#'   test-set rows; `params` and `candidates`, every candidate its re-tune
+#'   scored, the one kept marked `chosen`, or, with the re-tune off, the
+#'   point it kept in `params` (`candidate` `NA`) and no `candidates`; one
+#'   `search` row; and `notes`: its failure, with its step, cause, root
+#'   class and, under `keep_traces`, backtrace, and its warnings and the
+#'   package's lines. `uq`, when present, carries the measured coverage on
+#'   the held-out test rows: `test_coverage`, `test_mean_width` and
+#'   `n_test`.
+#'
+#'   The `search` row records how the re-tune started and what it kept.
 #'   `warm_start` is `TRUE` when `best_params_eval` was usable, so the
-#'   re-tune starts from it and d points drawn around it, or from
-#'   the whole space when that fits the budget (`exhaustive_grid()`), `FALSE`
-#'   when it fell back to a
-#'   space-filling grid, and `NA` (both) when the config failed before
-#'   tuning. `start_grid_size` is the starting grid's points, `NA` with
-#'   `warm_start` `TRUE` when the re-tune is off. `bayes_iter`
-#'   and `bayes_stop` are the iterations the re-tune's Bayesian search began
-#'   and why it ended (one of `BAYES_STOPS`: `"no_improve"`, `"completed"`
-#'   or `"stopped_on_error"`), both `NA`
-#'   when no search ran. `retune_moved` is `FALSE` when the member kept
-#'   `evaluate()`'s parameters, clamped into its range, `TRUE` when the
-#'   re-tune chose another candidate (one past the margin, or any when
-#'   `evaluate()`'s lacked the metric on a fold), and `NA` with none to
-#'   keep (a cold start, unusable parameters, or a member that failed before
-#'   the choice); `retune_gain` is the best candidate's lead over them in its
-#'   own standard errors (`choose_member_params()`), for the tree, kept as
-#'   `retune_moved` is by a member that fails after the choice, so its line
-#'   does not read as a member whose parameters missed a fold.
+#'   re-tune starts from it and d points drawn around it, or from the whole
+#'   space when that fits the budget (`exhaustive_grid()`), `FALSE` when it
+#'   fell back to a space-filling grid, and `NA` when the member failed
+#'   before tuning. `start_grid_size` is the starting grid's points, `NA`
+#'   with `warm_start` `TRUE` when the re-tune is off. `bayes_iter` and
+#'   `bayes_stop` are the iterations the re-tune's Bayesian search began and
+#'   why it ended (one of `BAYES_STOPS`: `"no_improve"`, `"completed"` or
+#'   `"stopped_on_error"`), both `NA` when no search ran. `retune_moved` is
+#'   `FALSE` when the member kept `evaluate()`'s parameters, clamped into
+#'   its range, `TRUE` when the re-tune chose another candidate (one past the
+#'   margin, or any when `evaluate()`'s lacked the metric on a fold), and
+#'   `NA` with none to keep (a cold start, unusable parameters, or a member
+#'   that failed before the choice). A member that fails after the choice
+#'   keeps `retune_moved` and `retune_gain`, so its line does not read as a
+#'   member whose parameters missed a fold.
 #'
 #' @keywords internal
 fit_single_config <- function(config_row,
@@ -208,8 +220,8 @@ fit_single_config <- function(config_row,
   test_data      <- rsample::testing(split_F)
   n_folds        <- nrow(cv_resamples)
 
-  ## The member's warnings, as records that render_warning_log() reduces to
-  ## one line per distinct message (#96): tune's notes and the package's own
+  ## The member's warnings, as records that warning_notes() reduces to one
+  ## note per distinct message (#96): tune's notes and the package's own
   ## lines, gathered as the unit runs, and, once it returns, the warnings the
   ## unit caught as they were raised.
   warning_log <- new_warning_log()
@@ -395,6 +407,10 @@ fit_single_config <- function(config_row,
       best_params  <- dplyr::bind_cols(point, best_params_eval[setdiff(names(best_params_eval), names(point))])
       retune_moved <- FALSE
 
+      ## Nothing was searched, so no candidates: the tuned parameters kept,
+      ## chosen
+      candidates <- point_tables(point, config_id, outcome_col)
+
     } else {
 
       start           <- if (warm_start) warm_start_size(nrow(param_set)) else grid_size
@@ -430,6 +446,11 @@ fit_single_config <- function(config_row,
       bayes_stop   <- retune$bayes_stop
       retune_moved <- as.logical(retune$moved %||% NA)
       retune_gain  <- as.numeric(retune$gain %||% NA_real_)
+
+      ## Every candidate the search scored, the one kept marked by its
+      ## .config, as evaluate() keeps a configuration's
+      candidates <- unit_step("select_best", candidate_tables(retune$tune_results, best_params, config_id,
+                                                              outcome_col))
 
       ## The warnings tune kept for the chosen candidate (#109), as
       ## evaluate_single_config() reads them: the re-tune returns the grid
@@ -559,10 +580,12 @@ fit_single_config <- function(config_row,
 
     })
 
-    ## The row says which of the cross-validated metrics models$results shows
-    ## are NA, and why, with the line evaluate()'s rows use
-    shown <- cv_metrics[cv_metrics$.metric %in% c("rmse", "rpd"), , drop = FALSE]
-    cv_na <- cv_na_line(shown$.metric[is.na(shown$mean)], nrow(shown))
+    ## The member's cross-validated rows of `metrics`, in METRICS' order, and
+    ## the line saying which are NA, and why, as evaluate()'s configurations'
+    at      <- match(names(METRICS), cv_metrics$.metric)
+    cv_rows <- tibble::tibble(.metric = names(METRICS), .estimate = cv_metrics$mean[at],
+                              std_err = cv_metrics$std_err[at])
+    cv_na   <- cv_na_line(cv_rows$.metric[is.na(cv_rows$.estimate)], nrow(cv_rows))
 
     if (!is.null(cv_na)) pin(cv_na)
 
@@ -602,9 +625,8 @@ fit_single_config <- function(config_row,
 
     ## Six NAs when fewer than two test rows have a prediction, and the
     ## member's warnings say why
-    scored       <- unit_step("test_metrics", compute_original_scale_metrics(test_truth, test_preds))
-    test_metrics <- metrics_row(scored)
-    na_reason    <- metrics_na_reason(scored)
+    scored    <- unit_step("test_metrics", compute_original_scale_metrics(test_truth, test_preds))
+    na_reason <- metrics_na_reason(scored)
 
     if (!is.null(na_reason)) pin(na_reason)
 
@@ -621,7 +643,7 @@ fit_single_config <- function(config_row,
     ## fences while the test rows are untrimmed, so the two RPDs would describe
     ## two populations and the flag would fire whenever a trim removed an
     ## extreme. The diagnostic RPD is then taken over the test rows inside the
-    ## same fences; test_metrics, which is what is reported, stays untrimmed.
+    ## same fences; the test-set metrics, which are reported, stay untrimmed.
 
     above_test <- unit_step("cv_above_test", with_unit_seed(seed, stage("cv_above_test"), check_cv_above_test(
       cv_metrics, test_truth, test_preds, response_fences,
@@ -730,84 +752,81 @@ fit_single_config <- function(config_row,
     }
 
     list(
-      config_id        = config_id,
-      status           = "success",
-      cv_above_test    = above_test$cv_above_test,
-      cv_above_test_reason = above_test$reason,
-      fitted_workflow  = fitted_workflow,
-      best_params      = best_params,
-      warm_start       = warm_start,
-      start_grid_size  = start_grid_size,
-      bayes_iter       = bayes_iter,
-      bayes_stop       = bayes_stop,
-      retune_moved     = retune_moved,
-      retune_gain      = retune_gain,
-      cv_predictions   = cv_predictions,
-      test_metrics     = test_metrics,
-      cv_metrics       = cv_metrics,
-      uq               = uq_result,
-      ad               = ad_result,
-      warnings         = NULL,
-      error_message    = NA_character_,
-      class            = NA_character_,
-      trace            = NULL,
-      runtime_secs     = NA_real_
+      workflow       = fitted_workflow,
+      cv_predictions = cv_predictions,
+      uq             = uq_result,
+      ad             = ad_result,
+      cv             = cv_rows,
+      test           = scored,
+      candidates     = candidates,
+      above_test     = above_test
     )
 
   }, unit = "member", id = config_id, debug = debug, keep_traces = keep_traces)
 
   ## -------------------------------------------------------------------------
-  ## The member, fitted or failed
+  ## The member, fitted or failed: its slice and its fitted parts
   ## -------------------------------------------------------------------------
   ## The warnings the unit caught join the notes, so a warning caught as it
   ## was raised and the same warning in tune's notes are one line, and so do
-  ## the caller's from outside the unit.
+  ## the caller's from outside the unit. The re-tune's record is kept on a
+  ## member that failed after it.
 
   records     <- dplyr::bind_rows(unit$records, addon_records)
   warning_log <- dplyr::bind_rows(unit_warning_records(records), warning_log, outside_warnings)
+  notes       <- warning_notes(warning_log, config_id, outcome_col)
+  runtime     <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
+  search      <- list(warm_start = warm_start, start_grid_size = start_grid_size, bayes_iter = bayes_iter,
+                      bayes_stop = bayes_stop, retune_moved = retune_moved)
 
-  result <- if (unit$failed) {
+  member <- if (unit$failed) {
 
     failure <- unit$records[unit$records$type == "failure", , drop = FALSE]
 
     list(
-      config_id        = config_id,
-      status           = "failed",
-      cv_above_test    = NA,
-      cv_above_test_reason = NA_character_,
-      fitted_workflow  = NULL,
-      best_params      = NULL,
-      warm_start       = warm_start,
-      start_grid_size  = start_grid_size,
-      bayes_iter       = bayes_iter,
-      bayes_stop       = bayes_stop,
-      retune_moved     = retune_moved,
-      retune_gain      = retune_gain,
-      cv_predictions   = NULL,
-      test_metrics     = NULL,
-      cv_metrics       = NULL,
-      uq               = NULL,
-      ad               = NULL,
-      warnings         = NULL,
-      error_message    = unit_failure_message(unit$records, "Fit"),
-      class            = failure$class[1],
-      trace            = failure$trace[[1]],
-      runtime_secs     = NA_real_
+      slice          = failed_slice(config_id, outcome_col,
+                                    message      = unit_failure_message(unit$records, "Fit"),
+                                    class        = failure$class[1],
+                                    trace        = failure$trace[[1]],
+                                    search       = search,
+                                    notes        = notes,
+                                    runtime_secs = runtime,
+                                    slot         = "models"),
+      workflow       = NULL,
+      cv_predictions = NULL,
+      uq             = NULL,
+      ad             = NULL,
+      retune_gain    = retune_gain
     )
 
   } else {
 
-    unit$value
+    value <- unit$value
+
+    list(
+      slice          = new_slice(config_id, outcome_col,
+                                 status       = "success",
+                                 cv           = value$cv,
+                                 test         = value$test,
+                                 candidates   = value$candidates,
+                                 search       = search,
+                                 results      = list(cv_above_test        = value$above_test$cv_above_test,
+                                                     cv_above_test_reason = value$above_test$reason),
+                                 notes        = notes,
+                                 runtime_secs = runtime,
+                                 slot         = "models"),
+      workflow       = value$workflow,
+      cv_predictions = value$cv_predictions,
+      uq             = value$uq,
+      ad             = value$ad,
+      retune_gain    = retune_gain
+    )
 
   }
 
-  ### `[<-` with a list, so a member without warnings keeps the field as NULL
-  result["warnings"]  <- list(render_warning_log(warning_log))
-  result$runtime_secs <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
+  attr(member, "unit_records") <- records
 
-  attr(result, "unit_records") <- records
-
-  result
+  member
 
 }
 

@@ -542,21 +542,23 @@ retype_params <- function(best_params, param_set) {
 
 #' One metric's values for each configuration
 #'
-#' @param tables The results tables, or a slice.
+#' @param tables The results tables, or a slice, of either slot.
 #' @param set Character(1). One of `METRIC_SETS`.
 #' @param metric Character(1). One of `names(METRICS)`.
+#' @param column Character(1). The column read: `".estimate"`, or
+#'   `"std_err"` for the cross-validated mean's standard error.
 #' @return Numeric, named by `tables$results$config_id`, in its order; `NA`
 #'   for a configuration with no such row, and for one whose value is not
 #'   defined. Only the pooled rows (`group` `NA`) are read.
 #' @keywords internal
 #' @noRd
-metric_values <- function(tables, set, metric) {
+metric_values <- function(tables, set, metric, column = ".estimate") {
 
   rows <- tables$metrics[tables$metrics$set %in% set & tables$metrics$.metric %in% metric &
                            is.na(tables$metrics$group), , drop = FALSE]
   ids  <- tables$results$config_id
 
-  stats::setNames(rows$.estimate[match(ids, rows$config_id)], ids)
+  stats::setNames(rows[[column]][match(ids, rows$config_id)], ids)
 
 }
 

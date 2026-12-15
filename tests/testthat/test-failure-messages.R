@@ -873,10 +873,10 @@ describe("fit_single_config() records the cause of a recipe step error", {
 
     result <- run_fit("rf", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result$slice), "failed")
+    expect_identical(error_of(result$slice),
                      "Recipe preparation failed: boom from step (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result$slice)$class, "simpleError")
 
   })
 
@@ -889,14 +889,14 @@ describe("fit_single_config() records the cause of a recipe step error", {
 
     result <- run_fit("elastic_net", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result$slice), "failed")
+    expect_identical(error_of(result$slice),
                      "Fold preparation failed: boom from step (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result$slice)$class, "simpleError")
 
     ## It failed before the re-tune started, so there is no start to record
-    expect_true(is.na(result$warm_start))
-    expect_true(is.na(result$start_grid_size))
+    expect_true(is.na(search_of(result$slice)$warm_start))
+    expect_true(is.na(search_of(result$slice)$start_grid_size))
 
   })
 
@@ -908,10 +908,10 @@ describe("fit_single_config() records the cause of a recipe step error", {
 
     result <- run_fit("rf", setup, selection = step_selection)
 
-    expect_identical(result$status, "failed")
-    expect_identical(result$error_message,
+    expect_identical(status_of(result$slice), "failed")
+    expect_identical(error_of(result$slice),
                      "Fold preparation failed: boom on a fold (in `step_mutate()`)")
-    expect_identical(result$class, "simpleError")
+    expect_identical(error_note(result$slice)$class, "simpleError")
 
   })
 
@@ -933,10 +933,10 @@ describe("fit_single_config() records the cause of a recipe step error", {
     local_mocked_bindings(build_recipe = failing_recipe, .package = "horizons")
 
     kept <- run_fit("rf", setup, selection = step_selection, keep_traces = TRUE)
-    expect_type(kept$trace, "character")
-    expect_gt(length(kept$trace), 0L)
+    expect_type(error_note(kept$slice)$trace[[1]], "character")
+    expect_gt(length(error_note(kept$slice)$trace[[1]]), 0L)
 
-    expect_null(run_fit("rf", setup, selection = step_selection)$trace)
+    expect_null(error_note(run_fit("rf", setup, selection = step_selection)$slice)$trace[[1]])
 
   })
 
@@ -954,7 +954,7 @@ describe("fit_single_config() records the cause of a recipe step error", {
     }, .package = "glmnet")
 
     contained <- suppressWarnings(run_fit("elastic_net", setup))
-    expect_identical(contained$status, "success")
+    expect_identical(status_of(contained$slice), "success")
 
     calls <- 0L
     err <- expect_error(run_fit("elastic_net", setup, debug = TRUE),
@@ -986,12 +986,12 @@ describe("fit_single_config() chooses only among candidates scored on every fold
 
     result <- run_fit("elastic_net", setup)
 
-    expect_identical(result$status, "failed")
-    expect_match(result$error_message,
+    expect_identical(status_of(result$slice), "failed")
+    expect_match(error_of(result$slice),
                  "^Warm-start grid search failed: no grid candidate was scored on every fold by rmse \u2014 ")
-    expect_match(result$error_message, "boom on one fold", fixed = TRUE)
-    expect_match(result$error_message, "1 of 3 folds)", fixed = TRUE)
-    expect_identical(result$class, "horizons_error_run")
+    expect_match(error_of(result$slice), "boom on one fold", fixed = TRUE)
+    expect_match(error_of(result$slice), "1 of 3 folds)", fixed = TRUE)
+    expect_identical(error_note(result$slice)$class, "horizons_error_run")
 
   })
 
@@ -1011,11 +1011,11 @@ describe("fit_single_config() chooses only among candidates scored on every fold
 
     result <- suppressWarnings(run_fit("elastic_net", setup))
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$mixture, 1)
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$mixture, 1)
     expect_true(any(grepl(
       "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke (1 of 3 folds).",
-      result$warnings, fixed = TRUE
+      warnings_of(result$slice), fixed = TRUE
     )))
 
   })
@@ -1030,11 +1030,11 @@ describe("fit_single_config() chooses only among candidates scored on every fold
 
     result <- suppressWarnings(run_fit("elastic_net", setup))
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$mixture, 1)
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$mixture, 1)
     expect_true(any(grepl(
       "1 of 2 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse: the engine broke on every fold (3 of 3 folds).",
-      result$warnings, fixed = TRUE
+      warnings_of(result$slice), fixed = TRUE
     )))
 
   })
@@ -1070,11 +1070,11 @@ describe("fit_single_config() chooses only among candidates scored on every fold
       seed                = 42L
     )
 
-    expect_identical(result$status, "success")
-    expect_true(any(grepl("The warm-start Bayesian search failed", result$warnings, fixed = TRUE)))
+    expect_identical(status_of(result$slice), "success")
+    expect_true(any(grepl("The warm-start Bayesian search failed", warnings_of(result$slice), fixed = TRUE)))
     expect_true(any(grepl(
       "1 of 3 candidates was left out of the choice of hyperparameters, not being scored on every fold by rmse.",
-      result$warnings, fixed = TRUE
+      warnings_of(result$slice), fixed = TRUE
     )))
 
   })
@@ -1101,11 +1101,11 @@ describe("fit_single_config() chooses only among candidates scored on every fold
 
     result <- run_fit("elastic_net", setup)
 
-    expect_identical(result$status, "failed")
-    expect_match(result$error_message,
+    expect_identical(status_of(result$slice), "failed")
+    expect_match(error_of(result$slice),
                  "^OOF predictions failed: out-of-fold predictions are missing for a fold \u2014 ")
-    expect_match(result$error_message, "boom on one out-of-fold fit", fixed = TRUE)
-    expect_match(result$error_message, "1 of 3 folds)", fixed = TRUE)
+    expect_match(error_of(result$slice), "boom on one out-of-fold fit", fixed = TRUE)
+    expect_match(error_of(result$slice), "1 of 3 folds)", fixed = TRUE)
     expect_null(result$cv_predictions)
 
   })
@@ -1123,11 +1123,11 @@ describe("fit_single_config() records the warnings tune kept in .notes", {
     ## Every warning of the member is recorded on it, the fold metrics' too
     ## (#102): none reaches the caller
     expect_no_warning(result <- run_fit("rf", setup, selection = step_selection))
-    warns <- result$warnings
+    warns <- warnings_of(result$slice)
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result$slice), "success")
     expect_true(any(grepl("Non-positive values in selected variable.*of 3 folds",
-                          result$warnings)))
+                          warnings_of(result$slice))))
 
     non_positive <- grep("Non-positive values in selected variable", warns, fixed = TRUE)
 

@@ -197,7 +197,8 @@ new_horizons_data <- function(analysis = NULL,
     ## Section 5: MODELS — Finalized models + UQ (horizons_fit+)
     ## -------------------------------------------------------------------------
 
-    ## Populated by fit(); keys mirror what it writes.
+    ## Populated by fit(); keys mirror what it writes. The six results tables
+    ## are empty_tables("models")'s (R/utils-tables.R).
     models = list(workflows         = NULL,  ## list of butchered fitted workflows
                   n_models          = NULL,  ## integer
                   best_config       = NULL,  ## character: top config_id (best-first order)
@@ -205,7 +206,12 @@ new_horizons_data <- function(analysis = NULL,
                   predictor_schema  = NULL,  ## character: training-axis predictor columns
                   response_bound    = NULL,  ## numeric: deploy-time winsorization bound (compute_response_bound(): max + 0.5 * (max - anchor), capped at a finite upper bound of outcome_range)
                   cv_predictions    = NULL,  ## tibble: .row, sample_id, .fold, config_id, .pred_trans, truth, .pred
-                  results           = NULL,  ## tibble: config_id, status, cv_above_test, metrics, etc.
+                  results           = NULL,  ## tibble: one row per member: status, the CV-above-test check, runtime_secs
+                  metrics           = NULL,  ## tibble: cv (out-of-fold) and test value of each metric, twelve rows per member that succeeded
+                  params            = NULL,  ## tibble: every candidate's tuned parameters, the kept one marked; with the re-tune off the point kept
+                  search            = NULL,  ## tibble: one row per member: how its re-tune started, its Bayesian search's iterations and end, whether it moved
+                  notes             = NULL,  ## tibble: each member's error, distinct warnings and the package's notes
+                  candidates        = NULL,  ## tibble: every candidate the re-tune scored, the kept one marked; none with the re-tune off
                   uq                = NULL,  ## list of UQ bundles (one per config), or NULL
                   ad                = NULL,  ## list of AD bundles (one per config), or NULL
                   selection_present = NULL,  ## logical: training rows came from select_training()
@@ -2619,11 +2625,12 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #' Accumulated checks (reported together, in one condition):
 #'
 #' 1. **Slot completeness**: every key [new_horizons_data()] declares for
-#'    the `models` slot is present (see [contract_keys()]), 18 in all:
+#'    the `models` slot is present (see [contract_keys()]), 23 in all:
 #'    `workflows`, `n_models`, `best_config`, `metric`,
-#'    `predictor_schema`, `response_bound`, `cv_predictions`, `results`,
-#'    `uq`, `ad`, `selection_present`, `seed`, `seed_rule`, `workers`,
-#'    `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
+#'    `predictor_schema`, `response_bound`, `cv_predictions`, the six
+#'    results tables (`results`, `metrics`, `params`, `search`, `notes`,
+#'    `candidates`), `uq`, `ad`, `selection_present`, `seed`, `seed_rule`,
+#'    `workers`, `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
 #'    writes every one, so a fit made before the seed was recorded is
 #'    refused. Extra keys are tolerated. The run-provenance keys `workers`
 #'    and `layout` are checked as `evaluation`'s are.
@@ -2654,6 +2661,19 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #' 12. **The evaluation split** the members were scored on, which
 #'    `ensemble()` rebuilds its test rows from: its ids are unique and all in
 #'    `data$analysis`. The rows themselves are not rebuilt here.
+#' 13. **The members' results tables** ([table_findings()], the `models`
+#'    slot's rules): each table with exactly its columns and types;
+#'    `results` at least one row, each member once and a configuration of
+#'    `x$config$configs`, its `status` `"success"` or `"failed"`; twelve
+#'    pooled `metrics` rows for each member that succeeded and none for one
+#'    that failed; one `search` row per member; one `error` note for each
+#'    failed member; one chosen candidate, the same in `params` and
+#'    `candidates`, for each member whose search ran, and for one whose
+#'    search did not run the point it kept in `params` and no `candidates`.
+#'    A member's cross-validated rows are its out-of-fold pass's and are not
+#'    checked against its candidates (*not enforced*).
+#' 14. **workflows are successes**: every workflow's member has status
+#'    `"success"` in `results`.
 #'
 #' @param x `horizons_fit`. The object to validate.
 #' @param call The frame the error reports: the verb that validated.
@@ -2842,69 +2862,28 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   }
 
-  ## results --------------------------------------------------------------------
-  ## The fit-time per-config metric table (print/summary and downstream code
-  ## read it). Carries config_id + status + a column per metric, plus
-  ## cv_above_test/cv_* columns; require the load-bearing subset.
+  ## The members' results tables ------------------------------------------------
+  ## By the rules the evaluation's are held to, with the members' own: a
+  ## member is one of the grid's configurations, it succeeds or fails, and
+  ## one that kept evaluate()'s point searched no candidates
+  ## (table_findings()). The eval validator, run first, requires the grid.
 
-  fit_res       <- md$results
-  metric_cols   <- names(METRICS)
+  outcome_col <- x$data$role_map$variable[x$data$role_map$role %in% "outcome"]
 
-  if (!is.data.frame(fit_res) ||
-      !all(c("config_id", "status", metric_cols) %in% names(fit_res))) {
+  errors <- c(errors, table_findings(md, config_ids = x$config$configs$config_id,
+                                     outcome = if (length(outcome_col) == 1L) outcome_col,
+                                     slot = "models"))
 
-    errors <- c(errors, cli::format_inline("{.field results} must be a data frame with {.field config_id}, {.field status}, and a column per metric ({paste(metric_cols, collapse = ', ')})"))
+  ## Every fitted workflow is a member that succeeded, which is what
+  ## gather_members() and predict() take it for
+  if (wf_valid && is.data.frame(md$results) && all(c("config_id", "status") %in% names(md$results))) {
 
-  } else if (!"class" %in% names(fit_res)) {
+    not_success <- setdiff(wf_keys, md$results$config_id[md$results$status %in% "success"])
 
-    errors <- c(errors, cli::format_inline("{.field results} has no {.field class} column for its members' failures"))
-
-  }
-
-  ## The type of every column fit() writes, checked where the column is
-  ## present. A member that lacks a field records a typed NA, so a wrong
-  ## default changes a column's type only on fits where a member failed.
-
-  if (is.data.frame(fit_res)) {
-
-    double_cols <- c(metric_cols, "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean",
-                     "cv_rpd_se", "runtime_secs")
-
-    col_types <- c(config_id       = "character",
-                   status          = "character",
-                   cv_above_test   = "logical",
-                   cv_above_test_reason = "character",
-                   stats::setNames(rep("double", length(double_cols)), double_cols),
-                   best_params     = "list",
-                   warm_start      = "logical",
-                   start_grid_size = "integer",
-                   bayes_iter      = "integer",
-                   bayes_stop      = "character",
-                   retune_moved    = "logical",
-                   error_message   = "character",
-                   class           = "character",
-                   trace           = "list",
-                   warnings        = "list")
-
-    present <- intersect(names(col_types), names(fit_res))
-    actual  <- vapply(present, function(col) typeof(fit_res[[col]]), character(1))
-    wrong   <- present[actual != col_types[present]]
-
-    if (length(wrong) > 0) {
-
-      details <- paste(paste0(wrong, " is ", actual[wrong], ", not ", col_types[wrong]),
-                       collapse = "; ")
-      errors  <- c(errors, cli::format_inline("{.field results} has columns of the wrong type: {details}"))
-
-    }
-
-    ## A member succeeds or fails; its search ends as evaluate()'s do
-    if (is.character(fit_res$status)) {
-      errors <- c(errors, value_findings(fit_res$status, c("success", "failed"), "status"))
-    }
-
-    if (is.character(fit_res$bayes_stop)) {
-      errors <- c(errors, value_findings(fit_res$bayes_stop, BAYES_STOPS, "bayes_stop", na_ok = TRUE))
+    if (length(not_success) > 0) {
+      errors <- c(errors, cli::format_inline(
+        "{.field workflows} holds {cli::qty(length(not_success))}{?a member/members} without status {.val success} in {.field results}: {.val {not_success}}"
+      ))
     }
 
   }
@@ -3265,31 +3244,37 @@ has_ad <- function(x) {
 #' @param x A `horizons_fit`.
 #'
 #' @return `NULL` when `models$best_config` is unset or has no row in
-#'   `models$results`; otherwise a list with `id`, `row` (its results row)
-#'   and `label`: `"Cold-started"` after `fit()`'s cold start, where nothing
-#'   was ranked, else `"CV-selected"`.
+#'   `models$results`; otherwise a list with `id`, `test` and `cv` (its
+#'   test-set and cross-validated value of each metric of `METRICS`, named
+#'   by metric, from `models$metrics`), `cv_se` (the cross-validated values'
+#'   standard errors, likewise) and `label`: `"Cold-started"` after `fit()`'s
+#'   cold start, where nothing was ranked, else `"CV-selected"`.
 #'
 #' @seealso [print.horizons_data()], [summary.horizons_data()]
 #' @noRd
 selected_member <- function(x) {
 
   best_id <- x$models$best_config
-  fit_res <- x$models$results
+  models  <- x$models
 
   if (!is.character(best_id) || length(best_id) != 1L || is.na(best_id) ||
-      !is.data.frame(fit_res)) {
+      !is.data.frame(models$results) || !is.data.frame(models$metrics)) {
 
     return(NULL)
 
   }
 
-  row <- fit_res[fit_res$config_id %in% best_id, ]
+  if (!best_id %in% models$results$config_id) return(NULL)
 
-  if (nrow(row) == 0) return(NULL)
+  values <- function(set, column = ".estimate") {
+    vapply(names(METRICS), function(m) unname(metric_values(models, set, m, column)[best_id]), numeric(1))
+  }
 
   list(
     id    = best_id,
-    row   = row[1, ],
+    test  = values("test"),
+    cv    = values("cv"),
+    cv_se = values("cv", "std_err"),
     label = if (isFALSE(x$evaluation$screened)) "Cold-started" else "CV-selected"
   )
 
@@ -3660,8 +3645,8 @@ print.horizons_data <- function(x, ...) {
 
       cat(paste0(
         "   \u251C\u2500 ", sel$label, ": ", sel$id,
-        " \u2014 test RMSE = ", round(sel$row$rmse, 3),
-        ", RPD = ", round(sel$row$rpd, 2), "\n"
+        " \u2014 test RMSE = ", round(sel$test[["rmse"]], 3),
+        ", RPD = ", round(sel$test[["rpd"]], 2), "\n"
       ))
 
     }
@@ -4099,12 +4084,12 @@ summary.horizons_data <- function(object, ...) {
       if (!is.null(sel)) {
 
         cat(paste0("   \u251C\u2500 ", sel$label, ": ", sel$id, "\n"))
-        cat(paste0("   \u2502     \u251C\u2500 Test RMSE = ", round(sel$row$rmse, 3),
-                   ", RPD = ", round(sel$row$rpd, 2),
-                   ", R\u00B2 = ", round(sel$row$rsq_trad, 3), "\n"))
+        cat(paste0("   \u2502     \u251C\u2500 Test RMSE = ", round(sel$test[["rmse"]], 3),
+                   ", RPD = ", round(sel$test[["rpd"]], 2),
+                   ", R\u00B2 = ", round(sel$test[["rsq_trad"]], 3), "\n"))
         cat(paste0("   \u2502     \u2514\u2500 CV RMSE = ",
-                   round(sel$row$cv_rmse_mean, 3), " \u00B1 ",
-                   round(sel$row$cv_rmse_se, 3), "\n"))
+                   round(sel$cv[["rmse"]], 3), " \u00B1 ",
+                   round(sel$cv_se[["rmse"]], 3), "\n"))
 
       }
 

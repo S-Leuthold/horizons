@@ -580,8 +580,8 @@ describe("fit() rebuilt by hand", {
     expect_documented_settings(ref)
 
     ## No re-tune ran, so each member is fitted at evaluate()'s count
-    expect_identical(res$retune_moved, c(FALSE, FALSE))
-    expect_true(all(is.na(res$start_grid_size)))
+    expect_identical(fitted$models$search$retune_moved, c(FALSE, FALSE))
+    expect_true(all(is.na(fitted$models$search$start_grid_size)))
 
     for (id in res$config_id) {
 
@@ -602,8 +602,8 @@ describe("fit() rebuilt by hand", {
 
       expect_identical(nrow(own), length(ids))
       expect_lt(max(abs(own$.pred[match(ids, own$sample_id)] - pred)), 1e-8, label = id)
-      expect_lt(abs(res$cv_rmse_mean[res$config_id == id] - fold_rmse), 1e-8, label = id)
-      expect_lt(abs(res$cv_rpd_mean[res$config_id == id] - fold_rpd), 1e-8, label = id)
+      expect_lt(abs(metric_of(fitted$models, "rmse", "cv", id) - fold_rmse), 1e-8, label = id)
+      expect_lt(abs(metric_of(fitted$models, "rpd", "cv", id) - fold_rpd), 1e-8, label = id)
 
     }
 
@@ -625,7 +625,7 @@ describe("fit() rebuilt by hand", {
 
       member <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
       want   <- hand_metrics(parts$test$SOC, member$predict(parts$test$sample_id))
-      got  <- unlist(res[res$config_id == id, names(want)])
+      got  <- vapply(names(want), function(m) metric_of(fitted$models, m, "test", id), numeric(1))
 
       expect_lt(max(abs(got - want)), 1e-8, label = id)
 

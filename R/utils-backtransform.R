@@ -259,19 +259,6 @@ compute_original_scale_metrics <- function(truth, estimate) {
 
 }
 
-#' The metrics as one row, one column each
-#'
-#' @param metrics A table from [compute_original_scale_metrics()].
-#' @return One-row tibble with a column per metric.
-#' @keywords internal
-#' @noRd
-metrics_row <- function(metrics) {
-
-  tidyr::pivot_wider(metrics[c(".metric", ".estimate")],
-                     names_from = .metric, values_from = .estimate)
-
-}
-
 #' Why a configuration's or member's test-set metrics are NA
 #'
 #' @param metrics The test set's table from [compute_original_scale_metrics()].

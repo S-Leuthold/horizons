@@ -729,7 +729,11 @@ describe("dispatch_units() for fit()'s members", {
       task        = function(i) list(call = quote(worker(i)), args = list(worker = identity, i = i)),
       collect     = function(i, value) got[[i]] <<- value,
       label       = function(i) list(what = "member", id = sprintf("cfg_%03d", i)),
-      rows_so_far = function() tibble::tibble(config_id = sprintf("cfg_%03d", which(!vapply(got, is.null, logical(1))))),
+      rows_so_far = function() {
+        bind_slices(lapply(which(!vapply(got, is.null, logical(1))), function(i) {
+          mock_member(sprintf("cfg_%03d", i))$slice
+        }), "models")
+      },
       verb        = "fit"
     )
 
@@ -742,7 +746,7 @@ describe("dispatch_units() for fit()'s members", {
     expect_match(gsub("\\s+", " ", conditionMessage(err)),
                  "The mirai daemon running member \"cfg_002\" stopped while it ran (`errorValue` 19, Connection reset), so `fit()` cannot go on.",
                  fixed = TRUE)
-    expect_identical(err$results$config_id, "cfg_001")
+    expect_identical(err$results$results$config_id, "cfg_001")
 
   })
 
@@ -755,7 +759,7 @@ describe("daemon_reports()", {
     local_mocked_bindings(everywhere = function(...) structure(list(list(data = died_value())), class = "mirai_map"),
                           .package = "mirai")
 
-    empty <- tibble::tibble(config_id = character(0))
+    empty <- bind_slices(list(), "models")
     err   <- expect_error(daemon_reports("rules", "fit", empty), class = "horizons_error_systemic")
 
     expect_false(inherits(err, "horizons_error_dependency"))
@@ -1572,8 +1576,8 @@ describe("resume_hint()", {
 
   it("names the checkpoints when there is an output_dir, and the results field whenever it holds rows", {
 
-    some <- tibble::tibble(config_id = "cfg_001")
-    none <- some[0, ]
+    some <- bind_slices(list(failed_slice("cfg_001", "SOC", "boom", slot = "evaluation")), "evaluation")
+    none <- bind_slices(list(), "evaluation")
 
     expect_named(resume_hint(some, "out"), c("i", "i"))
     expect_match(resume_hint(some, "out")[1], "checkpointed in", fixed = TRUE)
@@ -1585,21 +1589,19 @@ describe("resume_hint()", {
 
   })
 
-  it("counts the configurations in a list of tables by its results table, as it counts a flat table's rows", {
+  it("counts the units in either verb's tables by their results table", {
 
-    tables <- function(ids) {
-      list(results = tibble::tibble(config_id = ids, status = rep("failed", length(ids))),
-           notes   = tibble::tibble(config_id = ids, note = rep("boom", length(ids))))
-    }
+    members <- function(ids) bind_slices(lapply(ids, function(id) mock_member(id)$slice), "models")
+    configs <- function(ids) bind_slices(lapply(ids, failed_slice, outcome = "SOC", message = "boom",
+                                                slot = "evaluation"), "evaluation")
 
-    expect_identical(n_finished(tables(c("cfg_001", "cfg_002"))), 2L)
-    expect_identical(n_finished(tables(character(0))), 0L)
-    expect_identical(n_finished(tibble::tibble(config_id = "cfg_001", status = "failed")), 1L)
+    expect_identical(n_finished(members(c("cfg_001", "cfg_002"))), 2L)
+    expect_identical(n_finished(configs(c("cfg_001", "cfg_002", "cfg_003"))), 3L)
+    expect_identical(n_finished(members(character(0))), 0L)
     expect_identical(n_finished(NULL), 0L)
 
-    expect_match(resume_hint(tables("cfg_001"), NULL), "results", fixed = TRUE)
-    expect_null(resume_hint(tables(character(0)), NULL))
-    expect_null(resume_hint(tibble::tibble(config_id = character(0), status = character(0)), NULL))
+    expect_match(resume_hint(members("cfg_001"), NULL), "results", fixed = TRUE)
+    expect_null(resume_hint(members(character(0)), NULL))
 
   })
 
@@ -1607,8 +1609,8 @@ describe("resume_hint()", {
 
     flat  <- function(e) gsub("\\s+", " ", conditionMessage(e))
     said  <- function(verb) paste0("What `", verb, "()` finished so far is in this error's results field.")
-    some  <- tibble::tibble(config_id = "cfg_001", status = "failed")
-    none  <- some[0, ]
+    some  <- bind_slices(list(mock_member("cfg_001", status = "failed")$slice), "models")
+    none  <- bind_slices(list(), "models")
 
     ## resume_hint()'s lines are interpolated where the stop is raised, so
     ## the verb is the one that stops

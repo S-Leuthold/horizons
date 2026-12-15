@@ -146,21 +146,27 @@ describe("fit() - cold start from one configuration (#45)", {
 
     notes <- cold$log$message[cold$log$verb == "fit" & cold$log$type == "note"]
     expect_identical(sum(notes == paste0("The cold start's Bayesian search, as evaluate()'s: ", none, ".")), 1L)
-    expect_false(cold$models$results$warm_start)
-    expect_identical(cold$models$results$start_grid_size, 2L)
+    expect_false(cold$models$search$warm_start)
+    expect_identical(cold$models$search$start_grid_size, 2L)
 
     ## No parameters of evaluate()'s to keep: the best candidate, and no
     ## record of a move
-    expect_identical(cold$models$results$retune_moved, NA)
+    expect_identical(cold$models$search$retune_moved, NA)
+
+    ## Its search's candidates, the one kept chosen in both tables, as a
+    ## configuration's
+    expect_gt(nrow(cold$models$candidates), 0L)
+    expect_identical(unique(cold$models$candidates$config_id), "cfg_001")
+    expect_identical(table_findings(cold$models, "cfg_001", "SOC", slot = "models"), character(0))
     expect_false(any(grepl("Re-tune:", cold_out, fixed = TRUE)))
 
   })
 
   it("records a warm start on the evaluate() path and prints no space-filling note", {
 
-    expect_true(warm$models$results$warm_start)
+    expect_true(warm$models$search$warm_start)
     expect_false(any(grepl("space-filling", warm_out, fixed = TRUE)))
-    expect_false(is.na(warm$models$results$retune_moved))
+    expect_false(is.na(warm$models$search$retune_moved))
 
   })
 
@@ -212,17 +218,10 @@ describe("fit() - cold start from one configuration (#45)", {
   ## A cold start's tuning is its configuration's only tuning and stands in
   ## for evaluate()'s, so it runs evaluate()'s budget, bayesian_iter; a
   ## final_bayesian_iter, the re-tune's budget, is not read
-  cold_member <- function(config_row, ...) {
-    list(
-      config_id = config_row$config_id, status = "success", cv_above_test = FALSE,
-      cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
-      best_params = tibble::tibble(mtry = 2L, min_n = 5L), warm_start = FALSE, start_grid_size = 2L,
-      cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
-      cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
-      uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_,
-      class = NA_character_, trace = NULL, runtime_secs = 1
-    )
+  cold_member <- function(config_row, search = list()) {
+    mock_member(config_row$config_id, params = list(mtry = 2L, min_n = 5L),
+                search = utils::modifyList(list(warm_start = FALSE, start_grid_size = 2L, retune_moved = NA),
+                                           search))
   }
 
   it("runs bayesian_iter, as evaluate() would, and prints it as the budget, not final_bayesian_iter", {
@@ -239,11 +238,8 @@ describe("fit() - cold start from one configuration (#45)", {
           class = "horizons_warning_input"
         ),
         fit_single_config = function(config_row, ..., final_bayesian_iter) {
-          seen   <<- final_bayesian_iter
-          member <- cold_member(config_row)
-          member$bayes_iter <- 1L
-          member$bayes_stop <- "no_improve"
-          member
+          seen <<- final_bayesian_iter
+          cold_member(config_row, search = list(bayes_iter = 1L, bayes_stop = "no_improve"))
         },
         .package = "horizons"
       )
@@ -315,8 +311,7 @@ describe("fit() - cold start from one configuration (#45)", {
           horizons_error_all_members_failed = function(e) NULL
         ),
         fit_single_config = function(...) {
-          list(config_id = "cfg_001", status = "failed", error_message = "mocked",
-               runtime_secs = 0)
+          mock_member("cfg_001", status = "failed", runtime_secs = 0)
         },
         .package = "horizons"
       )
@@ -334,8 +329,8 @@ describe("fit() - cold start from one configuration (#45)", {
 
     res <- cold$models$results
 
-    expect_true(is.finite(res$cv_rpd_mean))
-    expect_true(is.finite(res$cv_rpd_se))
+    expect_true(is.finite(metric_of(cold$models, "rpd", "cv")))
+    expect_true(is.finite(unname(metric_values(cold$models, "cv", "rpd", "std_err"))))
     expect_type(res$cv_above_test, "logical")
     expect_false(is.na(res$cv_above_test))
 
@@ -469,8 +464,7 @@ describe("fit() - cold start from one configuration (#45)", {
       ),
       fit_single_config = function(...) {
         seen <<- list(...)[c("sg_window", "pca_threshold")]
-        list(config_id = "cfg_001", status = "failed", error_message = "mocked",
-             runtime_secs = 0)
+        mock_member("cfg_001", status = "failed", runtime_secs = 0)
       },
       .package = "horizons"
     )

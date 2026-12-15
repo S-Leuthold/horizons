@@ -238,12 +238,12 @@ worker_payload <- function() {
 
 }
 
-## What an evaluation scored, for comparing two runs of it: the results
-## tables less the run time, which differs from run to run, and less the
-## notes, which the two kinds of run can capture differently
-scored_tables <- function(x) {
+## What an evaluation or a fit scored, for comparing two runs of it: the
+## slot's results tables less the run time, which differs from run to run,
+## and less the notes, which the two kinds of run can capture differently
+scored_tables <- function(x, slot = "evaluation") {
 
-  tables <- x$evaluation[c("results", "metrics", "params", "search", "candidates")]
+  tables <- x[[slot]][c("results", "metrics", "params", "search", "candidates")]
   tables$results$runtime_secs <- NULL
   tables
 

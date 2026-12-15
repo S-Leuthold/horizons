@@ -316,7 +316,7 @@ describe("fit() - members below the prune threshold at bayesian_iter = 0 (#38)",
 ## =========================================================================
 ## fit() used to carry on to validate_horizons_fit(), which refused the empty
 ## workflows slot with a structural message that said nothing about why the
-## members failed; and models$results dropped error_message.
+## members failed; and the members table dropped error_message.
 
 describe("fit() - member failures", {
 
@@ -333,13 +333,8 @@ describe("fit() - member failures", {
 
     cfg <- list(...)$config_row
 
-    list(config_id = cfg$config_id, status = "failed",
-         cv_above_test = NA, cv_above_test_reason = NA_character_,
-         fitted_workflow = NULL, best_params = NULL,
-         cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL,
-         uq = NULL, ad = NULL, warnings = NULL,
-         error_message = paste0("Warm-start tuning failed: {", cfg$model, "} diverged"),
-         runtime_secs = 0)
+    mock_member(cfg$config_id, status = "failed",
+                error = paste0("Warm-start tuning failed: {", cfg$model, "} diverged"), runtime_secs = 0)
 
   }
 
@@ -364,20 +359,19 @@ describe("fit() - member failures", {
     expect_match(msg, "{rf} diverged", fixed = TRUE)
     expect_match(msg, "{cubist} diverged", fixed = TRUE)
 
-    expect_s3_class(err$results, "tbl_df")
-    expect_setequal(err$results$config_id, c("cfg_001", "cfg_002"))
-    expect_true(all(err$results$status == "failed"))
-
-    ## The metric and CV columns are present and double, though no member
-    ## filled them (the fit validator holds the full column table, #203)
-    metric_cols <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-                     "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")
-    expect_true(all(metric_cols %in% names(err$results)))
-    expect_true(all(vapply(err$results[metric_cols], is.double, logical(1))))
+    ## The members' results tables, every table present and typed though no
+    ## member was scored, each member's error a note
+    expect_named(err$results, RESULTS_TABLES)
+    expect_identical(lapply(err$results, function(x) vapply(x, typeof, character(1))),
+                     lapply(empty_tables("models"), function(x) vapply(x, typeof, character(1))))
+    expect_setequal(err$results$results$config_id, c("cfg_001", "cfg_002"))
+    expect_true(all(err$results$results$status == "failed"))
+    expect_identical(nrow(err$results$metrics), 0L)
+    expect_identical(error_of(err$results, "cfg_001"), "Warm-start tuning failed: {rf} diverged")
 
   })
 
-  it("keeps each member's error_message in models$results", {
+  it("keeps each member's error in models$notes", {
 
     skip_unless_slow_tier()
 
@@ -401,9 +395,9 @@ describe("fit() - member failures", {
 
     res <- r$models$results
 
-    expect_identical(res$error_message[res$config_id == "cfg_002"],
-                     "Warm-start tuning failed: {cubist} diverged")
-    expect_true(all(is.na(res$error_message[res$status == "success"])))
+    expect_identical(error_of(r$models, "cfg_002"), "Warm-start tuning failed: {cubist} diverged")
+    expect_true(all(is.na(vapply(res$config_id[res$status == "success"], error_of, character(1),
+                                 tables = r$models))))
 
   })
 
@@ -422,31 +416,21 @@ describe("fit() - each member is one unit", {
   ## default (ranked_members())
   four_members <- function(models = c("rf", "cubist")) ranked_members(4L, models)
 
-  fitted_member <- function(config_row, ...) {
+  ## A member that succeeded, with a warning, and one that failed, as
+  ## fit_single_config() returns them; `search` and `retune_gain` set a
+  ## member's re-tune record
+  fitted_member <- function(config_row, search = list(), retune_gain = NA_real_) {
 
-    list(
-      config_id = config_row$config_id, status = "success", cv_above_test = FALSE,
-      cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
-      best_params = tibble::tibble(mtry = 2L), warm_start = TRUE, start_grid_size = 2L,
-      cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
-      cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
-      uq = NULL, ad = NULL, warnings = "The member's engine warned", error_message = NA_character_,
-      class = NA_character_, trace = NULL, runtime_secs = 1
-    )
+    mock_member(config_row$config_id, search = utils::modifyList(list(start_grid_size = 2L), search),
+                warnings = "The member's engine warned", retune_gain = retune_gain)
 
   }
 
   failed_member <- function(config_row, ...) {
 
-    list(
-      config_id = config_row$config_id, status = "failed", cv_above_test = NA,
-      cv_above_test_reason = NA_character_, fitted_workflow = NULL, best_params = NULL,
-      warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL, test_metrics = NULL,
-      cv_metrics = NULL, uq = NULL, ad = NULL, warnings = NULL,
-      error_message = "Final model fit failed: the engine broke on 12 rows",
-      class = "simpleError", trace = "the backtrace, as text", runtime_secs = 1
-    )
+    mock_member(config_row$config_id, status = "failed", search = list(start_grid_size = 2L),
+                error = "Final model fit failed: the engine broke on 12 rows", class = "simpleError",
+                trace = "the backtrace, as text")
 
   }
 
@@ -525,10 +509,9 @@ describe("fit() - each member is one unit", {
                              control = control_horizons(no_improve = 3L, verbose = TRUE))),
         fit_single_config = function(config_row, ..., no_improve) {
           seen[[config_row$config_id]] <<- no_improve
-          member <- fitted_member(config_row)
-          member$bayes_iter <- 3L
-          member$bayes_stop <- if (config_row$config_id == "cfg_001") "no_improve" else "completed"
-          member
+          fitted_member(config_row, search = list(
+            bayes_iter = 3L, bayes_stop = if (config_row$config_id == "cfg_001") "no_improve" else "completed"
+          ))
         },
         .package = "horizons"
       )
@@ -536,7 +519,7 @@ describe("fit() - each member is one unit", {
 
     expect_identical(unname(unlist(seen)), c(3L, 3L))
 
-    res <- fitted$models$results
+    res <- fitted$models$search
     expect_identical(res$bayes_iter, c(3L, 3L))
     expect_identical(res$bayes_stop[res$config_id == "cfg_001"], "no_improve")
     expect_identical(res$bayes_stop[res$config_id == "cfg_002"], "completed")
@@ -561,17 +544,15 @@ describe("fit() - each member is one unit", {
         suppressWarnings(fit(obj, n_best = 3L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                              control = control_horizons(verbose = TRUE))),
         fit_single_config = function(config_row, ...) {
-          calls  <<- calls + 1L
-          member <- fitted_member(config_row)
-          member$retune_moved <- c(FALSE, TRUE, NA)[calls]
-          member$retune_gain  <- c(0.4, 1.8, NA)[calls]
-          member
+          calls <<- calls + 1L
+          fitted_member(config_row, search = list(retune_moved = c(FALSE, TRUE, NA)[calls]),
+                        retune_gain = c(0.4, 1.8, NA)[calls])
         },
         .package = "horizons"
       )
     )
 
-    expect_identical(fitted$models$results$retune_moved, c(FALSE, TRUE, NA))
+    expect_identical(fitted$models$search$retune_moved, c(FALSE, TRUE, NA))
 
     expect_identical(sum(grepl("Re-tune: kept evaluate()'s hyperparameters; the best candidate was better by 0.4 of its standard errors",
                                out, fixed = TRUE)), 1L)
@@ -664,11 +645,7 @@ describe("fit() - each member is one unit", {
       fitted <- testthat::with_mocked_bindings(
         suppressWarnings(fit(obj, n_best = 2L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                              control = control_horizons(verbose = TRUE))),
-        fit_single_config = function(config_row, ...) {
-          member <- fitted_member(config_row)
-          member$retune_moved <- FALSE
-          member
-        },
+        fit_single_config = function(config_row, ...) fitted_member(config_row, search = list(retune_moved = FALSE)),
         .package = "horizons"
       )
     )
@@ -701,14 +678,15 @@ describe("fit() - each member is one unit", {
       "."
     )
 
-    ## Each member read by the configuration it is, whichever ranked first
-    res    <- got$value$models$results
-    failed <- res[res$config_id == "cfg_002", ]
-    fitted <- res[res$config_id == "cfg_001", ]
+    ## Each member read by the configuration it is, whichever ranked first:
+    ## the failure's one error note, with its class and trace, and the
+    ## success's warning, with none
+    models <- got$value$models
 
-    expect_identical(c(fitted$class, failed$class), c(NA_character_, "simpleError"))
-    expect_identical(c(fitted$trace, failed$trace), list(NULL, "the backtrace, as text"))
-    expect_identical(fitted$warnings[[1]], "The member's engine warned")
+    expect_identical(error_note(models, "cfg_002")$class, "simpleError")
+    expect_identical(error_note(models, "cfg_002")$trace, list("the backtrace, as text"))
+    expect_identical(nrow(error_note(models, "cfg_001")), 0L)
+    expect_identical(warnings_of(models, "cfg_001"), "The member's engine warned")
 
     partial <- Filter(function(w) inherits(w, "horizons_warning_partial_failure"), got$warnings)
     expect_length(partial, 1L)
@@ -765,7 +743,7 @@ describe("fit() - each member is one unit", {
     )
 
     expect_identical(calls, 3L)
-    expect_identical(nrow(err$results), 3L)
+    expect_identical(nrow(err$results$results), 3L)
     expect_match(conditionMessage(err), "The first 3 members to run all failed the same way, across 2 models",
                  fixed = TRUE)
     expect_match(conditionMessage(err), "`fit()` stopped rather than run the other 1", fixed = TRUE)
@@ -842,7 +820,7 @@ describe("fit() - each member is one unit", {
     expect_match(msg, "Fewer mirai daemons were connected after the work than before it", fixed = TRUE)
 
     ## The rows so far are the member that finished before the daemons fell
-    expect_identical(err$results$config_id, ran[1])
+    expect_identical(err$results$results$config_id, ran[1])
     expect_null(err$parent)
 
   })
@@ -884,7 +862,7 @@ describe("fit() - each member is one unit", {
     cubist <- res[res$config_id == member_of(obj, "cubist"), ]
 
     expect_identical(c(rf$status, cubist$status), c("success", "failed"))
-    expect_match(cubist$error_message,
+    expect_match(error_of(got$value$models, cubist$config_id),
                  "^OOF predictions failed: every out-of-fold fit failed \u2014 the engine broke on every fold")
     expect_identical(names(got$value$models$workflows), rf$config_id)
     expect_true(any(vapply(got$warnings, inherits, logical(1), "horizons_warning_partial_failure")))
@@ -924,8 +902,9 @@ describe("fit() - each member is one unit", {
     cubist <- res[res$config_id == member_of(obj, "cubist"), ]
 
     expect_identical(c(rf$status, cubist$status), c("success", "failed"))
-    expect_identical(cubist$class, "horizons_error_process_died")
-    expect_match(cubist$error_message, paste("^Final model fit failed:", PROCESS_DIED, "a Cubist fit"))
+    expect_identical(error_note(got$value$models, cubist$config_id)$class, "horizons_error_process_died")
+    expect_match(error_of(got$value$models, cubist$config_id),
+                 paste("^Final model fit failed:", PROCESS_DIED, "a Cubist fit"))
     expect_identical(names(got$value$models$workflows), rf$config_id)
     expect_identical(connected_daemons(), before)
 
@@ -971,7 +950,7 @@ describe("fit() - each member is one unit", {
     expect_match(msg, "Fewer mirai daemons were connected", fixed = TRUE)
 
     ## The rows so far are the first member fit() ran, the best ranked
-    expect_identical(err$results$config_id,
+    expect_identical(err$results$results$config_id,
                      rank_configs_by_cv(ranking_frame(obj$evaluation, obj$evaluation$metric),
                                         obj$evaluation$metric)$config_id[1])
 
@@ -1011,7 +990,7 @@ describe("fit() - each member is one unit", {
 
   })
 
-  it("carries a members table with every column and no rows when the daemons fall across the first member", {
+  it("carries the members' tables, every column and no rows, when the daemons fall across the first member", {
 
     obj    <- fit_obj(2L)
     fallen <- FALSE
@@ -1036,15 +1015,12 @@ describe("fit() - each member is one unit", {
     ## Chained to the member's error
     expect_match(conditionMessage(err$parent), "Argument 1 must be a data frame", fixed = TRUE)
 
-    one <- member_results(list(fitted_member(list(config_id = "cfg_001"))))
-
-    expect_identical(nrow(err$results), 0L)
-    expect_identical(names(err$results), names(one))
-    expect_identical(vapply(err$results, typeof, character(1)), vapply(one, typeof, character(1)))
+    ## The members' tables, typed and empty, before the first member
+    expect_identical(err$results, empty_tables("models"))
 
   })
 
-  it("carries a members table with every column and no rows when no daemon is left during the check at the door", {
+  it("carries the members' tables, every column and no rows, when no daemon is left during the check at the door", {
 
     skip_on_cran()
 
@@ -1066,11 +1042,8 @@ describe("fit() - each member is one unit", {
       class = "horizons_error_no_daemons"
     )
 
-    one <- member_results(list(fitted_member(list(config_id = "cfg_001"))))
-
-    expect_identical(nrow(err$results), 0L)
-    expect_identical(names(err$results), names(one))
-    expect_identical(vapply(err$results, typeof, character(1)), vapply(one, typeof, character(1)))
+    ## The members' tables, typed and empty, before the first member
+    expect_identical(err$results, empty_tables("models"))
 
   })
 
@@ -1128,16 +1101,16 @@ describe("fit() - each member is one unit", {
 
   it("refuses to return an object its members broke (#24)", {
 
-    ## The member is fitted, then its test metrics are made text; nothing in
-    ## fit() but its end-of-verb validation reads their types
+    ## The member is fitted, then its status is made one a member does not
+    ## take; nothing in fit() but its end-of-verb validation reads it
     obj <- fit_obj(1L)
     obj$config$tuning$final_bayesian_iter <- 0L
     real_member <- fit_single_config
     fitted      <- NULL
     local_mocked_bindings(fit_single_config = function(...) {
       m <- real_member(...)
-      fitted <<- m$status
-      m$test_metrics$rmse <- as.character(m$test_metrics$rmse)
+      fitted <<- m$slice$results$status
+      m$slice$results$status <- "search_skipped"
       m
     })
 
@@ -1147,7 +1120,7 @@ describe("fit() - each member is one unit", {
     )
 
     expect_identical(fitted, "success")
-    expect_true(any(grepl("results has columns of the wrong type", err$findings, fixed = TRUE)))
+    expect_true(any(grepl("status holds \"search_skipped\"", err$findings, fixed = TRUE)))
 
   })
 
@@ -1237,8 +1210,8 @@ describe("fit() - the members' packages", {
 
     expect_identical(class(err)[1], "horizons_error_systemic")
     expect_s3_class(err$parent, "horizons_error_missing_package")
-    expect_identical(err$results$config_id, "cfg_001")
-    expect_identical(err$results$status, "success")
+    expect_identical(err$results$results$config_id, "cfg_001")
+    expect_identical(err$results$results$status, "success")
     expect_match(gsub("\\s+", " ", conditionMessage(err)),
                  "A package `fit()` needs is not installed where its work ran", fixed = TRUE)
 
@@ -1296,6 +1269,22 @@ build_member_task <- function() {
 
 member_task <- function() memo_fixture("member_task", build_member_task)
 
+## Two fits of one member that must be the same wherever they ran: the
+## member's tables less its run time, and with `notes` its notes, its
+## out-of-fold predictions, its re-tune's lead, its intervals and its domain,
+## and what its workflow predicts
+expect_same_member <- function(got, want, test_rows, notes = TRUE) {
+
+  expect_identical(scored_slice(got$slice), scored_slice(want$slice))
+  if (notes) expect_identical(got$slice$notes, want$slice$notes)
+  expect_identical(got$cv_predictions, want$cv_predictions)
+  expect_identical(got$retune_gain, want$retune_gain)
+  expect_equal(got$uq, want$uq)
+  expect_equal(got$ad, want$ad)
+  expect_identical(predict(got$workflow, test_rows), predict(want$workflow, test_rows))
+
+}
+
 describe("fit_member_worker() - a member's fit as a task", {
 
   it("keeps its body out of fit()'s frame and takes its inputs as arguments", {
@@ -1329,17 +1318,10 @@ describe("fit_member_worker() - a member's fit as a task", {
 
     expect_identical(attr(task, "inner_daemons"),
                      list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
-    expect_true(any(grepl("a package warned as it loaded", task$warnings, fixed = TRUE)))
-    expect_true(all(seen$value$warnings %in% task$warnings))
+    expect_true(any(grepl("a package warned as it loaded", warnings_of(task$slice), fixed = TRUE)))
+    expect_true(all(warnings_of(seen$value$slice) %in% warnings_of(task$slice)))
 
-    same <- setdiff(names(seen$value), c("fitted_workflow", "warnings", "uq", "ad", "runtime_secs"))
-
-    expect_identical(task[same], seen$value[same])
-    expect_equal(task$uq, seen$value$uq)
-    expect_equal(task$ad, seen$value$ad)
-
-    test_rows <- rsample::testing(seen$inputs$split_F)
-    expect_identical(predict(task$fitted_workflow, test_rows), predict(seen$value$fitted_workflow, test_rows))
+    expect_same_member(task, seen$value, rsample::testing(seen$inputs$split_F), notes = FALSE)
 
   })
 
@@ -1366,15 +1348,7 @@ describe("fit_member_worker() - a member's fit as a task", {
                      list(daemons = 1L, started = FALSE, completed = 0L, died = 0L, oom_kills = NA_integer_))
     expect_false(mirai::daemons_set())
 
-    same <- setdiff(names(unsplit), c("fitted_workflow", "uq", "ad", "runtime_secs"))
-    attr(split, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
-
-    expect_identical(split[same], unsplit[same])
-    expect_equal(split$uq, unsplit$uq)
-    expect_equal(split$ad, unsplit$ad)
-
-    test_rows <- rsample::testing(member$seen$inputs$split_F)
-    expect_identical(predict(split$fitted_workflow, test_rows), predict(unsplit$fitted_workflow, test_rows))
+    expect_same_member(split, unsplit, rsample::testing(member$seen$inputs$split_F))
 
   })
 
@@ -1417,15 +1391,7 @@ describe("fit_member_worker() - a member's fit as a task", {
                      list(daemons = 3L, started = TRUE, completed = 0L, died = 1L))
     expect_false(mirai::daemons_set())
 
-    same <- setdiff(names(unsplit), c("fitted_workflow", "uq", "ad", "runtime_secs"))
-    attr(retried, "inner_daemons") <- attr(unsplit, "inner_daemons") <- NULL
-
-    expect_identical(retried[same], unsplit[same])
-    expect_equal(retried$uq, unsplit$uq)
-    expect_equal(retried$ad, unsplit$ad)
-
-    test_rows <- rsample::testing(member$seen$inputs$split_F)
-    expect_identical(predict(retried$fitted_workflow, test_rows), predict(unsplit$fitted_workflow, test_rows))
+    expect_same_member(retried, unsplit, rsample::testing(member$seen$inputs$split_F))
 
   })
 
@@ -1472,14 +1438,13 @@ members_axis_obj <- function() {
 members_control <- function(...) control_horizons(min_calib_rows = 10, ...)
 
 ## The parts of two fits of the same members that must be identical
-## whatever axis they ran on: the members table without its run times, the
-## out-of-fold predictions, each member's intervals and domain, the chosen
-## member, and what predict() serves from them
+## whatever axis they ran on: the members' tables without their run times,
+## their notes, the out-of-fold predictions, each member's intervals and
+## domain, the chosen member, and what predict() serves from them
 expect_same_members <- function(got, want) {
 
-  keep <- setdiff(names(want$models$results), "runtime_secs")
-
-  expect_identical(got$models$results[keep], want$models$results[keep])
+  expect_identical(scored_tables(got, "models"), scored_tables(want, "models"))
+  expect_identical(got$models$notes, want$models$notes)
   expect_identical(got$models$best_config, want$models$best_config)
   expect_identical(got$models$cv_predictions, want$models$cv_predictions)
   expect_equal(got$models$uq, want$models$uq)
@@ -1538,17 +1503,8 @@ describe("fit() - the members axis (#60)", {
   ## tests of what fit() does with them; the fitted workflow is a stand-in,
   ## which nothing past the validator reads
   stand_in <- function(config_row, failed = FALSE) {
-    list(
-      config_id = config_row$config_id, status = if (failed) "failed" else "success",
-      cv_above_test = if (failed) NA else FALSE, cv_above_test_reason = NA_character_,
-      fitted_workflow = if (!failed) "fitted workflow", best_params = if (!failed) tibble::tibble(mtry = 2L),
-      warm_start = TRUE, start_grid_size = NA_integer_, cv_predictions = NULL,
-      test_metrics = if (!failed) tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
-      cv_metrics = if (!failed) tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
-      uq = NULL, ad = NULL, warnings = NULL,
-      error_message = if (failed) "Final model fit failed: the engine broke on 12 rows" else NA_character_,
-      class = if (failed) "simpleError" else NA_character_, trace = NULL, runtime_secs = 1
-    )
+    mock_member(config_row$config_id, status = if (failed) "failed" else "success",
+                error = "Final model fit failed: the engine broke on 12 rows", class = "simpleError")
   }
 
   it("hands each member evaluate()'s chosen point as stored, in this session and in its task, and fits it at the values dials types, integers where they are", {
@@ -1563,16 +1519,21 @@ describe("fit() - the members axis (#60)", {
 
     run <- function(allow_par) {
 
-      handed   <- NULL
-      real_fit <- fit_member
-      testthat::local_mocked_bindings(fit_member = function(config_row, best_params_eval, ...) {
-        handed <<- best_params_eval
-        real_fit(config_row, best_params_eval, ...)
-      })
+      handed      <- NULL
+      typed       <- NULL
+      real_fit    <- fit_member
+      real_retype <- retype_params
+      testthat::local_mocked_bindings(
+        fit_member = function(config_row, best_params_eval, ...) {
+          handed <<- best_params_eval
+          real_fit(config_row, best_params_eval, ...)
+        },
+        retype_params = function(...) typed <<- real_retype(...)
+      )
 
       fitted <- suppressWarnings(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 42L,
                                      control = control_horizons(allow_par = allow_par)))
-      list(handed = handed, best = fitted$models$results$best_params[[1]])
+      list(handed = handed, best = typed, stored = chosen_params(fitted$models, id))
 
     }
 
@@ -1590,6 +1551,9 @@ describe("fit() - the members axis (#60)", {
       expect_identical(names(got$best), names(point))
       expect_true(all(vapply(got$best, is.integer, logical(1))))
       expect_equal(unlist(got$best), unlist(point))
+
+      ## Stored as the point the member kept, a double again
+      expect_identical(got$stored, point)
 
     }
 
@@ -1624,7 +1588,7 @@ describe("fit() - the members axis (#60)", {
     expect_identical(budgets, 20)
     expect_identical(as_task$models$layout$width, 1L)
     expect_identical(as_task$models$results$status, "success")
-    expect_lte(as_task$models$results$best_params[[1]]$hidden_units, 4L)
+    expect_lte(chosen_params(as_task$models)$hidden_units, 4)
     expect_true(any(as_task$log$verb == "fit" & as_task$log$type == "note" &
                       grepl("The weight budget capped hidden_units at 4", as_task$log$message, fixed = TRUE)))
 
@@ -1759,7 +1723,7 @@ describe("fit() - the members axis (#60)", {
     ## rank order: the third failure trips it with two members still to fit
     err <- expect_error(run(2L, w = 2L), class = "horizons_error_systemic")
 
-    expect_identical(err$results$config_id, fails)
+    expect_identical(err$results$results$config_id, fails)
     expect_match(conditionMessage(err), "The first 3 members to run all failed the same way, across 2 models",
                  fixed = TRUE)
     expect_match(conditionMessage(err), "`fit()` stopped rather than run the other 2", fixed = TRUE)
@@ -1959,8 +1923,8 @@ describe("fit() - the members axis on daemons (#60)", {
                  fixed = TRUE)
     expect_match(msg, "in this error's results field", fixed = TRUE)
     expect_null(err$parent)
-    expect_identical(err$results$config_id, "cfg_001")
-    expect_identical(err$results$status, "success")
+    expect_identical(err$results$results$config_id, "cfg_001")
+    expect_identical(err$results$results$status, "success")
 
     ## The second member was canceled, not run on: once the daemon left is
     ## idle, it has not finished

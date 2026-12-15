@@ -500,6 +500,71 @@ hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry =
 
 }
 
+#' A member as fit_single_config() returns it, built by hand, for the tests
+#' that mock the members: its slice of the members' tables and its fitted
+#' parts. `test` and `cv` are named values of the metrics (a metric left out
+#' is `NA`), `cv_se` the cross-validated standard errors; `search` the
+#' member's `search` record, its re-tune off by default, so `params` holds
+#' the point kept and `candidates` nothing; a `start_grid_size` that is not
+#' `NA` gives it one candidate, chosen. `warnings` are its warnings' lines.
+#' A failed member has its `error`, `class` and `trace`, and no fitted parts.
+mock_member <- function(config_id, status = "success", outcome = "SOC",
+                        test = c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+                        cv = c(rmse = 0.45, rpd = 1.6), cv_se = c(rmse = 0.03, rpd = 0.1),
+                        params = list(mtry = 2L), search = list(), cv_above_test = FALSE,
+                        cv_above_test_reason = NA_character_, warnings = NULL, error = "mocked",
+                        class = NA_character_, trace = NULL, workflow = "fitted workflow",
+                        cv_predictions = NULL, uq = NULL, ad = NULL, retune_gain = NA_real_,
+                        runtime_secs = 1) {
+
+  search <- utils::modifyList(list(warm_start = TRUE, start_grid_size = NA_integer_, bayes_iter = NA_integer_,
+                                   bayes_stop = NA_character_, retune_moved = FALSE), search)
+  notes  <- if (length(warnings) > 0) warning_notes(text_records(warnings), config_id, outcome)
+
+  if (identical(status, "failed")) {
+
+    return(list(
+      slice = failed_slice(config_id, outcome, error, class = class, trace = trace, search = search,
+                           notes = notes, runtime_secs = runtime_secs, slot = "models"),
+      workflow = NULL, cv_predictions = NULL, uq = NULL, ad = NULL, retune_gain = retune_gain
+    ))
+
+  }
+
+  metric_rows <- function(values, se = NULL) {
+    tibble::tibble(.metric = names(METRICS), .estimate = unname(values[names(METRICS)]),
+                   std_err = if (!is.null(se)) unname(se[names(METRICS)]) else NA_real_)
+  }
+
+  point <- tibble::as_tibble(params)
+
+  candidates <- if (is.na(search$start_grid_size)) {
+    point_tables(point, config_id, outcome)
+  } else {
+    list(
+      candidates = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, iter = 0L,
+                                  group = NA_character_, .metric = names(METRICS),
+                                  mean = unname(cv[names(METRICS)]), std_err = unname(cv_se[names(METRICS)]),
+                                  n = 3L, chosen = TRUE),
+      params     = dplyr::mutate(point_tables(point, config_id, outcome)$params, candidate = 1L)
+    )
+  }
+
+  list(
+    slice = new_slice(config_id, outcome, "success",
+                      cv           = metric_rows(cv, cv_se),
+                      test         = metric_rows(test),
+                      candidates   = candidates,
+                      search       = search,
+                      results      = list(cv_above_test = cv_above_test, cv_above_test_reason = cv_above_test_reason),
+                      notes        = notes,
+                      runtime_secs = runtime_secs,
+                      slot         = "models"),
+    workflow = workflow, cv_predictions = cv_predictions, uq = uq, ad = ad, retune_gain = retune_gain
+  )
+
+}
+
 #' One configuration's value of a metric in a set of the `metrics` table,
 #' from a slice or the tables, unnamed; `NA` when it has none.
 metric_of <- function(tables, metric, set = "test", config_id = tables$results$config_id[1]) {
