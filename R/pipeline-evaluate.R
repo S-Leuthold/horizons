@@ -166,8 +166,9 @@
 #' `evaluation$scoring` records once what every configuration was scored
 #' under: the scoring `schema`, the `settings` (see "Checkpoints") and the
 #' fingerprints of the training and test rows (`data`: `data_hash`,
-#' `data_n_rows` and `data_fields` for the training rows, `test_n_rows` and
-#' `test_fields` for the test rows).
+#' `data_n_rows` and `data_fields` for the training rows, `trimmed_fields`
+#' for the training rows a response trim set aside, whose outcomes set the
+#' response bound, and `test_n_rows` and `test_fields` for the test rows).
 #'
 #' @section The Bayesian search's stopping rule:
 #' Each configuration's Bayesian search stops once `no_improve` iterations in
@@ -202,15 +203,18 @@
 #'   this run's training data (the outcome, the sample ids, which columns hold
 #'   the `id`, `outcome` and `predictor` roles, and the outcome and predictor
 #'   values) and on its test rows (their sample ids, outcome values and
-#'   predictor values, which its test-set metrics were computed on), and
-#'   tuned with this run's settings
+#'   predictor values, which its test-set metrics were computed on), with
+#'   the same outcome values on the training rows a response trim set aside
+#'   (their sample ids and outcome values, which set the response bound),
+#'   and tuned with this run's settings
 #'   (`cv_folds`, `grid_size`, `bayesian_iter`, the tuning ranges and the
 #'   weight budget `max_weights` `configure()` recorded, `metric`, `prune`,
 #'   `prune_threshold` when pruning, `seed`,
 #'   `control_horizons(no_improve = )`, and `configure()`'s `sg_window`,
 #'   `pca_threshold` and `outcome_range`), this run's response trim
-#'   (`response_threshold`, `NA` when none was requested) and, when the grid
-#'   has a `cubist` configuration, `control_horizons(isolate = )`, which
+#'   (`response_threshold`, `NA` when none was requested),
+#'   `control_horizons(response_bound = )` and, when the grid has a `cubist`
+#'   configuration, `control_horizons(isolate = )`, which
 #'   decides its scores (see "Isolated fits"); either mismatch aborts,
 #'   naming what differs. A checkpoint that does not record a setting this
 #'   run records, written by an earlier version, is evaluated again. A run left
@@ -1066,13 +1070,16 @@ evaluate <- function(x,
   if (length(isolated_models(configs$model)) > 0) settings$isolate <- control$isolate
 
   ## The run's record: the scoring schema, the settings and the fingerprints
-  ## of the training rows and of the test rows, which a resumed
+  ## of the training rows, of the training rows the trim set aside, whose
+  ## outcomes set the response bound, and of the test rows, which a resumed
   ## configuration's test metrics were computed on. Stored once on the
   ## evaluation, and with each checkpoint, which a resumed run holds to its
   ## own (checkpoint_verdict()). The fold preparations are keyed by the
   ## training rows' fields alone (`data_fp`).
-  scoring <- list(schema = SCORING_SCHEMA, settings = settings,
-                  data = c(data_fp, test_rows_fingerprint(test_data, role_map)))
+  trimmed_rows <- drawn_rows[drawn_rows[[id_column(role_map)]] %in% trim_ids, , drop = FALSE]
+  scoring      <- list(schema = SCORING_SCHEMA, settings = settings,
+                       data = c(data_fp, trimmed_rows_fingerprint(trimmed_rows, role_map),
+                                test_rows_fingerprint(test_data, role_map)))
 
   ## -----------------------------------------------------------------------
   ## Step 6: Load checkpoints (if any)
@@ -2071,7 +2078,8 @@ read_checkpoint_store <- function(output_dir) {
 #' `SEED_RULE`), whose split and folds are others, so that a bump of the
 #' rule re-evaluates rather than refuses. Every other checkpoint passes a
 #' fixed gate order: the data's fingerprint (the training rows' fields, then
-#' the test rows'), then the tuning settings, then the scoring schema. The
+#' the trimmed rows', then the test rows'), then the tuning settings, then
+#' the scoring schema. The
 #' fingerprint is compared field by
 #' field: the fields carry everything `data_hash` does, and the hash sorts
 #' the ids in the session's collation, so the same rows can hash differently
@@ -2086,8 +2094,9 @@ read_checkpoint_store <- function(output_dir) {
 #' @return List with `verdict` (`"keep"`, `"data_mismatch"`,
 #'   `"settings_mismatch"` or `"foreign_schema"`, the last for either kind of
 #'   dropped checkpoint), `fingerprint` (the checkpoint's `data_hash`,
-#'   `data_fields` and `test_fields`), `data_differ` (names of data fields
-#'   recorded with another value, the test rows' prefixed `test_`),
+#'   `data_fields`, `trimmed_fields` and `test_fields`), `data_differ`
+#'   (names of data fields recorded with another value, the trimmed rows'
+#'   prefixed `trimmed_` and the test rows' `test_`),
 #'   `stored_settings` (the checkpoint's, or `NULL`) and
 #'   `settings_differ` (names of settings recorded with another value).
 #' @keywords internal
@@ -2099,13 +2108,16 @@ checkpoint_verdict <- function(file, scoring) {
   run_fp    <- recorded_fingerprint(scoring$data)
   settings  <- scoring$settings
 
-  ## The training fields, then the test rows' under names of their own, so
-  ## a refusal says which part of the split changed
-  train_cmp <- compare_record(stored_fp$data_fields, run_fp$data_fields)
-  test_cmp  <- compare_record(stored_fp$test_fields, run_fp$test_fields)
-  data_cmp  <- list(
-    differ  = c(train_cmp$differ, if (length(test_cmp$differ) > 0) paste0("test_", test_cmp$differ)),
-    missing = c(train_cmp$missing, test_cmp$missing)
+  ## The training fields, then the trimmed rows' and the test rows' under
+  ## names of their own, so a refusal says which rows changed
+  train_cmp   <- compare_record(stored_fp$data_fields, run_fp$data_fields)
+  trimmed_cmp <- compare_record(stored_fp$trimmed_fields, run_fp$trimmed_fields)
+  test_cmp    <- compare_record(stored_fp$test_fields, run_fp$test_fields)
+  data_cmp    <- list(
+    differ  = c(train_cmp$differ,
+                if (length(trimmed_cmp$differ) > 0) paste0("trimmed_", trimmed_cmp$differ),
+                if (length(test_cmp$differ) > 0) paste0("test_", test_cmp$differ)),
+    missing = c(train_cmp$missing, trimmed_cmp$missing, test_cmp$missing)
   )
 
   kept      <- if (is.list(stored$settings)) normalize_eval_settings(stored$settings)
@@ -3247,6 +3259,37 @@ row_value_hashes <- function(data, role_map = NULL) {
 
 }
 
+#' Fingerprint the training rows a response trim set aside
+#'
+#' No model is fitted on them, but their outcomes set the response bound the
+#' test-set and training-set metrics are scored under, by `fit()`'s rule (the
+#' rows fitted on and the rows trimmed), so a resumed configuration's stored
+#' readings are only as current as they are. Their ids and outcome values
+#' are hashed by the training rows' rule ([row_value_hashes()]) into a record
+#' of their own, which the checkpoint gate compares after the training
+#' fields, refusing a difference as it refuses a changed training row. Their
+#' predictors reach nothing a run stores, so they are not recorded, and the
+#' fold preparations are not keyed by the record, since no fold reads a
+#' trimmed row. Without a trim it is the record of no rows.
+#'
+#' @param trimmed_rows The training rows the trim set aside, with their
+#'   outcome.
+#' @param role_map The object's role map.
+#' @return List with `trimmed_fields` (named list of character: `ids`,
+#'   `outcome_values`; `NULL` when no identifier column is available).
+#' @keywords internal
+#' @noRd
+trimmed_rows_fingerprint <- function(trimmed_rows, role_map = NULL) {
+
+  has_roles <- !is.null(role_map) && "role" %in% names(role_map)
+  id_col    <- if (has_roles) id_column(role_map) else "sample_id"
+
+  list(
+    trimmed_fields = if (id_col %in% names(trimmed_rows)) row_value_hashes(trimmed_rows, role_map)[c("ids", "outcome_values")]
+  )
+
+}
+
 #' Fingerprint the test rows a run is scoring
 #'
 #' The test rows are scored once per configuration, after its search, so a
@@ -3300,23 +3343,26 @@ hash_columns <- function(data, cols, ord) {
 
 #' The fingerprint a scoring record holds
 #'
-#' @param data A scoring record's `data` ([eval_data_fingerprint()]'s and
-#'   [test_rows_fingerprint()]'s), or anything else a file from another
-#'   version may hold there.
+#' @param data A scoring record's `data` ([eval_data_fingerprint()]'s,
+#'   [trimmed_rows_fingerprint()]'s and [test_rows_fingerprint()]'s), or
+#'   anything else a file from another version may hold there.
 #' @return List with `data_hash`, `NA` when the record holds none, and
-#'   `data_fields` and `test_fields`, each `NULL` when it holds none.
+#'   `data_fields`, `trimmed_fields` and `test_fields`, each `NULL` when it
+#'   holds none.
 #' @keywords internal
 #' @noRd
 recorded_fingerprint <- function(data) {
 
   h <- if (is.list(data)) data[["data_hash"]]
   f <- if (is.list(data)) data[["data_fields"]]
+  r <- if (is.list(data)) data[["trimmed_fields"]]
   t <- if (is.list(data)) data[["test_fields"]]
 
   list(
-    data_hash   = if (is.null(h) || length(h) != 1 || is.na(h)) NA_character_ else as.character(h),
-    data_fields = if (is.list(f)) f else NULL,
-    test_fields = if (is.list(t)) t else NULL
+    data_hash      = if (is.null(h) || length(h) != 1 || is.na(h)) NA_character_ else as.character(h),
+    data_fields    = if (is.list(f)) f else NULL,
+    trimmed_fields = if (is.list(r)) r else NULL,
+    test_fields    = if (is.list(t)) t else NULL
   )
 
 }
@@ -3356,14 +3402,16 @@ abort_checkpoint_data_mismatch <- function(stored, current, output_dir, source,
     rep("x", length(what))
   )
 
-  test_part <- startsWith(differ, "test_")
+  test_part    <- startsWith(differ, "test_")
+  trimmed_part <- startsWith(differ, "trimmed_")
 
   abort_horizons(c(
     "Checkpoints in {.path {output_dir}} were written on different data.",
     found,
     if (length(settings_diff) > 0) c("i" = "That checkpoint was also tuned with {settings_diff}, which may be why."),
     if (!is.null(stored_seed)) c("i" = "Pass {.code seed = {stored_seed}} to resume it."),
-    if (any(!test_part)) c("i" = "Resuming would reuse cross-validated results, and warm-start {.fn fit}, from hyperparameters tuned on the wrong rows."),
+    if (any(!test_part & !trimmed_part)) c("i" = "Resuming would reuse cross-validated results, and warm-start {.fn fit}, from hyperparameters tuned on the wrong rows."),
+    if (any(trimmed_part)) c("i" = "The rows a response trim set aside set the response bound, so resuming would report test-set and training-set metrics scored under another bound."),
     if (any(test_part)) c("i" = "Resuming would report test-set metrics computed on other test rows."),
     if ("outcome" %in% differ) c("i" = "Keep one {.arg output_dir} per outcome."),
     "i" = "Use a different {.arg output_dir}, or delete the checkpoints in {.path {output_dir}}."
@@ -3374,23 +3422,26 @@ abort_checkpoint_data_mismatch <- function(stored, current, output_dir, source,
 #' Describe differing data fields for a message
 #'
 #' @param stored,current `data_fields` records.
-#' @param differ Names of the fields that differ, the test rows' prefixed
-#'   `test_`.
+#' @param differ Names of the fields that differ, the trimmed rows' prefixed
+#'   `trimmed_` and the test rows' `test_`.
 #' @return Character vector, one clause per field, each completing a sentence
 #'   that starts with the checkpoint's file name.
 #' @keywords internal
 #' @noRd
 describe_data_diff <- function(stored, current, differ) {
 
-  ## Training fields, then the test rows', the order the gate compares them
+  ## Training fields, then the trimmed rows', then the test rows', the order
+  ## the gate compares them
   clauses <- c(
-    ids                 = "was scored on a different set of training samples.",
-    roles               = "was scored with different id, outcome or predictor columns (role_map).",
-    outcome_values      = "was scored on different outcome values for the same training samples.",
-    predictors          = "was scored on different predictor values for the same training samples (re-standardized or re-processed spectra, for example).",
-    test_ids            = "was scored on a different set of test samples.",
-    test_outcome_values = "was scored on different outcome values for the same test samples.",
-    test_predictors     = "was scored on different predictor values for the same test samples (re-standardized or re-processed spectra, for example)."
+    ids                    = "was scored on a different set of training samples.",
+    roles                  = "was scored with different id, outcome or predictor columns (role_map).",
+    outcome_values         = "was scored on different outcome values for the same training samples.",
+    predictors             = "was scored on different predictor values for the same training samples (re-standardized or re-processed spectra, for example).",
+    trimmed_ids            = "was scored with a different set of training samples trimmed as response outliers.",
+    trimmed_outcome_values = "was scored with different outcome values for the training samples trimmed as response outliers.",
+    test_ids               = "was scored on a different set of test samples.",
+    test_outcome_values    = "was scored on different outcome values for the same test samples.",
+    test_predictors        = "was scored on different predictor values for the same test samples (re-standardized or re-processed spectra, for example)."
   )
 
   out <- character(0)

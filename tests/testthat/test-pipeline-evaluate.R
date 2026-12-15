@@ -435,7 +435,10 @@ describe("evaluate() - success path", {
     expect_identical(ev$scoring$settings$prune, TRUE)
     expect_identical(ev$scoring$data$data_n_rows, ev$n_train)
     expect_identical(ev$scoring$data$test_n_rows, ev$n_test)
-    expect_identical(names(ev$scoring$data), c("data_hash", "data_n_rows", "data_fields", "test_n_rows", "test_fields"))
+    expect_identical(names(ev$scoring$data),
+                     c("data_hash", "data_n_rows", "data_fields", "trimmed_fields", "test_n_rows", "test_fields"))
+    ## No trim: the record of no trimmed rows, their ids and outcome values
+    expect_named(ev$scoring$data$trimmed_fields, c("ids", "outcome_values"))
 
     ## RMSE by default, which the help page shows and fit() falls back to
     expect_identical(result$evaluation$metric, "rmse")
@@ -1261,6 +1264,36 @@ describe("evaluate() - response outliers are trimmed from the training partition
     msg <- gsub("\\s+", " ", conditionMessage(err))   # undo cli line wrapping
     expect_match(msg, "different set of training samples", fixed = TRUE)
     expect_match(msg, "response_threshold = NA (this run: 1.5)", fixed = TRUE)
+
+  })
+
+  it("fingerprints the outcomes of the rows the trim set aside, which set the response bound: one corrected refuses a resume, naming them", {
+
+    tmpdir <- withr::local_tempdir()
+
+    suppressWarnings(evaluate(v, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir)))
+
+    ## The largest trimmed outcome corrected upward: still outside the
+    ## fences and in the top stratum, so the split, the trim, the rows
+    ## fitted on and the test rows are what they were, and only the bound
+    ## those rows set moves
+    rows      <- v$data$analysis
+    top       <- trim$trimmed_ids[which.max(rows$SOC[match(trim$trimmed_ids, rows$sample_id)])]
+    corrected <- v
+    corrected$data$analysis$SOC[rows$sample_id == top] <- max(rows$SOC) + 5
+
+    err <- tryCatch(
+      suppressWarnings(evaluate(corrected, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir))),
+      horizons_error_input = function(e) e
+    )
+
+    expect_s3_class(err, "horizons_error_input")
+    msg <- if (inherits(err, "condition")) gsub("\\s+", " ", conditionMessage(err)) else ""
+    expect_match(msg, "was scored with different outcome values for the training samples trimmed as response outliers.",
+                 fixed = TRUE)
+    expect_match(msg, "set the response bound", fixed = TRUE)
+    expect_false(grepl("for the same training samples", msg, fixed = TRUE))
+    expect_false(grepl("test samples", msg, fixed = TRUE))
 
   })
 

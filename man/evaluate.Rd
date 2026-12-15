@@ -227,8 +227,9 @@ is kept, with its \code{n}, though it takes no part in the choice.
 \code{evaluation$scoring} records once what every configuration was scored
 under: the scoring \code{schema}, the \code{settings} (see "Checkpoints") and the
 fingerprints of the training and test rows (\code{data}: \code{data_hash},
-\code{data_n_rows} and \code{data_fields} for the training rows, \code{test_n_rows} and
-\code{test_fields} for the test rows).
+\code{data_n_rows} and \code{data_fields} for the training rows, \code{trimmed_fields}
+for the training rows a response trim set aside, whose outcomes set the
+response bound, and \code{test_n_rows} and \code{test_fields} for the test rows).
 }
 
 \section{The Bayesian search's stopping rule}{
@@ -267,15 +268,18 @@ A parallel run needs none, but without one it checkpoints nothing (see
 this run's training data (the outcome, the sample ids, which columns hold
 the \code{id}, \code{outcome} and \code{predictor} roles, and the outcome and predictor
 values) and on its test rows (their sample ids, outcome values and
-predictor values, which its test-set metrics were computed on), and
-tuned with this run's settings
+predictor values, which its test-set metrics were computed on), with
+the same outcome values on the training rows a response trim set aside
+(their sample ids and outcome values, which set the response bound),
+and tuned with this run's settings
 (\code{cv_folds}, \code{grid_size}, \code{bayesian_iter}, the tuning ranges and the
 weight budget \code{max_weights} \code{configure()} recorded, \code{metric}, \code{prune},
 \code{prune_threshold} when pruning, \code{seed},
 \code{control_horizons(no_improve = )}, and \code{configure()}'s \code{sg_window},
 \code{pca_threshold} and \code{outcome_range}), this run's response trim
-(\code{response_threshold}, \code{NA} when none was requested) and, when the grid
-has a \code{cubist} configuration, \code{control_horizons(isolate = )}, which
+(\code{response_threshold}, \code{NA} when none was requested),
+\code{control_horizons(response_bound = )} and, when the grid has a \code{cubist}
+configuration, \code{control_horizons(isolate = )}, which
 decides its scores (see "Isolated fits"); either mismatch aborts,
 naming what differs. A checkpoint that does not record a setting this
 run records, written by an earlier version, is evaluated again. A run left
