@@ -171,7 +171,7 @@ new_horizons_data <- function(analysis = NULL,
     ## (#45) writes the same keys less the run provenance, with screened FALSE.
     ## The six results tables are empty_tables()'s (R/utils-tables.R).
     evaluation = list(results          = NULL,  ## tibble: one row per config: status, runtime_secs
-                      metrics          = NULL,  ## tibble: cv and test value of each metric, twelve rows per scored config
+                      metrics          = NULL,  ## tibble: cv, test and train value of each metric, eighteen rows per scored config
                       params           = NULL,  ## tibble: every candidate's tuned parameters, the chosen one marked
                       search           = NULL,  ## tibble: one row per config: the prune gate's reading, the Bayesian search's iterations and end
                       notes            = NULL,  ## tibble: each config's error, distinct warnings and the package's notes
@@ -184,6 +184,7 @@ new_horizons_data <- function(analysis = NULL,
                       n_train          = NULL,  ## integer: training rows after any trim
                       n_test           = NULL,  ## integer
                       response_trim    = NULL,  ## list: the training-partition response trim and its fences, or NULL when none was requested (#77)
+                      response_bound   = NULL,  ## numeric: the response bound, by fit()'s rule from the training part, recorded whether or not the test and training metrics were scored under it; NULL on a cold start
                       workers          = NULL,  ## integer: the daemons connected when the run began, 1 when sequential
                       layout           = NULL,  ## list: how the run was laid out across the daemons (workers_per_config, width, groups, unused, order, reruns), NULL when sequential or nothing was left to run
                       recipe           = NULL,  ## list: sg_window, sg_window_cm, pca_threshold the configs ran with
@@ -197,7 +198,8 @@ new_horizons_data <- function(analysis = NULL,
     ## Section 5: MODELS — Finalized models + UQ (horizons_fit+)
     ## -------------------------------------------------------------------------
 
-    ## Populated by fit(); keys mirror what it writes.
+    ## Populated by fit(); keys mirror what it writes. The six results tables
+    ## are empty_tables("models")'s (R/utils-tables.R).
     models = list(workflows         = NULL,  ## list of butchered fitted workflows
                   n_models          = NULL,  ## integer
                   best_config       = NULL,  ## character: top config_id (best-first order)
@@ -205,7 +207,13 @@ new_horizons_data <- function(analysis = NULL,
                   predictor_schema  = NULL,  ## character: training-axis predictor columns
                   response_bound    = NULL,  ## numeric: deploy-time winsorization bound (compute_response_bound(): max + 0.5 * (max - anchor), capped at a finite upper bound of outcome_range)
                   cv_predictions    = NULL,  ## tibble: .row, sample_id, .fold, config_id, .pred_trans, truth, .pred
-                  results           = NULL,  ## tibble: config_id, status, cv_above_test, metrics, etc.
+                  test_predictions  = NULL,  ## tibble: sample_id, config_id, truth, .pred (as scored and served), .pred_unbounded
+                  results           = NULL,  ## tibble: one row per member: status, the CV-above-test check, runtime_secs
+                  metrics           = NULL,  ## tibble: cv (out-of-fold), test and train value of each metric, eighteen rows per member that succeeded
+                  params            = NULL,  ## tibble: every candidate's tuned parameters, the kept one marked; with the re-tune off the point kept
+                  search            = NULL,  ## tibble: one row per member: how its re-tune started, its Bayesian search's iterations and end, whether it moved
+                  notes             = NULL,  ## tibble: each member's error, distinct warnings and the package's notes
+                  candidates        = NULL,  ## tibble: every candidate the re-tune scored, the kept one marked; none with the re-tune off
                   uq                = NULL,  ## list of UQ bundles (one per config), or NULL
                   ad                = NULL,  ## list of AD bundles (one per config), or NULL
                   selection_present = NULL,  ## logical: training rows came from select_training()
@@ -225,9 +233,9 @@ new_horizons_data <- function(analysis = NULL,
     ensemble = list(method          = NULL,
                     model           = NULL,   ## weights tibble (weighted) or trained workflow (penalized/xgb)
                     weights         = NULL,
-                    predictions     = NULL,
-                    metrics         = NULL,
-                    member_metrics  = NULL,
+                    predictions     = NULL,   ## tibble: sample_id, .pred (as scored and served), .pred_unbounded, truth
+                    metrics         = NULL,   ## tibble: .metric, .estimator, .estimate, n_bounded
+                    member_metrics  = NULL,   ## tibble: .metric, .estimator, .estimate, config_id, n_bounded
                     improvement     = NULL,
                     oof_predictions = NULL,
                     optimize        = NULL,   ## build-time optimize flag (for UQ fold re-derivation)
@@ -1836,6 +1844,53 @@ value_findings <- function(x, allowed, field, na_ok = FALSE) {
 
 }
 
+#' The findings on the counts of predictions the response bound changed
+#'
+#' @description
+#' The one rule for `n_bounded` wherever a stored test-set or training-set
+#' reading carries it: both slots' `metrics` ([table_findings()]) and the
+#' ensemble's `metrics` and `member_metrics`. A count is never negative, is
+#' one value on the rows of one reading, and is `NA` exactly when the bound
+#' was not applied: an integer on every row under the setting the reading
+#' was scored under (`control_horizons(response_bound = )`, on unless it is
+#' `FALSE`), `NA` on every row with it off.
+#'
+#' @param n Integer. The counts on the test-set and training-set rows.
+#' @param reading Character, one value per row: the reading the row belongs
+#'   to.
+#' @param applied Logical(1). Whether the bound was applied.
+#' @param field Character(1). How the findings name the table.
+#' @param by Character(1). What a reading is keyed by, for the finding.
+#' @return Character vector of findings, empty when the rule holds.
+#' @noRd
+bounded_count_findings <- function(n, reading, applied, field, by) {
+
+  findings <- character(0)
+
+  if (any(n < 0L, na.rm = TRUE)) {
+    findings <- c(findings, cli::format_inline("{.field {field}} holds a negative count {.field n_bounded}"))
+  }
+
+  if (any(tapply(n, reading, function(x) length(unique(x))) > 1L)) {
+    findings <- c(findings, cli::format_inline(
+      "{.field {field}} holds counts {.field n_bounded} that differ within one reading (by {by})"
+    ))
+  }
+
+  if (applied && anyNA(n)) {
+    findings <- c(findings, cli::format_inline(
+      "{.field {field}} must count on every test-set and training-set row the predictions the response bound changed ({.field n_bounded}), since the bound was applied"
+    ))
+  } else if (!applied && any(!is.na(n))) {
+    findings <- c(findings, cli::format_inline(
+      "{.field {field}} holds a count {.field n_bounded}, though the response bound was not applied ({.code control_horizons(response_bound = FALSE)})"
+    ))
+  }
+
+  findings
+
+}
+
 #' The findings on a slot's seed record
 #'
 #' @description
@@ -1896,11 +1951,17 @@ seed_record_findings <- function(record, where) {
 #' 4. **model, per method**: `weighted` carries the weights tibble
 #'    (`member` + `coef` columns); `penalized`/`xgb` carry a trained
 #'    `workflow`.
-#' 5. **predictions**: data frame with `sample_id`, numeric `.pred`, numeric
-#'    `truth`.
-#' 6. **metrics**: data frame with `.metric`, `.estimator`, `.estimate`.
+#' 5. **predictions**: data frame with `sample_id`, numeric `.pred`,
+#'    numeric `.pred_unbounded`, numeric `truth`.
+#' 6. **metrics**: data frame with `.metric`, `.estimator`, `.estimate` and
+#'    an integer `n_bounded`, held to the rule of the results tables' counts
+#'    ([bounded_count_findings()]) under the fit's setting
+#'    (`models$control$response_bound`), which `ensemble()` scores under: one
+#'    value on every row, never negative, `NA` exactly when the setting is
+#'    off.
 #' 7. **member_metrics**: data frame with `.metric`, `.estimate`,
-#'    `config_id`; every `config_id` must be a known member.
+#'    `config_id` and an integer `n_bounded`, held to the same rule, one
+#'    value on each member's rows; every `config_id` must be a known member.
 #' 8. **improvement**: single numeric; `NA` when the ensemble or every
 #'    member has no value of the rank metric.
 #' 9. **oof_predictions**: NULL, or data frame with `.row`, `.pred`, `truth`.
@@ -2052,27 +2113,43 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 
   ## predictions -------------------------------------------------------------------
 
+  ## The combined test predictions as scored and served (.pred) and before
+  ## the response bound (.pred_unbounded)
   p <- ens$predictions
 
   if (!is.data.frame(p) ||
-      !all(c("sample_id", ".pred", "truth") %in% names(p))) {
+      !all(c("sample_id", ".pred", ".pred_unbounded", "truth") %in% names(p))) {
 
-    errors <- c(errors, cli::format_inline("{.field predictions} must be a data frame with {.field sample_id}, {.field .pred}, {.field truth}"))
+    errors <- c(errors, cli::format_inline("{.field predictions} must be a data frame with {.field sample_id}, {.field .pred}, {.field .pred_unbounded}, {.field truth}"))
 
-  } else if (!is.numeric(p$.pred) || !is.numeric(p$truth)) {
+  } else if (!is.numeric(p$.pred) || !is.numeric(p$.pred_unbounded) || !is.numeric(p$truth)) {
 
-    errors <- c(errors, cli::format_inline("{.field predictions} columns {.field .pred} and {.field truth} must be numeric"))
+    errors <- c(errors, cli::format_inline("{.field predictions} columns {.field .pred}, {.field .pred_unbounded} and {.field truth} must be numeric"))
 
   }
 
   ## metrics -------------------------------------------------------------------------
 
-  m <- ens$metrics
+  ## Each reading with the count of the predictions the bound changed, by
+  ## the rule the results tables' counts follow, under the fit's setting,
+  ## which ensemble() scores under: the ensemble's metrics are one reading,
+  ## and each member's are one
+  m       <- ens$metrics
+  applied <- !isFALSE(x$models$control$response_bound)
 
   if (!is.data.frame(m) ||
-      !all(c(".metric", ".estimator", ".estimate") %in% names(m))) {
+      !all(c(".metric", ".estimator", ".estimate", "n_bounded") %in% names(m))) {
 
-    errors <- c(errors, cli::format_inline("{.field metrics} must be a data frame with {.field .metric}, {.field .estimator}, {.field .estimate}"))
+    errors <- c(errors, cli::format_inline("{.field metrics} must be a data frame with {.field .metric}, {.field .estimator}, {.field .estimate}, {.field n_bounded}"))
+
+  } else if (!is.integer(m$n_bounded)) {
+
+    errors <- c(errors, cli::format_inline("{.field metrics$n_bounded} must be integer"))
+
+  } else {
+
+    errors <- c(errors, bounded_count_findings(m$n_bounded, rep("ensemble", nrow(m)), applied,
+                                               field = "metrics", by = "the ensemble"))
 
   }
 
@@ -2081,13 +2158,20 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
   mm <- ens$member_metrics
 
   if (!is.data.frame(mm) ||
-      !all(c(".metric", ".estimate", "config_id") %in% names(mm))) {
+      !all(c(".metric", ".estimate", "config_id", "n_bounded") %in% names(mm))) {
 
-    errors <- c(errors, cli::format_inline("{.field member_metrics} must be a data frame with {.field .metric}, {.field .estimate}, {.field config_id}"))
+    errors <- c(errors, cli::format_inline("{.field member_metrics} must be a data frame with {.field .metric}, {.field .estimate}, {.field config_id}, {.field n_bounded}"))
 
-  } else if (w_valid) {
+  } else if (!is.integer(mm$n_bounded)) {
 
-    unknown <- setdiff(unique(mm$config_id), w$member)
+    errors <- c(errors, cli::format_inline("{.field member_metrics$n_bounded} must be integer"))
+
+  } else {
+
+    errors <- c(errors, bounded_count_findings(mm$n_bounded, as.character(mm$config_id), applied,
+                                               field = "member_metrics", by = "member"))
+
+    unknown <- if (w_valid) setdiff(unique(mm$config_id), w$member) else character(0)
 
     if (length(unknown) > 0) {
 
@@ -2284,7 +2368,10 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    `recipe` (the recipe settings the configs ran with, #62) must be a
 #'    list whose `sg_window` is a single whole number and whose
 #'    `pca_threshold` is a single number. `screened` (#45) must be `TRUE` or
-#'    `FALSE`. `response_trim` (the training-partition response trim, #77)
+#'    `FALSE`. `response_bound`, the bound the test-set and training-set
+#'    metrics were scored under, is a single finite number inside the
+#'    outcome's range when `screened`, and `NULL` when not (the cold start
+#'    scored nothing). `response_trim` (the training-partition response trim, #77)
 #'    may be `NULL`; when it is a record, `fit()` and its console tree read
 #'    it, so its `trimmed_ids` must be a character vector (the rows [fit()]
 #'    drops to line the split up with the object), `threshold` a single
@@ -2298,7 +2385,7 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 #'    search-skipped and not-evaluated configs keep their rows, so a config
 #'    with no row was lost, and a row with no config describes a config that
 #'    isn't there), its `status` one of `EVAL_STATUSES`; every table's
-#'    `outcome` the role map's outcome column; twelve pooled `metrics` rows
+#'    `outcome` the role map's outcome column; eighteen pooled `metrics` rows
 #'    for each scored configuration and none for any other; one `search` row
 #'    per configuration, its `bayes_stop` one of `BAYES_STOPS` or `NA`; one
 #'    `error` note for each failed configuration; one chosen candidate for
@@ -2463,6 +2550,29 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   }
 
+  ## response_bound (the bound the test and training metrics were scored
+  ## under) ---------------------------------------------------------------------
+  ## evaluate() records it whether or not it applied it, as fit() records
+  ## its own; the cold start, which scored nothing, records NULL. A missing
+  ## key is the completeness check's finding.
+
+  if ("response_bound" %in% names(ev)) {
+
+    if (isTRUE(ev$screened)) {
+
+      ### The base validator, run first, has refused an unusable range.
+      errors <- c(errors, response_bound_findings(ev$response_bound, outcome_range_setting(x)))
+
+    } else if (isFALSE(ev$screened) && !is.null(ev$response_bound)) {
+
+      errors <- c(errors, cli::format_inline(
+        "{.field response_bound} must be NULL on an evaluation nothing was scored in"
+      ))
+
+    }
+
+  }
+
   ## The results tables and the scoring record (I5: complete tables) -----------
   ## One finding per rule broken (table_findings()). A missing grid is
   ## reported above, and the tables are then held to no grid.
@@ -2472,7 +2582,8 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 
   errors <- c(errors, table_findings(ev,
                                      config_ids = if (is.data.frame(x$config$configs)) cfg_ids,
-                                     outcome    = if (length(outcome_col) == 1L) outcome_col))
+                                     outcome    = if (length(outcome_col) == 1L) outcome_col,
+                                     slot       = "evaluation"))
 
   ## best_config (I5: names a real config) --------------------------------------
 
@@ -2594,6 +2705,41 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 }
 
 
+#' The findings on a recorded response bound
+#'
+#' @description
+#' One rule for `models$response_bound` and `evaluation$response_bound`: a
+#' single finite numeric inside the outcome's range (#76). The clamp
+#' compares predictions against it, so a bound at or below the floor, or a
+#' non-finite one, would silently clamp everything or nothing.
+#'
+#' @param rb The recorded bound.
+#' @param rng Numeric length 2: the object's `outcome_range`, or `NULL` when
+#'   the object has none to hold it to (a finding of its own).
+#' @return Character vector of findings, empty when the rule holds.
+#' @keywords internal
+#' @noRd
+response_bound_findings <- function(rb, rng) {
+
+  if (!is.numeric(rb) || length(rb) != 1 || !is.finite(rb)) {
+
+    return(cli::format_inline("{.field response_bound} must be a single finite numeric"))
+
+  }
+
+  if (is.numeric(rng) && length(rng) == 2L && (rb <= rng[1] || rb > rng[2])) {
+
+    return(cli::format_inline(
+      "{.field response_bound} must be a single finite numeric above the lower bound of {.field outcome_range} ({rng[1]}) and no higher than its upper bound ({rng[2]})"
+    ))
+
+  }
+
+  character(0)
+
+}
+
+
 #' Validate a horizons_fit object's contract
 #'
 #' @description
@@ -2618,11 +2764,13 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #' Accumulated checks (reported together, in one condition):
 #'
 #' 1. **Slot completeness**: every key [new_horizons_data()] declares for
-#'    the `models` slot is present (see [contract_keys()]), 18 in all:
+#'    the `models` slot is present (see [contract_keys()]), 24 in all:
 #'    `workflows`, `n_models`, `best_config`, `metric`,
-#'    `predictor_schema`, `response_bound`, `cv_predictions`, `results`,
-#'    `uq`, `ad`, `selection_present`, `seed`, `seed_rule`, `workers`,
-#'    `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
+#'    `predictor_schema`, `response_bound`, `cv_predictions`,
+#'    `test_predictions`, the six
+#'    results tables (`results`, `metrics`, `params`, `search`, `notes`,
+#'    `candidates`), `uq`, `ad`, `selection_present`, `seed`, `seed_rule`,
+#'    `workers`, `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
 #'    writes every one, so a fit made before the seed was recorded is
 #'    refused. Extra keys are tolerated. The run-provenance keys `workers`
 #'    and `layout` are checked as `evaluation`'s are.
@@ -2653,6 +2801,24 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #' 12. **The evaluation split** the members were scored on, which
 #'    `ensemble()` rebuilds its test rows from: its ids are unique and all in
 #'    `data$analysis`. The rows themselves are not rebuilt here.
+#' 13. **The members' results tables** ([table_findings()], the `models`
+#'    slot's rules): each table with exactly its columns and types;
+#'    `results` at least one row, each member once and a configuration of
+#'    `x$config$configs`, its `status` `"success"` or `"failed"`; eighteen
+#'    pooled `metrics` rows for each member that succeeded and none for one
+#'    that failed; one `search` row per member; one `error` note for each
+#'    failed member; one chosen candidate, the same in `params` and
+#'    `candidates`, for each member whose search ran, and for one whose
+#'    search did not run the point it kept in `params` and no `candidates`.
+#'    A member's cross-validated rows are its out-of-fold pass's and are not
+#'    checked against its candidates (*not enforced*).
+#' 14. **workflows are successes**: every workflow's member has status
+#'    `"success"` in `results`.
+#' 15. **test_predictions**: a data frame of exactly `sample_id`,
+#'    `config_id` (character), `truth`, `.pred` and `.pred_unbounded`
+#'    (doubles), one row per member and test row: every member a fitted
+#'    workflow's, and each fitted workflow's member holding a row for every
+#'    test row of `evaluation$split` and for no other sample, each once.
 #'
 #' @param x `horizons_fit`. The object to validate.
 #' @param call The frame the error reports: the verb that validated.
@@ -2778,30 +2944,10 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
   ## positive-finite rule the guardrail shipped with; a signed outcome's bound
   ## may be negative. A missing key is reported by the completeness check.
 
-  rb <- md$response_bound
-
   if ("response_bound" %in% names(md)) {
 
-    if (!is.numeric(rb) || length(rb) != 1 || !is.finite(rb)) {
-
-      errors <- c(errors, cli::format_inline(
-        "{.field response_bound} must be a single finite numeric"
-      ))
-
-    } else {
-
-      ### The base validator, run first, has refused an unusable range.
-      rng <- outcome_range_setting(x)
-
-      if (rb <= rng[1] || rb > rng[2]) {
-
-        errors <- c(errors, cli::format_inline(
-          "{.field response_bound} must be a single finite numeric above the lower bound of {.field outcome_range} ({rng[1]}) and no higher than its upper bound ({rng[2]})"
-        ))
-
-      }
-
-    }
+    ### The base validator, run first, has refused an unusable range.
+    errors <- c(errors, response_bound_findings(md$response_bound, outcome_range_setting(x)))
 
   }
 
@@ -2841,69 +2987,28 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   }
 
-  ## results --------------------------------------------------------------------
-  ## The fit-time per-config metric table (print/summary and downstream code
-  ## read it). Carries config_id + status + a column per metric, plus
-  ## cv_above_test/cv_* columns; require the load-bearing subset.
+  ## The members' results tables ------------------------------------------------
+  ## By the rules the evaluation's are held to, with the members' own: a
+  ## member is one of the grid's configurations, it succeeds or fails, and
+  ## one that kept evaluate()'s point searched no candidates
+  ## (table_findings()). The eval validator, run first, requires the grid.
 
-  fit_res       <- md$results
-  metric_cols   <- names(METRICS)
+  outcome_col <- x$data$role_map$variable[x$data$role_map$role %in% "outcome"]
 
-  if (!is.data.frame(fit_res) ||
-      !all(c("config_id", "status", metric_cols) %in% names(fit_res))) {
+  errors <- c(errors, table_findings(md, config_ids = x$config$configs$config_id,
+                                     outcome = if (length(outcome_col) == 1L) outcome_col,
+                                     slot = "models"))
 
-    errors <- c(errors, cli::format_inline("{.field results} must be a data frame with {.field config_id}, {.field status}, and a column per metric ({paste(metric_cols, collapse = ', ')})"))
+  ## Every fitted workflow is a member that succeeded, which is what
+  ## gather_members() and predict() take it for
+  if (wf_valid && is.data.frame(md$results) && all(c("config_id", "status") %in% names(md$results))) {
 
-  } else if (!"class" %in% names(fit_res)) {
+    not_success <- setdiff(wf_keys, md$results$config_id[md$results$status %in% "success"])
 
-    errors <- c(errors, cli::format_inline("{.field results} has no {.field class} column for its members' failures"))
-
-  }
-
-  ## The type of every column fit() writes, checked where the column is
-  ## present. A member that lacks a field records a typed NA, so a wrong
-  ## default changes a column's type only on fits where a member failed.
-
-  if (is.data.frame(fit_res)) {
-
-    double_cols <- c(metric_cols, "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean",
-                     "cv_rpd_se", "runtime_secs")
-
-    col_types <- c(config_id       = "character",
-                   status          = "character",
-                   cv_above_test   = "logical",
-                   cv_above_test_reason = "character",
-                   stats::setNames(rep("double", length(double_cols)), double_cols),
-                   best_params     = "list",
-                   warm_start      = "logical",
-                   start_grid_size = "integer",
-                   bayes_iter      = "integer",
-                   bayes_stop      = "character",
-                   retune_moved    = "logical",
-                   error_message   = "character",
-                   class           = "character",
-                   trace           = "list",
-                   warnings        = "list")
-
-    present <- intersect(names(col_types), names(fit_res))
-    actual  <- vapply(present, function(col) typeof(fit_res[[col]]), character(1))
-    wrong   <- present[actual != col_types[present]]
-
-    if (length(wrong) > 0) {
-
-      details <- paste(paste0(wrong, " is ", actual[wrong], ", not ", col_types[wrong]),
-                       collapse = "; ")
-      errors  <- c(errors, cli::format_inline("{.field results} has columns of the wrong type: {details}"))
-
-    }
-
-    ## A member succeeds or fails; its search ends as evaluate()'s do
-    if (is.character(fit_res$status)) {
-      errors <- c(errors, value_findings(fit_res$status, c("success", "failed"), "status"))
-    }
-
-    if (is.character(fit_res$bayes_stop)) {
-      errors <- c(errors, value_findings(fit_res$bayes_stop, BAYES_STOPS, "bayes_stop", na_ok = TRUE))
+    if (length(not_success) > 0) {
+      errors <- c(errors, cli::format_inline(
+        "{.field workflows} holds {cli::qty(length(not_success))}{?a member/members} without status {.val success} in {.field results}: {.val {not_success}}"
+      ))
     }
 
   }
@@ -3022,6 +3127,56 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
       errors <- c(errors, cli::format_inline(
         "{.field cv_predictions} for {cli::qty(length(repeated))}member{?s} {.val {repeated}} {?has/have} a {.field .row} more than once"
       ))
+
+    }
+
+  }
+
+  ## The members' test predictions ------------------------------------------------
+  ## A record the ensemble's diagnostics are to read by member and sample,
+  ## so each pair is one row, a member is one fitted workflow's, and each
+  ## member predicted every test row of the stored split and no other
+  ## sample: its rows are read off the stored split alone. A missing key is
+  ## the completeness check's finding.
+
+  tp <- md$test_predictions
+
+  if ("test_predictions" %in% names(md)) {
+
+    tp_cols <- c("sample_id", "config_id", "truth", ".pred", ".pred_unbounded")
+
+    if (!is.data.frame(tp) || !identical(names(tp), tp_cols) || !is.character(tp$config_id) ||
+        !is.atomic(tp$sample_id) || !all(vapply(tp[c("truth", ".pred", ".pred_unbounded")], is.double, logical(1)))) {
+
+      errors <- c(errors, cli::format_inline(
+        "{.field test_predictions} must be a data frame of exactly {.field {tp_cols}}: {.field config_id} character and {.field truth}, {.field .pred} and {.field .pred_unbounded} doubles"
+      ))
+
+    } else {
+
+      if (anyDuplicated(as.data.frame(tp[c("config_id", "sample_id")])) > 0) {
+        errors <- c(errors, cli::format_inline("{.field test_predictions} holds a member's prediction of a sample more than once"))
+      }
+
+      stray <- setdiff(tp$config_id, wf_keys)
+
+      if (wf_valid && length(stray) > 0) {
+        errors <- c(errors, cli::format_inline("{.field test_predictions} holds {cli::qty(length(stray))}{?a member/members} with no fitted workflow: {.val {stray}}"))
+      }
+
+      ## The split's ids were checked above; a split whose ids repeat has
+      ## its own finding, and the rows are not compared against it
+      test_ids <- if (wf_valid && anyDuplicated(split_ids) == 0) {
+        as.character(rsample::testing(x$evaluation$split)[[id_column(x$data$role_map)]])
+      }
+      partial  <- if (!is.null(test_ids)) {
+        wf_keys[!vapply(wf_keys, function(k) setequal(as.character(tp$sample_id[tp$config_id == k]), test_ids),
+                        logical(1))]
+      }
+
+      if (length(partial) > 0) {
+        errors <- c(errors, cli::format_inline("{.field test_predictions} must hold each member's prediction of every test row of {.field evaluation$split} and of no other sample; {cli::qty(length(partial))}member{?s} {.val {partial}} {?does/do} not"))
+      }
 
     }
 
@@ -3255,40 +3410,47 @@ has_ad <- function(x) {
 #' Find the member fit() selected, for print() and summary()
 #'
 #' @description
-#' Returns the `models$results` row of `models$best_config`, the member
-#' `fit()` chose on cross-validated ranks and the one `predict()` uses by
-#' default, with the label `fit()`'s console gives it. The member with the
+#' Returns the readings of `models$best_config`, the member `fit()` chose
+#' on cross-validated ranks and the one `predict()` uses by default, from
+#' its rows of the results tables, with the label `fit()`'s console gives
+#' it. The member with the
 #' lowest test error is never reported in its place: that is a best of N on
 #' the held-out rows, optimistic, and can name a different configuration.
 #'
 #' @param x A `horizons_fit`.
 #'
 #' @return `NULL` when `models$best_config` is unset or has no row in
-#'   `models$results`; otherwise a list with `id`, `row` (its results row)
-#'   and `label`: `"Cold-started"` after `fit()`'s cold start, where nothing
-#'   was ranked, else `"CV-selected"`.
+#'   `models$results`; otherwise a list with `id`, `test` and `cv` (its
+#'   test-set and cross-validated value of each metric of `METRICS`, named
+#'   by metric, from `models$metrics`), `cv_se` (the cross-validated values'
+#'   standard errors, likewise) and `label`: `"Cold-started"` after `fit()`'s
+#'   cold start, where nothing was ranked, else `"CV-selected"`.
 #'
 #' @seealso [print.horizons_data()], [summary.horizons_data()]
 #' @noRd
 selected_member <- function(x) {
 
   best_id <- x$models$best_config
-  fit_res <- x$models$results
+  models  <- x$models
 
   if (!is.character(best_id) || length(best_id) != 1L || is.na(best_id) ||
-      !is.data.frame(fit_res)) {
+      !is.data.frame(models$results) || !is.data.frame(models$metrics)) {
 
     return(NULL)
 
   }
 
-  row <- fit_res[fit_res$config_id %in% best_id, ]
+  if (!best_id %in% models$results$config_id) return(NULL)
 
-  if (nrow(row) == 0) return(NULL)
+  values <- function(set, column = ".estimate") {
+    vapply(names(METRICS), function(m) unname(metric_values(models, set, m, column)[best_id]), numeric(1))
+  }
 
   list(
     id    = best_id,
-    row   = row[1, ],
+    test  = values("test"),
+    cv    = values("cv"),
+    cv_se = values("cv", "std_err"),
     label = if (isFALSE(x$evaluation$screened)) "Cold-started" else "CV-selected"
   )
 
@@ -3659,8 +3821,8 @@ print.horizons_data <- function(x, ...) {
 
       cat(paste0(
         "   \u251C\u2500 ", sel$label, ": ", sel$id,
-        " \u2014 test RMSE = ", round(sel$row$rmse, 3),
-        ", RPD = ", round(sel$row$rpd, 2), "\n"
+        " \u2014 test RMSE = ", round(sel$test[["rmse"]], 3),
+        ", RPD = ", round(sel$test[["rpd"]], 2), "\n"
       ))
 
     }
@@ -4098,12 +4260,12 @@ summary.horizons_data <- function(object, ...) {
       if (!is.null(sel)) {
 
         cat(paste0("   \u251C\u2500 ", sel$label, ": ", sel$id, "\n"))
-        cat(paste0("   \u2502     \u251C\u2500 Test RMSE = ", round(sel$row$rmse, 3),
-                   ", RPD = ", round(sel$row$rpd, 2),
-                   ", R\u00B2 = ", round(sel$row$rsq_trad, 3), "\n"))
+        cat(paste0("   \u2502     \u251C\u2500 Test RMSE = ", round(sel$test[["rmse"]], 3),
+                   ", RPD = ", round(sel$test[["rpd"]], 2),
+                   ", R\u00B2 = ", round(sel$test[["rsq_trad"]], 3), "\n"))
         cat(paste0("   \u2502     \u2514\u2500 CV RMSE = ",
-                   round(sel$row$cv_rmse_mean, 3), " \u00B1 ",
-                   round(sel$row$cv_rmse_se, 3), "\n"))
+                   round(sel$cv[["rmse"]], 3), " \u00B1 ",
+                   round(sel$cv_se[["rmse"]], 3), "\n"))
 
       }
 

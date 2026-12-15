@@ -260,14 +260,14 @@ eval_rows <- function(ev, ids = ev$evaluation$results$config_id) {
 ## their out-of-fold predictions, and their predictions on new spectra with
 ## intervals and the applicability domain
 fit_rows <- function(ft, ids = names(ft$models$workflows)) {
-  r   <- ft$models$results
-  r   <- r[r$config_id %in% ids, c("config_id", "rmse", "rpd", "cv_rmse_mean", "cv_rpd_mean",
-                                    "best_params", "cv_above_test")]
+  r   <- ft$models[c("results", "metrics", "params")]
+  r$results$runtime_secs <- NULL
+  r   <- lapply(r, function(table) table[table$config_id %in% ids, , drop = FALSE])
   oof <- ft$models$cv_predictions
   oof <- oof[oof$config_id %in% ids, c("config_id", "sample_id", ".fold", ".pred")]
   new <- suppressWarnings(predict(ft, rng_spectra(), config = "all"))
   new <- new[new$config_id %in% ids, ]
-  list(results     = r[order(r$config_id), ],
+  list(results     = lapply(r, function(table) table[order(table$config_id), , drop = FALSE]),
        oof         = oof[order(oof$config_id, oof$sample_id), ],
        predictions = new[order(new$config_id, new$sample_id), ])
 }

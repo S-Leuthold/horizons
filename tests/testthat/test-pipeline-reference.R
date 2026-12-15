@@ -456,7 +456,7 @@ describe("evaluate() rebuilt by hand", {
 
   })
 
-  it("fits the chosen count on the training rows and scores the test rows as their definitions give", {
+  it("fits the chosen count on the training rows and scores the test rows, and the training rows, as their definitions give", {
 
     skip_unless_slow_tier()
 
@@ -484,11 +484,21 @@ describe("evaluate() rebuilt by hand", {
         x_new  <- scores(x_new)
       }
 
-      pred <- as.numeric(back(plsr_hand_predict(plsr_hand_fit(x_fit, forward(parts$train$SOC), k), x_new, k)))
-      want <- hand_metrics(parts$test$SOC, pred)
-      got  <- unlist(res[, names(want)])
+      model <- plsr_hand_fit(x_fit, forward(parts$train$SOC), k)
+      pred  <- as.numeric(back(plsr_hand_predict(model, x_new, k)))
+      want  <- hand_metrics(parts$test$SOC, pred)
+      got   <- unlist(res[, names(want)])
 
       expect_lt(max(abs(got - want)), 1e-8, label = id)
+
+      ## The training rows, by the model fitted on them
+      fitted     <- as.numeric(back(plsr_hand_predict(model, x_fit, k)))
+      want_train <- hand_metrics(parts$train$SOC, fitted)
+      got_train  <- vapply(names(want_train), function(m) {
+        metric_of(ref$evaluated$evaluation, m, "train", id)
+      }, numeric(1))
+
+      expect_lt(max(abs(got_train - want_train)), 1e-8, label = paste(id, "train"))
 
     }
 
@@ -580,8 +590,8 @@ describe("fit() rebuilt by hand", {
     expect_documented_settings(ref)
 
     ## No re-tune ran, so each member is fitted at evaluate()'s count
-    expect_identical(res$retune_moved, c(FALSE, FALSE))
-    expect_true(all(is.na(res$start_grid_size)))
+    expect_identical(fitted$models$search$retune_moved, c(FALSE, FALSE))
+    expect_true(all(is.na(fitted$models$search$start_grid_size)))
 
     for (id in res$config_id) {
 
@@ -602,14 +612,14 @@ describe("fit() rebuilt by hand", {
 
       expect_identical(nrow(own), length(ids))
       expect_lt(max(abs(own$.pred[match(ids, own$sample_id)] - pred)), 1e-8, label = id)
-      expect_lt(abs(res$cv_rmse_mean[res$config_id == id] - fold_rmse), 1e-8, label = id)
-      expect_lt(abs(res$cv_rpd_mean[res$config_id == id] - fold_rpd), 1e-8, label = id)
+      expect_lt(abs(metric_of(fitted$models, "rmse", "cv", id) - fold_rmse), 1e-8, label = id)
+      expect_lt(abs(metric_of(fitted$models, "rpd", "cv", id) - fold_rpd), 1e-8, label = id)
 
     }
 
   })
 
-  it("fits each member on the fit rows and scores the test rows as their definitions give", {
+  it("fits each member on the fit rows and scores the test rows, and the fit rows, as their definitions give", {
 
     skip_unless_slow_tier()
 
@@ -625,9 +635,15 @@ describe("fit() rebuilt by hand", {
 
       member <- hand_member(ref, hand, id, parts$fit_rows$sample_id)
       want   <- hand_metrics(parts$test$SOC, member$predict(parts$test$sample_id))
-      got  <- unlist(res[res$config_id == id, names(want)])
+      got  <- vapply(names(want), function(m) metric_of(fitted$models, m, "test", id), numeric(1))
 
       expect_lt(max(abs(got - want)), 1e-8, label = id)
+
+      ## The fit rows, every one, by the member's model
+      want_train <- hand_metrics(parts$fit_rows$SOC, member$predict(parts$fit_rows$sample_id))
+      got_train  <- vapply(names(want_train), function(m) metric_of(fitted$models, m, "train", id), numeric(1))
+
+      expect_lt(max(abs(got_train - want_train)), 1e-8, label = paste(id, "train"))
 
     }
 

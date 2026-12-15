@@ -292,3 +292,114 @@ describe("compute_original_scale_metrics()", {
   })
 
 })
+
+describe("score_set()", {
+
+  truth    <- c(1, 2, 3, 4, 5)
+  estimate <- c(1.1, 2.2, 7, 5, NA)
+
+  it("scores the estimates themselves, and counts nothing, with no bound", {
+
+    got <- score_set(truth, estimate)
+
+    expect_identical(got$metrics, compute_original_scale_metrics(truth, estimate))
+    expect_identical(got$n_bounded, NA_integer_)
+    expect_identical(got$pred, estimate)
+    expect_identical(got$pred_unbounded, estimate)
+
+  })
+
+  it("scores the predictions bounded as predict() bounds them, counting the values above the bound, and neither one at it nor an NA", {
+
+    got <- score_set(truth, estimate, bound = 5)
+
+    expect_identical(got$pred, c(1.1, 2.2, 5, 5, NA))
+    expect_identical(got$pred_unbounded, estimate)
+    expect_identical(got$n_bounded, 1L)
+    expect_identical(got$metrics, compute_original_scale_metrics(truth, c(1.1, 2.2, 5, 5, NA)))
+
+    expect_identical(score_set(truth[1:3], c(1, 2, 3), bound = 5)$n_bounded, 0L)
+
+  })
+
+})
+
+describe("bounded_note() and metrics_not_finite_reason()", {
+
+  it("says how many predictions of a set the bound changed, the bound and the largest value it replaced, and nothing when it changed none or was off", {
+
+    truth <- c(1, 2, 3)
+    got   <- score_set(truth, c(1, 9.123, 12.456), bound = 5)
+
+    expect_identical(bounded_note(got, "test"),
+                     "2 test predictions were above the response upper bound (5) and scored at it; the largest was 12.46.")
+    expect_identical(bounded_note(score_set(truth, c(1, 2, 6), bound = 5), "train"),
+                     "1 training prediction was above the response upper bound (5) and scored at it; the largest was 6.")
+    expect_null(bounded_note(score_set(truth, c(1, 2, 3), bound = 5), "test"))
+    expect_null(bounded_note(score_set(truth, c(1, 2, 30)), "test"))
+
+  })
+
+  it("names the overflow when a scored prediction is infinite, per set, and nothing for finite or NA predictions", {
+
+    expect_identical(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, Inf, 3)), "test"),
+                     "The test-set metrics are not finite: a back-transformed prediction overflowed.")
+    expect_identical(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, Inf, 3)), "train"),
+                     "The training-set metrics are not finite: a back-transformed prediction overflowed.")
+    expect_null(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, NA, 3)), "test"))
+    expect_null(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, 2, 3)), "test"))
+
+    ## Bounded, the overflow is the bound, and finite
+    expect_null(metrics_not_finite_reason(score_set(c(1, 2, 3), c(1, Inf, 3), bound = 5), "test"))
+
+  })
+
+})
+
+describe("score_rows()", {
+
+  it("refuses predictions that do not line up with the rows they score and are kept beside", {
+
+    ## A workflow whose predict() returns one value for three rows, as a
+    ## recipe step that drops rows at bake would shorten them
+    short <- structure(list(), class = "horizons_test_short_workflow")
+    registerS3method("predict", "horizons_test_short_workflow",
+                     function(object, new_data, ...) tibble::tibble(.pred = 1), envir = asNamespace("stats"))
+
+    rows <- tibble::tibble(sample_id = c("a", "b", "c"), SOC = c(1, 2, 3))
+    err  <- tryCatch(score_rows(short, rows, "test", "SOC", "none", c(0, Inf), NULL),
+                     horizons_error_internal = function(e) e)
+
+    expect_s3_class(err, "horizons_error_internal")
+    expect_match(if (inherits(err, "condition")) conditionMessage(err) else "",
+                 "The test predictions do not line up with the test rows", fixed = TRUE)
+
+  })
+
+})
+
+describe("score_lines()", {
+
+  it("says what a scored set's bound changed and, with the bound off, why its metrics are not finite, for whose predictions they were", {
+
+    truth <- c(1, 2, 3)
+
+    ## The bound on: the count, the bound and the largest value it replaced
+    expect_identical(score_lines(score_set(truth, c(1, Inf, 7), bound = 5), "train"),
+                     "2 training predictions were above the response upper bound (5) and scored at it; the largest was Inf.")
+    expect_identical(score_lines(score_set(truth, c(1, 9, 3), bound = 5), "test", "the ensemble's"),
+                     "1 of the ensemble's test predictions was above the response upper bound (5) and scored at it; the largest was 9.")
+
+    ## The bound off: the overflow's reason, and nothing more
+    expect_identical(score_lines(score_set(truth, c(1, Inf, 3)), "test"),
+                     "The test-set metrics are not finite: a back-transformed prediction overflowed.")
+    expect_identical(score_lines(score_set(truth, c(1, Inf, 3)), "test", "member \"cfg_001\"'s"),
+                     "Member \"cfg_001\"'s test-set metrics are not finite: a back-transformed prediction overflowed.")
+
+    ## Nothing to say
+    expect_null(score_lines(score_set(truth, c(1, 2, 3), bound = 5), "test"))
+    expect_null(score_lines(score_set(truth, c(1, 2, 3)), "train"))
+
+  })
+
+})

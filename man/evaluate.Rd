@@ -63,12 +63,13 @@ tree. The seed is recorded as \code{evaluation$seed}, and \code{\link[=fit]{fit(
 \code{\link[=ensemble]{ensemble()}} take it unless given one.}
 
 \item{control}{A \code{\link[=control_horizons]{control_horizons()}} object: how the run goes, and,
-through \code{isolate} and \code{no_improve}, part of what it computes (see
-\code{\link[=control_horizons]{control_horizons()}}). \code{evaluate()} reads \code{allow_par},
+through \code{isolate}, \code{no_improve} and \code{response_bound}, part of what it
+computes (see \code{\link[=control_horizons]{control_horizons()}}). \code{evaluate()} reads \code{allow_par},
 \code{workers_per_config}, \code{optimize_order}, \code{output_dir}, \code{verbose},
-\code{debug}, \code{breaker}, \code{keep_traces}, \code{isolate}, \code{threads} and
-\code{no_improve}, and refuses any other field that is set. The control it ran with,
-defaults filled in, is recorded as \code{evaluation$control}.}
+\code{debug}, \code{breaker}, \code{keep_traces}, \code{isolate}, \code{threads}, \code{no_improve}
+and \code{response_bound}, and refuses any other field that is set. The
+control it ran with, defaults filled in, is recorded as
+\code{evaluation$control}.}
 }
 \value{
 A \code{horizons_eval} object (inherits from \code{horizons_data}) with the
@@ -159,6 +160,20 @@ Higher is better; about 1 is no better than predicting the mean.
 \code{metric} chooses each configuration's hyperparameters and ranks the
 configurations. The prune gate (\code{prune_threshold}) and \code{\link[=fit]{fit()}}'s
 CV-above-test check read RPD whatever \code{metric} is.
+
+The test-set and training-set readings score the predictions bounded as
+\code{\link[=predict]{predict()}} delivers them: a prediction above the response upper bound
+is scored at it, the bound taken from the training part by \code{\link[=fit]{fit()}}'s rule
+(\code{max + (RESPONSE_BOUND_MARGIN - 1) * (max - anchor)}; see \code{\link[=fit]{fit()}}'s
+Value) and recorded as \code{evaluation$response_bound}. Each reading's
+\code{n_bounded} counts the predictions the bound changed; a configuration
+whose count is above zero has a note saying so, with the largest value
+the bound replaced, and \code{evaluate()} warns once, with class
+\code{horizons_warning_applicability}, naming them. The cross-validated
+readings are never bounded, so the ranking sees each configuration's
+upper tail. \code{control_horizons(response_bound = FALSE)} scores without
+the bound; a back-transformed prediction that then overflows makes the
+metrics of its set not finite, and a note says why.
 }
 
 \section{The results tables}{
@@ -172,14 +187,18 @@ name:
 \code{"search_skipped"} (scored, its Bayesian search skipped because its best
 grid RPD fell below \code{prune_threshold}), \code{"failed"} (see "Failed
 configurations") or, on \code{\link[=fit]{fit()}}'s cold start, \code{"not_evaluated"}.
-\item \code{metrics}: twelve rows for each scored configuration, a
-cross-validated (\code{set} \code{"cv"}) and a test-set (\code{"test"}) row for each
-metric (\code{.metric}, \code{.estimate}), and none for one that was not. A
-cross-validated row is the mean over the folds at the chosen
-hyperparameters, with its standard error (\code{std_err}); a test-set row is
-one reading, with none. A value that is not defined is a row with
-\code{.estimate} \code{NA}. \code{group} is \code{NA} on every row: each reading is pooled
-over the rows it was scored on.
+\item \code{metrics}: eighteen rows for each scored configuration, a
+cross-validated (\code{set} \code{"cv"}), a test-set (\code{"test"}) and a
+training-set (\code{"train"}) row for each metric (\code{.metric}, \code{.estimate}),
+and none for one that was not. A cross-validated row is the mean over
+the folds at the chosen hyperparameters, with its standard error
+(\code{std_err}). A test-set row is one reading of the held-out test rows,
+and a training-set row one reading of the training rows by the model
+fitted on them at those hyperparameters, each with no standard error
+and with \code{n_bounded}, the predictions the response bound changed (\code{NA}
+on a cross-validated row, and where the bound was not applied). A value
+that is not defined is a row with \code{.estimate} \code{NA}. \code{group} is \code{NA} on
+every row: each reading is pooled over the rows it was scored on.
 \item \code{params}: every tuned hyperparameter of every candidate the search
 scored (\code{candidate}, \code{parameter}, and \code{value}, a double whatever the
 parameter's type), with \code{chosen} \code{TRUE} on the candidate whose
@@ -208,7 +227,9 @@ is kept, with its \code{n}, though it takes no part in the choice.
 \code{evaluation$scoring} records once what every configuration was scored
 under: the scoring \code{schema}, the \code{settings} (see "Checkpoints") and the
 fingerprints of the training and test rows (\code{data}: \code{data_hash},
-\code{data_n_rows} and \code{data_fields} for the training rows, \code{test_n_rows} and
+\code{data_n_rows} and \code{data_fields} for the training rows, \code{trimmed_fields}
+for the training rows a response trim set aside, whose outcomes set the
+response bound, recorded when the bound is applied, and \code{test_n_rows} and
 \code{test_fields} for the test rows).
 }
 
@@ -233,12 +254,13 @@ searched under another is not resumed.
 With \code{control_horizons(output_dir = )}, each config's results are
 written to \verb{<output_dir>/checkpoints/<config_id>.rds} as it finishes, and
 a rerun into the same directory resumes from those files. A file holds
-its checkpoint format (\code{CHECKPOINT_FORMAT}, 2 since 0.14.0), the
+its checkpoint format (\code{CHECKPOINT_FORMAT}, 3 since 0.14.0), the
 configuration's rows of the results tables, and the run's \code{scoring}
-record. The format is read first: a file written by horizons 0.13.0 or
-earlier (format 1, one result row with no format marker), or by a later
-version in a later format, is dropped and its configuration evaluated
-again, with a line in the progress tree. It raises
+record. The format is read first: a file written in an earlier format,
+by horizons 0.13.0 or earlier (one result row with no format marker) or
+by an earlier development build of 0.14.0, or by a later version in a
+later format, is dropped and its configuration evaluated again, with a
+line in the progress tree. It raises
 again the warnings the resumed configs raised when they ran, and
 records them and their notes on the \code{log}, as a run from the start
 would; another package's warnings stay in each configuration's \code{notes}.
@@ -247,15 +269,18 @@ A parallel run needs none, but without one it checkpoints nothing (see
 this run's training data (the outcome, the sample ids, which columns hold
 the \code{id}, \code{outcome} and \code{predictor} roles, and the outcome and predictor
 values) and on its test rows (their sample ids, outcome values and
-predictor values, which its test-set metrics were computed on), and
-tuned with this run's settings
+predictor values, which its test-set metrics were computed on), with
+the same outcome values on the training rows a response trim set aside
+when the response bound is applied (their sample ids and outcome
+values, which set the bound), and tuned with this run's settings
 (\code{cv_folds}, \code{grid_size}, \code{bayesian_iter}, the tuning ranges and the
 weight budget \code{max_weights} \code{configure()} recorded, \code{metric}, \code{prune},
 \code{prune_threshold} when pruning, \code{seed},
 \code{control_horizons(no_improve = )}, and \code{configure()}'s \code{sg_window},
 \code{pca_threshold} and \code{outcome_range}), this run's response trim
-(\code{response_threshold}, \code{NA} when none was requested) and, when the grid
-has a \code{cubist} configuration, \code{control_horizons(isolate = )}, which
+(\code{response_threshold}, \code{NA} when none was requested),
+\code{control_horizons(response_bound = )} and, when the grid has a \code{cubist}
+configuration, \code{control_horizons(isolate = )}, which
 decides its scores (see "Isolated fits"); either mismatch aborts,
 naming what differs. A checkpoint that does not record a setting this
 run records, written by an earlier version, is evaluated again. A run left

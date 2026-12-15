@@ -26,6 +26,7 @@ fit_single_config(
   pca_threshold = DEFAULT_PCA_THRESHOLD,
   outcome_range = DEFAULT_OUTCOME_RANGE,
   response_fences = NULL,
+  response_bound = NULL,
   min_calib_rows = N_CALIB_MIN,
   min_ad_rows = N_AD_TRAIN_MIN,
   min_cv_above_test_rows = CV_ABOVE_TEST_MIN_N,
@@ -132,6 +133,14 @@ CV-above-test check takes its test RPD over the test rows inside the
 fences; the reported test metrics stay untrimmed. Default \code{NULL} (no
 trim: the check reads the test RPD).}
 
+\item{response_bound}{Single numeric, or \code{NULL}. The response bound the
+stored test-set and training-set metrics are scored under (\code{score_set()}):
+\code{fit()} passes \code{models$response_bound}, computed before any member runs,
+or \code{NULL} under \code{control_horizons(response_bound = FALSE)}. The
+CV-above-test check reads the bounded test predictions, as the test
+metrics do; the measured coverage reads the unbounded ones, which
+\code{predict()} builds intervals around. Default \code{NULL}, no bound.}
+
 \item{min_calib_rows, min_ad_rows, min_cv_above_test_rows}{Integer. The
 control fields of the same names: the fewest rows UQ and AD calibrate
 on, AD's covariance is estimated from, and the CV-above-test check
@@ -167,37 +176,54 @@ built them, shaped as \code{\link[=evaluate_single_config]{evaluate_single_confi
 (default) builds them here, with the same code.}
 }
 \value{
-List with fields: config_id, status, cv_above_test (\code{NA} when
-the check could not run), cv_above_test_reason, fitted_workflow,
-best_params, warm_start, start_grid_size, bayes_iter, bayes_stop,
-retune_moved, retune_gain, cv_predictions, test_metrics, cv_metrics,
-uq, ad, warnings, error_message (the failed step and the cause), class
-(the failure's root class), trace (the backtrace as text under
-\code{keep_traces}, else \code{NULL}), runtime_secs. \code{uq}, when present, carries
-the measured coverage on the held-out test rows: \code{test_coverage},
-\code{test_mean_width} and \code{n_test}. The unit's records, with its add-ons'
-warnings and notes, ride on the list as the attribute
+List: \code{slice}, the member's slice of the members' results tables
+(\code{empty_tables("models")}); \code{workflow}, its fitted workflow, slimmed;
+\code{cv_predictions}, its out-of-fold predictions; \code{test_predictions}, its
+predictions of the test rows (\code{sample_id}, \code{config_id}, \code{truth}, \code{.pred},
+the prediction the test metrics were scored on, and \code{.pred_unbounded},
+the value before the response bound); \code{uq} and \code{ad}, its
+intervals' and applicability domain's bundles, or \code{NULL}; and
+\code{retune_gain}, the best candidate's lead over \code{evaluate()}'s
+hyperparameters in its own standard errors (\code{choose_member_params()}),
+for the tree, \code{NA} with none to keep. A failed member has its slice and
+\code{retune_gain}, and \code{NULL} for the rest. The unit's records, with its
+add-ons' warnings and notes, ride on the list as the attribute
 \code{"unit_records"}, for \code{fit()} to lift its horizons warnings and notes
 onto the log.
+
+The slice holds one \code{results} row (\code{status} \code{"success"} or \code{"failed"},
+\code{cv_above_test}, \code{NA} when the check could not run or the member
+failed, and \code{cv_above_test_reason}, and \code{runtime_secs}); the six
+cross-validated \code{metrics} rows, read from its out-of-fold predictions
+at the hyperparameters it kept, with their standard errors, the six
+test-set rows and the six training-set rows, the final fit's
+predictions of the fit rows (\code{train_data}); \code{params} and \code{candidates},
+every candidate its re-tune
+scored, the one kept marked \code{chosen}, or, with the re-tune off, the
+point it kept in \code{params} (\code{candidate} \code{NA}) and no \code{candidates}; one
+\code{search} row; and \code{notes}: its failure, with its step, cause, root
+class and, under \code{keep_traces}, backtrace, and its warnings and the
+package's lines. \code{uq}, when present, carries the measured coverage on
+the held-out test rows: \code{test_coverage}, \code{test_mean_width} and
+\code{n_test}.
+
+The \code{search} row records how the re-tune started and what it kept.
 \code{warm_start} is \code{TRUE} when \code{best_params_eval} was usable, so the
-re-tune starts from it and d points drawn around it, or from
-the whole space when that fits the budget (\code{exhaustive_grid()}), \code{FALSE}
-when it fell back to a
-space-filling grid, and \code{NA} (both) when the config failed before
-tuning. \code{start_grid_size} is the starting grid's points, \code{NA} with
-\code{warm_start} \code{TRUE} when the re-tune is off. \code{bayes_iter}
-and \code{bayes_stop} are the iterations the re-tune's Bayesian search began
-and why it ended (one of \code{BAYES_STOPS}: \code{"no_improve"}, \code{"completed"}
-or \code{"stopped_on_error"}), both \code{NA}
-when no search ran. \code{retune_moved} is \code{FALSE} when the member kept
-\code{evaluate()}'s parameters, clamped into its range, \code{TRUE} when the
-re-tune chose another candidate (one past the margin, or any when
-\code{evaluate()}'s lacked the metric on a fold), and \code{NA} with none to
-keep (a cold start, unusable parameters, or a member that failed before
-the choice); \code{retune_gain} is the best candidate's lead over them in its
-own standard errors (\code{choose_member_params()}), for the tree, kept as
-\code{retune_moved} is by a member that fails after the choice, so its line
-does not read as a member whose parameters missed a fold.
+re-tune starts from it and d points drawn around it, or from the whole
+space when that fits the budget (\code{exhaustive_grid()}), \code{FALSE} when it
+fell back to a space-filling grid, and \code{NA} when the member failed
+before tuning. \code{start_grid_size} is the starting grid's points, \code{NA}
+with \code{warm_start} \code{TRUE} when the re-tune is off. \code{bayes_iter} and
+\code{bayes_stop} are the iterations the re-tune's Bayesian search began and
+why it ended (one of \code{BAYES_STOPS}: \code{"no_improve"}, \code{"completed"} or
+\code{"stopped_on_error"}), both \code{NA} when no search ran. \code{retune_moved} is
+\code{FALSE} when the member kept \code{evaluate()}'s parameters, clamped into
+its range, \code{TRUE} when the re-tune chose another candidate (one past the
+margin, or any when \code{evaluate()}'s lacked the metric on a fold), and
+\code{NA} with none to keep (a cold start, unusable parameters, or a member
+that failed before the choice). A member that fails after the choice
+keeps \code{retune_moved} and \code{retune_gain}, so its line does not read as a
+member whose parameters missed a fold.
 }
 \description{
 Inner-loop function for \code{fit()}. Takes a single config row from the

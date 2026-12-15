@@ -205,7 +205,7 @@ monitor_evaluate <- function(output_dir, watch = FALSE, interval = 10) {
 
   if (length(gated$kept) > 0) {
 
-    tables <- bind_slices(lapply(unname(gated$kept), function(k) k$file$slice))
+    tables <- bind_slices(lapply(unname(gated$kept), function(k) k$file$slice), "evaluation")
     ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(tables, metric_name))$rows, metric_name)
 
     if (nrow(ranked) > 0) {

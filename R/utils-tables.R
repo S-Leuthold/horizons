@@ -1,73 +1,105 @@
 ## ---------------------------------------------------------------------------
-## The results tables: evaluate()'s results as six tables keyed by config_id
+## The results tables: each slot's results as six tables keyed by config_id
 ## ---------------------------------------------------------------------------
-## Each configuration's unit returns its slice of each table, a named list of
-## the six with that configuration's rows (a "slice"). evaluate() binds the
-## slices into the tables it stores on the evaluation slot, and a stop
-## carries the tables of the configurations finished so far. Every slice and
-## every bound table is made by binding onto empty_tables(), the one
-## definition of the columns and their types, so a column cannot be missing
-## or mistyped in one writer. Every table holds `outcome`, the outcome
-## column's name, after `config_id`; `metrics` and `candidates` hold `group`,
-## NA for a reading pooled over every row, which is every row today.
+## evaluate() holds its configurations' results as six tables on the
+## evaluation slot, and fit() its members' as the same six on the models
+## slot. Each unit (a configuration, or a member) returns its slice of each
+## table, a named list of the six with that unit's rows (a "slice"). The
+## verb binds the slices into the tables it stores, and a stop carries the
+## tables of the units finished so far. Every slice and every bound table is
+## made by binding onto empty_tables(), the one definition of the columns
+## and their types, so a column cannot be missing or mistyped in one writer.
+## The columns are shared by both slots but for a few each slot holds alone
+## (SLOT_COLUMNS). Every table holds `outcome`, the outcome column's name,
+## after `config_id`; `metrics` and `candidates` hold `group`, NA for a
+## reading pooled over every row, which is every row today.
 
 ## ---------------------------------------------------------------------------
 ## The tables' shape
 ## ---------------------------------------------------------------------------
 
-#' The results tables, with no rows
+#' The results tables of a slot, with no rows
 #'
 #' @description
-#' * `results`: one row per configuration: `config_id`, `outcome`, `status`
-#'   (one of `EVAL_STATUSES`) and `runtime_secs`.
-#' * `metrics`: twelve rows per scored configuration (status `"success"` or
-#'   `"search_skipped"`), a cross-validated and a test-set row per metric of
+#' The columns both slots share, written once here, with each slot's own
+#' placed where `SLOT_COLUMNS` says:
+#'
+#' * `results`: one row per unit: `config_id`, `outcome`, `status` (one of
+#'   `EVAL_STATUSES` for a configuration, `MEMBER_STATUSES` for a member) and
+#'   `runtime_secs`; a member's also `cv_above_test` and
+#'   `cv_above_test_reason`, after `status`.
+#' * `metrics`: eighteen rows per scored unit (a configuration with status
+#'   `"success"` or `"search_skipped"`, a member with status `"success"`), a
+#'   cross-validated, a test-set and a training-set row per metric of
 #'   `METRICS`, and none for any other: `set` (one of `METRIC_SETS`),
-#'   `group`, `.metric`, `.estimate`, and `std_err`, the cross-validated
-#'   mean's standard error (`NA` on a test row). A value that is not defined
-#'   is a row with `.estimate` `NA`.
-#' * `params`: every candidate's tuned hyperparameters, one row per candidate
-#'   and parameter of a scored configuration: `candidate`, `parameter`,
-#'   `value` (a double, whatever the parameter's type) and `chosen` (`TRUE`
-#'   on the candidate the search chose).
-#' * `search`: one row per configuration: `below_prune_threshold` (the prune
-#'   gate's reading, `NA` when it did not run), `bayes_iter` and `bayes_stop`
-#'   (the iterations the Bayesian search began, and why it ended, one of
-#'   `BAYES_STOPS`; both `NA` when no search ran).
+#'   `group`, `.metric`, `.estimate`, `std_err`, the cross-validated mean's
+#'   standard error (`NA` on a test or training row), and `n_bounded`, the
+#'   predictions the response bound changed in that reading (`NA` on a
+#'   cross-validated row, and where the bound was not applied). A value that
+#'   is not defined is a row with `.estimate` `NA`.
+#' * `params`: the tuned hyperparameters, one row per candidate and
+#'   parameter of a scored unit: `candidate`, `parameter`, `value` (a
+#'   double, whatever the parameter's type) and `chosen` (`TRUE` on the
+#'   candidate the search chose). A member whose search did not run has the
+#'   point it kept, `candidate` `NA` and `chosen` `TRUE`.
+#' * `search`: one row per unit: `bayes_iter` and `bayes_stop` (the
+#'   iterations the Bayesian search began, and why it ended, one of
+#'   `BAYES_STOPS`; both `NA` when no search ran); a configuration's also
+#'   `below_prune_threshold` (the prune gate's reading, `NA` when it did not
+#'   run), first; a member's also `warm_start` and `start_grid_size` (how its
+#'   search started, first) and `retune_moved` (whether it left
+#'   `evaluate()`'s hyperparameters, last).
 #' * `notes`: one row per error, distinct warning and explanatory line of a
-#'   configuration: `type` (one of `NOTE_TYPES`), `class` (the root class of
-#'   the error or warning, `NA` when it is not known), `note`, `n` (how often
-#'   it arrived) and `trace` (a list: the error's backtrace as text under
+#'   unit: `type` (one of `NOTE_TYPES`), `class` (the root class of the
+#'   error or warning, `NA` when it is not known), `note`, `n` (how often it
+#'   arrived) and `trace` (a list: the error's backtrace as text under
 #'   `keep_traces`, else `NULL`).
 #' * `candidates`: every candidate the search scored, six rows each:
-#'   `candidate` (counted within the configuration: the grid's candidates in
-#'   the order tune reports them, then the Bayesian iterations in order),
-#'   `iter` (its Bayesian iteration, 0 for the grid), `group`, `.metric`,
-#'   `mean` and `std_err` over the folds it has a value on, `n` (those
-#'   folds), and `chosen`.
+#'   `candidate` (counted within the unit: the grid's candidates in the
+#'   order tune reports them, then the Bayesian iterations in order), `iter`
+#'   (its Bayesian iteration, 0 for the grid), `group`, `.metric`, `mean` and
+#'   `std_err` over the folds it has a value on, `n` (those folds), and
+#'   `chosen`.
 #'
-#' @return Named list of the six tables (`EVALUATION_TABLES`), each a tibble
+#' @param slot Character(1). One of `RESULTS_SLOTS`: `"evaluation"` or
+#'   `"models"`.
+#' @return Named list of the six tables (`RESULTS_TABLES`), each a tibble
 #'   with its columns and no rows.
 #' @keywords internal
 #' @noRd
-empty_tables <- function() {
+empty_tables <- function(slot) {
 
-  key <- list(config_id = character(0), outcome = character(0))
+  slot <- rlang::arg_match0(slot, RESULTS_SLOTS)
+  key  <- list(config_id = character(0), outcome = character(0))
 
-  list(
-    results    = tibble::as_tibble(c(key, list(status = character(0), runtime_secs = double(0)))),
-    metrics    = tibble::as_tibble(c(key, list(set = character(0), group = character(0), .metric = character(0),
-                                               .estimate = double(0), std_err = double(0)))),
-    params     = tibble::as_tibble(c(key, list(candidate = integer(0), parameter = character(0),
-                                               value = double(0), chosen = logical(0)))),
-    search     = tibble::as_tibble(c(key, list(below_prune_threshold = logical(0), bayes_iter = integer(0),
-                                               bayes_stop = character(0)))),
-    notes      = tibble::as_tibble(c(key, list(type = character(0), class = character(0), note = character(0),
-                                               n = integer(0), trace = list()))),
-    candidates = tibble::as_tibble(c(key, list(candidate = integer(0), iter = integer(0), group = character(0),
-                                               .metric = character(0), mean = double(0), std_err = double(0),
-                                               n = integer(0), chosen = logical(0))))
+  shared <- list(
+    results    = c(key, list(status = character(0), runtime_secs = double(0))),
+    metrics    = c(key, list(set = character(0), group = character(0), .metric = character(0),
+                             .estimate = double(0), std_err = double(0), n_bounded = integer(0))),
+    params     = c(key, list(candidate = integer(0), parameter = character(0), value = double(0),
+                             chosen = logical(0))),
+    search     = c(key, list(bayes_iter = integer(0), bayes_stop = character(0))),
+    notes      = c(key, list(type = character(0), class = character(0), note = character(0), n = integer(0),
+                             trace = list())),
+    candidates = c(key, list(candidate = integer(0), iter = integer(0), group = character(0),
+                             .metric = character(0), mean = double(0), std_err = double(0), n = integer(0),
+                             chosen = logical(0)))
   )
+
+  ## Each of the slot's own columns after the shared column it is named by
+  own <- SLOT_COLUMNS[[slot]]
+
+  stats::setNames(lapply(RESULTS_TABLES, function(name) {
+
+    columns <- shared[[name]]
+
+    for (after in names(own[[name]])) {
+      columns <- append(columns, own[[name]][[after]], after = match(after, names(columns)))
+    }
+
+    tibble::as_tibble(columns)
+
+  }), RESULTS_TABLES)
 
 }
 
@@ -76,114 +108,136 @@ empty_tables <- function() {
 #' @description
 #' Each table is the slices' rows bound onto [empty_tables()]'s, in the
 #' order of `slices`, so every table is present, with its columns and
-#' types, whether or not any configuration finished. A slice's attributes
-#' (its unit's records) are not kept.
+#' types, whether or not any unit finished. A slice's attributes (its
+#' unit's records) are not kept.
 #'
 #' @param slices List of slices, each a named list of the six tables.
+#' @param slot Character(1). The slot they are bound for, one of
+#'   `RESULTS_SLOTS`.
 #' @return Named list of the six tables.
 #' @keywords internal
 #' @noRd
-bind_slices <- function(slices) {
+bind_slices <- function(slices, slot) {
 
-  empty <- empty_tables()
+  empty <- empty_tables(slot)
 
-  stats::setNames(lapply(EVALUATION_TABLES, function(name) {
+  stats::setNames(lapply(RESULTS_TABLES, function(name) {
     dplyr::bind_rows(c(list(empty[[name]]), lapply(slices, `[[`, name)))
-  }), EVALUATION_TABLES)
+  }), RESULTS_TABLES)
 
 }
 
 ## ---------------------------------------------------------------------------
-## A configuration's slice
+## A unit's slice
 ## ---------------------------------------------------------------------------
 
-#' The slice of a configuration that was scored
+#' The slice of a unit that was scored
 #'
-#' @param config_id,outcome Character(1). The configuration's id and the
-#'   outcome column's name.
-#' @param status Character(1). `"success"` or `"search_skipped"`.
-#' @param cv Tibble from [chosen_cv_rows()]: `.metric`, `.estimate` and
-#'   `std_err` at the chosen hyperparameters.
-#' @param test Tibble with `.metric` and `.estimate`: the test set's scores
-#'   ([compute_original_scale_metrics()]).
+#' @param config_id,outcome Character(1). The unit's id and the outcome
+#'   column's name.
+#' @param status Character(1). A scored status: `"success"` or, for a
+#'   configuration, `"search_skipped"`.
+#' @param cv Tibble with `.metric`, `.estimate` and `std_err`: the
+#'   cross-validated readings at the chosen hyperparameters
+#'   ([chosen_cv_rows()] for a configuration; a member's out-of-fold pass).
+#' @param test,train The test set's and the training rows' scores
+#'   ([score_set()]): `metrics`, with `.metric` and `.estimate`, and
+#'   `n_bounded`.
 #' @param candidates List with `candidates` and `params`, from
-#'   [candidate_tables()].
-#' @param search List with `below_prune_threshold`, `bayes_iter` and
-#'   `bayes_stop`.
-#' @param notes The configuration's `notes` rows ([warning_notes()]), or
-#'   `NULL`.
+#'   [candidate_tables()], or for a member whose search did not run from
+#'   [point_tables()].
+#' @param search Named list: the slot's `search` columns besides the key
+#'   (`below_prune_threshold`, `bayes_iter` and `bayes_stop` for a
+#'   configuration; `warm_start`, `start_grid_size`, `bayes_iter`,
+#'   `bayes_stop` and `retune_moved` for a member).
+#' @param results Named list: the slot's own `results` columns
+#'   (`cv_above_test` and `cv_above_test_reason` for a member; none for a
+#'   configuration).
+#' @param notes The unit's `notes` rows ([warning_notes()]), or `NULL`.
 #' @param runtime_secs Numeric(1).
+#' @param slot Character(1). One of `RESULTS_SLOTS`.
 #' @return Named list of the six tables: one `results` and one `search` row,
-#'   the twelve `metrics` rows (cross-validated, then test, each in
-#'   `METRICS`' order; a metric with no value is a row with `.estimate`
-#'   `NA`), and the candidates' rows.
+#'   the eighteen `metrics` rows (cross-validated, then test, then training,
+#'   each in `METRICS`' order; a metric with no value is a row with
+#'   `.estimate` `NA`), and the candidates' rows.
 #' @keywords internal
 #' @noRd
-new_slice <- function(config_id, outcome, status, cv, test, candidates, search, notes = NULL,
-                      runtime_secs = NA_real_) {
+new_slice <- function(config_id, outcome, status, cv, test, train, candidates, search, results = list(),
+                      notes = NULL, runtime_secs = NA_real_, slot) {
 
-  slice   <- empty_tables()
+  slice   <- empty_tables(slot)
   metrics <- names(METRICS)
-  cv      <- cv[match(metrics, cv$.metric), , drop = FALSE]
-  test    <- test[match(metrics, test$.metric), , drop = FALSE]
+  key     <- list(config_id = config_id, outcome = outcome)
 
-  slice$results <- dplyr::bind_rows(slice$results, tibble::tibble(
-    config_id = config_id, outcome = outcome, status = status, runtime_secs = as.double(runtime_secs)
-  ))
+  slice$results <- table_row(slice$results, c(key, list(status = status), results,
+                                               list(runtime_secs = runtime_secs)))
 
-  slice$metrics <- dplyr::bind_rows(slice$metrics, tibble::tibble(
-    config_id = config_id,
-    outcome   = outcome,
-    set       = rep(METRIC_SETS, each = length(metrics)),
-    group     = NA_character_,
-    .metric   = rep(metrics, length(METRIC_SETS)),
-    .estimate = as.double(c(cv$.estimate, test$.estimate)),
-    ### A test-set value is one reading, with no standard error
-    std_err   = as.double(c(cv$std_err, rep(NA_real_, length(metrics))))
-  ))
+  ## Each set's six readings in METRICS' order. A test-set or training-set
+  ## value is one reading, with no standard error, and records how many
+  ## predictions the response bound changed; a cross-validated one is not
+  ## bounded, so it has no count.
+  scores <- list(cv    = list(metrics = cv, n_bounded = NA_integer_),
+                 test  = test,
+                 train = train)
+
+  slice$metrics <- dplyr::bind_rows(c(list(slice$metrics), lapply(METRIC_SETS, function(name) {
+
+    got     <- scores[[name]]$metrics[match(metrics, scores[[name]]$metrics$.metric), , drop = FALSE]
+    std_err <- if (name == "cv") as.double(got$std_err) else NA_real_
+
+    tibble::tibble(
+      config_id = config_id,
+      outcome   = outcome,
+      set       = name,
+      group     = NA_character_,
+      .metric   = metrics,
+      .estimate = as.double(got$.estimate),
+      std_err   = std_err,
+      n_bounded = as.integer(scores[[name]]$n_bounded)
+    )
+
+  })))
 
   slice$params     <- dplyr::bind_rows(slice$params, candidates$params)
   slice$candidates <- dplyr::bind_rows(slice$candidates, candidates$candidates)
-  slice$search     <- dplyr::bind_rows(slice$search, search_row(config_id, outcome, search))
+  slice$search     <- table_row(slice$search, c(key, search))
   slice$notes      <- dplyr::bind_rows(slice$notes, notes)
 
   slice
 
 }
 
-#' The slice of a configuration that failed
+#' The slice of a unit that failed
 #'
 #' @description
 #' One `results` row, one `search` row and one `error` note, then the
-#' configuration's warnings; no metrics, parameters or candidates, since a
-#' reading that was not taken is not a row. The search's record is kept
-#' when the configuration failed after its search ran.
+#' unit's warnings; no metrics, parameters or candidates, since a reading
+#' that was not taken is not a row. The search's record is kept when the
+#' unit failed after its search ran; every column of `results` and `search`
+#' the unit did not record is `NA`.
 #'
 #' @param config_id,outcome Character(1).
 #' @param message Character(1). The failed step and the cause
 #'   ([unit_failure_message()]).
 #' @param class Character(1). The failure's root class, `NA` when unknown.
 #' @param trace The backtrace as text, or `NULL`.
-#' @param bayes_iter,bayes_stop The Bayesian search's record, `NA` when no
-#'   search ran.
-#' @param notes The configuration's warning rows ([warning_notes()]), or
-#'   `NULL`.
+#' @param search Named list: the slot's `search` columns the unit recorded
+#'   before it failed, the rest `NA` (see [new_slice()]).
+#' @param notes The unit's warning rows ([warning_notes()]), or `NULL`.
 #' @param runtime_secs Numeric(1).
+#' @param slot Character(1). One of `RESULTS_SLOTS`.
 #' @return Named list of the six tables.
 #' @keywords internal
 #' @noRd
-failed_slice <- function(config_id, outcome, message, class = NA_character_, trace = NULL,
-                         bayes_iter = NA_integer_, bayes_stop = NA_character_, notes = NULL,
-                         runtime_secs = NA_real_) {
+failed_slice <- function(config_id, outcome, message, class = NA_character_, trace = NULL, search = list(),
+                         notes = NULL, runtime_secs = NA_real_, slot) {
 
-  slice <- empty_tables()
+  slice <- empty_tables(slot)
+  key   <- list(config_id = config_id, outcome = outcome)
 
-  slice$results <- dplyr::bind_rows(slice$results, tibble::tibble(
-    config_id = config_id, outcome = outcome, status = "failed", runtime_secs = as.double(runtime_secs)
-  ))
-  slice$search  <- dplyr::bind_rows(slice$search, search_row(config_id, outcome, list(
-    below_prune_threshold = NA, bayes_iter = bayes_iter, bayes_stop = bayes_stop
-  )))
+  slice$results <- table_row(slice$results, c(key, list(status = "failed", runtime_secs = runtime_secs)),
+                             fill = TRUE)
+  slice$search  <- table_row(slice$search, c(key, search), fill = TRUE)
   slice$notes   <- dplyr::bind_rows(
     slice$notes,
     tibble::tibble(config_id = config_id, outcome = outcome, type = "error", class = as.character(class),
@@ -198,40 +252,60 @@ failed_slice <- function(config_id, outcome, message, class = NA_character_, tra
 #' The slice of a configuration `fit()`'s cold start did not evaluate
 #'
 #' @param config_id,outcome Character(1).
-#' @return Named list of the six tables: one `results` row with status
-#'   `"not_evaluated"`, one `search` row of `NA`s, the rest empty.
+#' @return Named list of the evaluation's six tables: one `results` row with
+#'   status `"not_evaluated"`, one `search` row of `NA`s, the rest empty.
 #' @keywords internal
 #' @noRd
 unevaluated_slice <- function(config_id, outcome) {
 
-  slice <- empty_tables()
+  slice <- empty_tables("evaluation")
+  key   <- list(config_id = config_id, outcome = outcome)
 
-  slice$results <- dplyr::bind_rows(slice$results, tibble::tibble(
-    config_id = config_id, outcome = outcome, status = "not_evaluated", runtime_secs = NA_real_
-  ))
-  slice$search  <- dplyr::bind_rows(slice$search, search_row(config_id, outcome, list(
-    below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_
-  )))
+  slice$results <- table_row(slice$results, c(key, list(status = "not_evaluated")), fill = TRUE)
+  slice$search  <- table_row(slice$search, key, fill = TRUE)
 
   slice
 
 }
 
-#' A configuration's `search` row
+#' One row of a table, each value of its column's type
 #'
-#' @param config_id,outcome Character(1).
-#' @param search List with `below_prune_threshold`, `bayes_iter` and
-#'   `bayes_stop`.
-#' @return One-row tibble.
+#' @description
+#' The one writer of a unit's `results` and `search` rows, so each value
+#' takes its column's type from [empty_tables()] and no column is left out.
+#'
+#' @param table The table with no rows ([empty_tables()]'s).
+#' @param values Named list of single values, one per column. A name that is
+#'   not a column is a bug.
+#' @param fill Logical(1). Whether a column `values` does not hold is `NA`
+#'   (a failed unit's record) rather than a bug.
+#' @return One-row tibble with `table`'s columns, in its order.
 #' @keywords internal
 #' @noRd
-search_row <- function(config_id, outcome, search) {
+table_row <- function(table, values, fill = FALSE) {
 
-  tibble::tibble(config_id             = config_id,
-                 outcome               = outcome,
-                 below_prune_threshold = as.logical(search$below_prune_threshold),
-                 bayes_iter            = as.integer(search$bayes_iter),
-                 bayes_stop            = as.character(search$bayes_stop))
+  unknown <- setdiff(names(values), names(table))
+  absent  <- if (fill) character(0) else setdiff(names(table), names(values))
+  single  <- lengths(values) == 1L
+
+  if (length(unknown) > 0 || length(absent) > 0 || !all(single)) {
+
+    wrong <- c(unknown, absent, names(values)[!single])
+
+    abort_horizons(
+      "A results row was written with {.field {wrong}} not one value for each of its table's columns.",
+      kind = "internal"
+    )
+
+  }
+
+  tibble::as_tibble(lapply(stats::setNames(names(table), names(table)), function(name) {
+
+    value <- if (name %in% names(values)) values[[name]] else NA
+    storage.mode(value) <- typeof(table[[name]])
+    value
+
+  }))
 
 }
 
@@ -382,6 +456,40 @@ candidate_tables <- function(tune_results, best_params, config_id, outcome) {
 
 }
 
+#' The `candidates` and `params` rows of a member whose search did not run
+#'
+#' @description
+#' With the re-tune off a member keeps `evaluate()`'s hyperparameters,
+#' clamped into its range, and scores them by its out-of-fold pass alone, so
+#' nothing was searched: it has no `candidates` rows, and its `params` rows
+#' are the point it kept, marked `chosen`, with `candidate` `NA`, since it
+#' was not a candidate of a search. [params_point()] reads it as it reads a
+#' searched unit's chosen candidate.
+#'
+#' @param point One-row tibble of the hyperparameters kept, one column each.
+#' @param config_id,outcome Character(1).
+#' @return List with `candidates` (`NULL`, no rows) and `params`, shaped
+#'   like [empty_tables()]'s.
+#' @keywords internal
+#' @noRd
+point_tables <- function(point, config_id, outcome) {
+
+  params <- names(point)
+
+  list(
+    candidates = NULL,
+    params     = tibble::tibble(
+      config_id = rep(config_id, length(params)),
+      outcome   = rep(outcome, length(params)),
+      candidate = rep(NA_integer_, length(params)),
+      parameter = params,
+      value     = vapply(params, function(p) as.double(point[[p]][[1]]), numeric(1), USE.NAMES = FALSE),
+      chosen    = rep(TRUE, length(params))
+    )
+  )
+
+}
+
 #' The cross-validated rows of a configuration's `metrics`
 #'
 #' @description
@@ -450,21 +558,23 @@ retype_params <- function(best_params, param_set) {
 
 #' One metric's values for each configuration
 #'
-#' @param tables The results tables, or a slice.
+#' @param tables The results tables, or a slice, of either slot.
 #' @param set Character(1). One of `METRIC_SETS`.
 #' @param metric Character(1). One of `names(METRICS)`.
+#' @param column Character(1). The column read: `".estimate"`, or
+#'   `"std_err"` for the cross-validated mean's standard error.
 #' @return Numeric, named by `tables$results$config_id`, in its order; `NA`
 #'   for a configuration with no such row, and for one whose value is not
 #'   defined. Only the pooled rows (`group` `NA`) are read.
 #' @keywords internal
 #' @noRd
-metric_values <- function(tables, set, metric) {
+metric_values <- function(tables, set, metric, column = ".estimate") {
 
   rows <- tables$metrics[tables$metrics$set %in% set & tables$metrics$.metric %in% metric &
                            is.na(tables$metrics$group), , drop = FALSE]
   ids  <- tables$results$config_id
 
-  stats::setNames(rows$.estimate[match(ids, rows$config_id)], ids)
+  stats::setNames(rows[[column]][match(ids, rows$config_id)], ids)
 
 }
 
@@ -544,61 +654,79 @@ slice_failure <- function(slice) {
 ## The tables' checks
 ## ---------------------------------------------------------------------------
 
-#' The findings on an evaluation's results tables and its scoring record
+#' The findings on a slot's results tables, and an evaluation's scoring record
 #'
 #' @description
-#' What [validate_horizons_eval()] checks of the tables:
+#' What [validate_horizons_eval()] checks of `evaluation`'s tables, and
+#' [validate_horizons_fit()] of `models`':
 #'
-#' * each of `EVALUATION_TABLES` is a data frame with exactly its columns
-#'   ([empty_tables()]), of their types;
-#' * `results` has a row for each configuration of the grid and no other,
-#'   each once, its `status` one of `EVAL_STATUSES`; every other table's
-#'   `config_id` is among them, and `outcome` is the outcome column's name
-#'   in every table;
+#' * each of `RESULTS_TABLES` is a data frame with exactly its slot's
+#'   columns ([empty_tables()]), of their types;
+#' * `results` holds each unit once, its `status` one of `EVAL_STATUSES` for
+#'   a configuration and `MEMBER_STATUSES` for a member: in `evaluation` a
+#'   row for each configuration of the grid and no other, in `models` at
+#'   least one row and only configurations of the grid (the members are a
+#'   few of them); every other table's `config_id` is among them, and
+#'   `outcome` is the outcome column's name in every table;
 #' * `metrics` is unique on `config_id`, `outcome`, `set`, `group` and
 #'   `.metric`, its `set` one of `METRIC_SETS` and `.metric` one of
-#'   `names(METRICS)`; among the pooled rows (`group` `NA`) each scored
-#'   configuration has each set and metric once, twelve rows, and no other
-#'   configuration has any; a test row has no standard error;
+#'   `names(METRICS)`; among the pooled rows (`group` `NA`) each scored unit
+#'   (a configuration with status `"success"` or `"search_skipped"`, a member
+#'   with status `"success"`) has each set and metric once, eighteen rows,
+#'   and no other unit has any; a test or training row has no standard
+#'   error; `n_bounded` is `NA` on every cross-validated row, never negative,
+#'   and one value on the rows of one reading, and on the test-set and
+#'   training-set rows it is an integer when the slot's control applied the
+#'   response bound and `NA` when it did not ([bounded_count_findings()]);
 #' * `params` is unique on `config_id`, `outcome`, `candidate` and
-#'   `parameter`, and holds scored configurations' candidates only;
-#' * `search` has one row per configuration, its `bayes_stop` one of
-#'   `BAYES_STOPS` or `NA`;
-#' * `notes`' `type` is one of `NOTE_TYPES`, each failed configuration has
-#'   exactly one `error` row and no other configuration has any, `n` is at
-#'   least 1, and `trace` is a list;
+#'   `parameter`, and holds scored units' only;
+#' * `search` has one row per unit, its `bayes_stop` one of `BAYES_STOPS` or
+#'   `NA`;
+#' * `notes`' `type` is one of `NOTE_TYPES`, each failed unit has exactly
+#'   one `error` row and no other unit has any, `n` is at least 1, and
+#'   `trace` is a list;
 #' * `candidates` is unique on `config_id`, `outcome`, `candidate`, `group`
-#'   and `.metric`, holds scored configurations only, its `iter` and `n` not
+#'   and `.metric`, holds scored units only, its `iter` and `n` not
 #'   negative;
-#' * each scored configuration has exactly one chosen candidate, the same
-#'   one in `params` and `candidates`, and its cross-validated `metrics`
-#'   rows are that candidate's readings over every fold ([chosen_cv_rows()]);
-#' * `scoring`, when the evaluation was screened, is a list of a whole
-#'   `schema`, a named `settings` list whose `metric` is the slot's (when the
-#'   slot's is a metric, which the validator checks), and a
+#' * each scored unit whose search ran (every scored configuration; a member
+#'   whose `start_grid_size` is not `NA`) has exactly one chosen candidate,
+#'   the same one in `params` and `candidates`, and every candidate in
+#'   `params` is in `candidates`; a member whose search did not run has no
+#'   `candidates` rows, and its `params` rows are the point it kept, each
+#'   `chosen` with `candidate` `NA`;
+#' * in `evaluation`, each scored configuration's cross-validated `metrics`
+#'   rows are its chosen candidate's readings over every fold
+#'   ([chosen_cv_rows()]). A member's are its out-of-fold pass's, which can
+#'   differ from its search's reading of the chosen candidate, and are not
+#'   checked here;
+#' * in `evaluation`, `scoring`, when the evaluation was screened, is a list
+#'   of a whole `schema`, a named `settings` list whose `metric` is the
+#'   slot's (when the slot's is a metric, which the validator checks), and a
 #'   `data` record holding `data_hash`, `data_n_rows`, `data_fields`,
-#'   `test_n_rows` and `test_fields`;
-#'   when it was not (`fit()`'s cold start), it is `NULL`.
+#'   `test_n_rows` and `test_fields`; when it was not (`fit()`'s cold
+#'   start), it is `NULL`.
 #'
-#' @param evaluation The `evaluation` slot.
+#' @param tables The slot: `evaluation`, or `models`.
 #' @param config_ids Character: the grid's configuration ids, or `NULL` when
 #'   the object has no grid (a finding of its own).
 #' @param outcome Character(1): the outcome column's name, or `NULL` when it
 #'   is not known.
+#' @param slot Character(1). Which slot `tables` is, one of `RESULTS_SLOTS`.
 #' @return Character vector of findings, empty when every rule holds.
 #' @keywords internal
 #' @noRd
-table_findings <- function(evaluation, config_ids, outcome) {
+table_findings <- function(tables, config_ids, outcome, slot) {
 
   findings <- character(0)
   found    <- function(...) findings <<- c(findings, cli::format_inline(..., .envir = parent.frame()))
-  empty    <- empty_tables()
+  empty    <- empty_tables(slot)
+  members  <- identical(slot, "models")
 
   ## Each table's shape ---------------------------------------------------------
 
-  shaped <- vapply(EVALUATION_TABLES, function(name) {
+  shaped <- vapply(RESULTS_TABLES, function(name) {
 
-    x <- evaluation[[name]]
+    x <- tables[[name]]
 
     if (!is.data.frame(x)) {
       found("{.field {name}} must be a data frame of the results tables")
@@ -618,30 +746,48 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
   }, logical(1))
 
-  tbl     <- evaluation[EVALUATION_TABLES]
-  ids     <- if (shaped[["results"]]) tbl$results$config_id else character(0)
-  scored  <- if (shaped[["results"]]) ids[tbl$results$status %in% c("success", "search_skipped")] else character(0)
-  failed  <- if (shaped[["results"]]) ids[tbl$results$status %in% "failed"] else character(0)
-  dup_key <- function(x, cols) anyDuplicated(as.data.frame(x[cols])) > 0
+  tbl      <- tables[RESULTS_TABLES]
+  statuses <- if (members) MEMBER_STATUSES else EVAL_STATUSES
+  scorable <- if (members) "success" else c("success", "search_skipped")
+  ids      <- if (shaped[["results"]]) tbl$results$config_id else character(0)
+  scored   <- if (shaped[["results"]]) ids[tbl$results$status %in% scorable] else character(0)
+  failed   <- if (shaped[["results"]]) ids[tbl$results$status %in% "failed"] else character(0)
+  dup_key  <- function(x, cols) anyDuplicated(as.data.frame(x[cols])) > 0
+
+  ## The scored units whose search ran: every configuration, and a member
+  ## with a starting grid (a member that kept evaluate()'s point ran none)
+  searched <- if (members && shaped[["search"]]) {
+    intersect(scored, tbl$search$config_id[!is.na(tbl$search$start_grid_size)])
+  } else if (members) {
+    character(0)
+  } else {
+    scored
+  }
+  pointed <- if (members && shaped[["search"]]) setdiff(scored, searched) else character(0)
 
   ## results ---------------------------------------------------------------------
 
   if (shaped[["results"]]) {
 
-    if (nrow(tbl$results) == 0) found("{.field results} has no rows; {.fn evaluate} records every configuration")
+    if (nrow(tbl$results) == 0) {
+      verb <- if (members) "fit" else "evaluate"
+      unit <- if (members) "member" else "configuration"
+      found("{.field results} has no rows; {.fn {verb}} records every {unit}")
+    }
 
     if (anyDuplicated(ids) > 0) found("{.field results} holds a configuration more than once")
 
     ## Named five at a time: a lost batch of a large grid would otherwise
-    ## flood the report
-    if (!is.null(config_ids) && !setequal(ids, config_ids)) {
+    ## flood the report. The members are some of the grid's configurations,
+    ## so only a foreign one is named for them.
+    if (!is.null(config_ids)) {
 
       show_ids <- function(x) {
         shown <- paste(utils::head(x, 5), collapse = ", ")
         if (length(x) > 5) paste0(shown, ", and ", length(x) - 5, " more") else shown
       }
 
-      lost    <- setdiff(config_ids, ids)
+      lost    <- if (members) character(0) else setdiff(config_ids, ids)
       foreign <- setdiff(ids, config_ids)
 
       if (length(lost) > 0) {
@@ -654,13 +800,13 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
     }
 
-    findings <- c(findings, value_findings(tbl$results$status, EVAL_STATUSES, "status"))
+    findings <- c(findings, value_findings(tbl$results$status, statuses, "status"))
 
   }
 
   ## Keys shared by every table ---------------------------------------------------
 
-  for (name in EVALUATION_TABLES[shaped]) {
+  for (name in RESULTS_TABLES[shaped]) {
 
     x <- tbl[[name]]
 
@@ -695,16 +841,33 @@ table_findings <- function(evaluation, config_ids, outcome) {
     extra <- setdiff(names(counts)[counts > 0], scored)
 
     if (length(short) > 0) {
-      found("{.field metrics} must hold {n_want} pooled rows for each scored configuration, a cross-validated and a test value of each metric; {.val {short}} {?does/do} not")
+      found("{.field metrics} must hold {n_want} pooled rows for each scored configuration, a cross-validated, a test and a training value of each metric; {.val {short}} {?does/do} not")
     }
 
     if (length(extra) > 0) {
       found("{.field metrics} holds rows of {.val {extra}}, which {?was/were} not scored")
     }
 
-    if (any(!is.na(m$std_err[m$set %in% "test"]))) {
-      found("{.field metrics} holds a standard error on a test-set row, which is one reading")
+    if (any(!is.na(m$std_err[m$set %in% c("test", "train")]))) {
+      found("{.field metrics} holds a standard error on a test-set or training-set row, which is one reading")
     }
+
+    ## The count of predictions the response bound changed: a cross-validated
+    ## reading is never bounded; a test-set or training-set reading's count
+    ## follows the one rule (bounded_count_findings()), under the setting
+    ## the slot was scored under, its control's
+    if (any(!is.na(m$n_bounded[m$set %in% "cv"]))) {
+      found("{.field metrics} holds a count {.field n_bounded} on a cross-validated row, which the response bound never reaches")
+    }
+
+    sets     <- m$set %in% c("test", "train")
+    findings <- c(findings, bounded_count_findings(
+      m$n_bounded[sets],
+      reading = paste(m$config_id, m$outcome, m$set, m$group, sep = "\r")[sets],
+      applied = !isFALSE(tables$control$response_bound),
+      field   = "metrics",
+      by      = "configuration, outcome, set and group"
+    ))
 
   }
 
@@ -740,7 +903,8 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
     if (shaped[["params"]]) {
 
-      in_cands <- paste(tbl$params$config_id, tbl$params$candidate) %in% paste(cand$config_id, cand$candidate)
+      mine     <- tbl$params$config_id %in% searched
+      in_cands <- paste(tbl$params$config_id, tbl$params$candidate)[mine] %in% paste(cand$config_id, cand$candidate)
 
       if (!all(in_cands)) found("{.field params} holds a candidate {.field candidates} does not")
 
@@ -748,18 +912,19 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
   }
 
-  ## The chosen candidate: one per scored configuration, the same in both
-  if (shaped[["params"]] && shaped[["candidates"]] && length(scored) > 0) {
+  ## The chosen candidate: one per unit whose search ran, the same in both
+  if (shaped[["params"]] && shaped[["candidates"]] && length(searched) > 0) {
 
     chosen_of <- function(x) {
-      lapply(stats::setNames(scored, scored), function(id) unique(x$candidate[x$config_id == id & x$chosen %in% TRUE]))
+      lapply(stats::setNames(searched, searched),
+             function(id) unique(x$candidate[x$config_id == id & x$chosen %in% TRUE]))
     }
 
     in_params <- chosen_of(tbl$params)
     in_cands  <- chosen_of(tbl$candidates)
 
-    not_one  <- scored[lengths(in_params) != 1L | lengths(in_cands) != 1L]
-    disagree <- setdiff(scored[!mapply(identical, in_params, in_cands)], not_one)
+    not_one  <- searched[lengths(in_params) != 1L | lengths(in_cands) != 1L]
+    disagree <- setdiff(searched[!mapply(identical, in_params, in_cands)], not_one)
 
     if (length(not_one) > 0) {
       found("{.val {not_one}} must each have exactly one chosen candidate in {.field params} and in {.field candidates}")
@@ -771,10 +936,26 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
   }
 
+  ## A member whose search did not run: the point it kept, and no candidates
+  if (shaped[["params"]] && shaped[["candidates"]] && length(pointed) > 0) {
+
+    p <- tbl$params[tbl$params$config_id %in% pointed, , drop = FALSE]
+
+    not_point <- union(
+      intersect(pointed, tbl$candidates$config_id),
+      c(setdiff(pointed, p$config_id), p$config_id[!is.na(p$candidate) | !p$chosen %in% TRUE])
+    )
+
+    if (length(not_point) > 0) {
+      found("{.val {unique(not_point)}} searched no candidates, so {.field candidates} must hold none of {?its/their} rows and {.field params} only the point kept, each {.field chosen} with {.field candidate} NA")
+    }
+
+  }
+
   ## The cross-validated rows: the chosen candidate's readings over every
   ## fold, the folds drawn being its fullest reading's, since the metric that
-  ## chose it covers every fold
-  if (shaped[["metrics"]] && shaped[["candidates"]] && length(scored) > 0) {
+  ## chose it covers every fold. A member's are its out-of-fold pass's.
+  if (!members && shaped[["metrics"]] && shaped[["candidates"]] && length(scored) > 0) {
 
     chosen <- tbl$candidates[tbl$candidates$chosen %in% TRUE & is.na(tbl$candidates$group), , drop = FALSE]
     cv     <- tbl$metrics[tbl$metrics$set %in% "cv" & is.na(tbl$metrics$group), , drop = FALSE]
@@ -830,11 +1011,13 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
   }
 
-  ## scoring ---------------------------------------------------------------------
+  ## scoring (the evaluation's) ------------------------------------------------
 
-  scoring <- evaluation$scoring
+  if (members) return(findings)
 
-  if (isTRUE(evaluation$screened)) {
+  scoring <- tables$scoring
+
+  if (isTRUE(tables$screened)) {
 
     data_fields <- c("data_hash", "data_n_rows", "data_fields", "test_n_rows", "test_fields")
 
@@ -845,8 +1028,8 @@ table_findings <- function(evaluation, config_ids, outcome) {
 
       found("{.field scoring} must record the scoring {.field schema} (a whole number), the {.field settings} and the {.field data} ({.field {data_fields}}) the evaluation was scored on")
 
-    } else if (isTRUE(evaluation[["metric"]] %in% names(METRICS)) &&
-               !identical(scoring$settings$metric, evaluation[["metric"]])) {
+    } else if (isTRUE(tables[["metric"]] %in% names(METRICS)) &&
+               !identical(scoring$settings$metric, tables[["metric"]])) {
 
       found("{.field scoring$settings$metric} must be the metric the evaluation records")
 

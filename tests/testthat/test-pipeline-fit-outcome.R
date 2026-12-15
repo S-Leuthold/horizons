@@ -88,6 +88,32 @@ describe("fit() - NA-outcome rows with UQ on (#67)", {
 
   })
 
+  it("takes the response bound over the fit rows alone, never the calibration rows (#68)", {
+
+    ## The largest calibration outcome raised above every other, in the
+    ## table and in evaluate()'s split, which keeps it in the top quartile's
+    ## stratum, so every partition is drawn as it was
+    top    <- calib_ids[which.max(analysis$SOC[match(calib_ids, analysis$sample_id)])]
+    higher <- max(analysis$SOC, na.rm = TRUE) + 1
+    raised <- obj
+    raised$data$analysis$SOC[analysis$sample_id %in% top] <- higher
+    raised$evaluation$split$data$SOC[raised$evaluation$split$data$sample_id %in% top] <- higher
+
+    rr <- suppressWarnings(fit(raised, n_best = 1L, compute_uq = TRUE, compute_ad = FALSE, seed = 42L))
+
+    outcome_of <- function(ids) raised$data$analysis$SOC[match(ids, raised$data$analysis$sample_id)]
+    fit_rows   <- unique(rr$models$cv_predictions$sample_id)
+    calib_rows <- setdiff(rsample::training(rr$evaluation$split)$sample_id, fit_rows)
+
+    ## Precondition: the partitions held, and a calibration row's outcome
+    ## lies above every fit row's, so a bound that read it would differ
+    expect_setequal(calib_rows, calib_ids)
+    expect_gt(max(outcome_of(calib_rows)), max(outcome_of(fit_rows)))
+
+    expect_identical(rr$models$response_bound, compute_response_bound(outcome_of(fit_rows), outcome_range_setting(raised)))
+
+  })
+
 })
 
 
@@ -124,6 +150,35 @@ describe("fit() - response_bound (#68)", {
 
     expect_equal(r$models$response_bound,
                  max(soc[fit_rows]) * RESPONSE_BOUND_MARGIN)
+
+  })
+
+  it("reaches each member before it runs, the bound its test and training metrics are scored under, in this session and in a task of its own, and none with the bound off", {
+
+    handed <- function(...) {
+      seen <- list()
+      local_mocked_bindings(fit_single_config = function(config_row, ..., response_bound, split_F) {
+        seen <<- c(seen, list(response_bound))
+        ## Counted under the bound, NA without it, as a member scores
+        counts <- if (is.null(response_bound)) c(test = NA_integer_, train = NA_integer_) else c(test = 0L, train = 0L)
+        mock_member(config_row$config_id, n_bounded = counts, split_F = split_F)
+      })
+      got <- suppressWarnings(fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE, seed = 12L, ...))
+      list(seen = seen, bound = got$models$response_bound)
+    }
+
+    in_session <- handed()
+    expect_identical(in_session$seen, list(r$models$response_bound))
+    expect_identical(in_session$bound, r$models$response_bound)
+
+    local_tasks_in_session(2L)
+    as_task <- handed(control = control_horizons(allow_par = TRUE))
+    expect_identical(as_task$seen, list(r$models$response_bound))
+
+    ## Off: no bound reaches the member, and the bound is recorded still
+    off <- handed(control = control_horizons(response_bound = FALSE))
+    expect_identical(off$seen, list(NULL))
+    expect_identical(off$bound, r$models$response_bound)
 
   })
 
@@ -171,8 +226,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
           fit_single_config = function(...) {
             args <- list(...)
             seen <<- list(split = args$split_F, train = args$train_data)
-            list(config_id = args$config_row$config_id, status = "failed",
-                 error_message = "mocked", runtime_secs = 0)
+            mock_member(args$config_row$config_id, status = "failed", runtime_secs = 0)
           },
           .package = "horizons"
         ),
@@ -252,7 +306,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
     expect_false(any(trimmed %in% unique(f$models$cv_predictions$sample_id)))
     expect_setequal(unique(f$models$cv_predictions$sample_id),
                     rsample::training(ev$evaluation$split)$sample_id)
-    expect_true(is.finite(f$models$results$rmse))
+    expect_true(is.finite(metric_of(f$models, "rmse")))
 
   })
 
@@ -295,8 +349,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
       fit_single_config = function(...) {
         args <- list(...)
         seen <<- list(train = args$train_data, calib = args$calib_data, folds = args$cv_resamples)
-        list(config_id = args$config_row$config_id, status = "failed",
-             error_message = "mocked", runtime_secs = 0)
+        mock_member(args$config_row$config_id, status = "failed", runtime_secs = 0)
       },
       .package = "horizons"
     )
@@ -491,7 +544,7 @@ describe("fit() - a trim request changed after evaluate() (#137)", {
     f_same   <- suppressWarnings(fit(same, compute_uq = FALSE, compute_ad = FALSE, seed = 307L))
 
     expect_s3_class(f_same, "horizons_fit")
-    expect_identical(f_same$models$results$rmse, f_before$models$results$rmse)
+    expect_identical(metric_of(f_same$models, "rmse"), metric_of(f_before$models, "rmse"))
     expect_setequal(unique(f_same$models$cv_predictions$sample_id),
                     rsample::training(trimmed$evaluation$split)$sample_id)
 
@@ -534,8 +587,7 @@ describe("fit() - calibration after a response trim (#77)", {
       args <- list(...)
       seen <<- list(split = args$split_F, train = args$train_data,
                     calib = args$calib_data, fences = args$response_fences)
-      list(config_id = args$config_row$config_id, status = "failed",
-           error_message = "mocked", runtime_secs = 0)
+      mock_member(args$config_row$config_id, status = "failed", runtime_secs = 0)
     },
     .package = "horizons"
   )
@@ -574,6 +626,100 @@ describe("fit() - calibration after a response trim (#77)", {
 
     expect_equal(seen$fences,
                  c(lower = record$response_trim$lower, upper = record$response_trim$upper))
+
+  })
+
+})
+
+
+## =========================================================================
+## The stored metrics are scored on the predictions predict() delivers
+## =========================================================================
+## A log-scale outcome and one test row far outside the training spectra
+## (make_blowup_object(), fitted by blowup_fit()): at a finite overshoot its
+## prediction passes the response bound, and at a large one the
+## back-transform overflows.
+
+describe("fit() - the response bound in the stored metrics", {
+
+  it("scores each member's test rows on the bounded predictions predict() delivers, counts them, notes them and warns once", {
+
+    run    <- blowup_fit(4)
+    ft     <- run$fit
+    blown  <- attr(run$obj, "blown")
+    bound  <- ft$models$response_bound
+    test   <- rsample::testing(rebuild_split(ft)$split)
+    served <- suppressWarnings(predict(ft, test, config = "all"))
+
+    for (id in names(ft$models$workflows)) {
+
+      mine   <- served[served$config_id == id, ]
+      truth  <- test$SOC[match(mine$sample_id, test$sample_id)]
+      stored <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "test", ]
+
+      ## The stored readings are those of what predict() serves, and finite
+      expect_identical(stored$.estimate, compute_original_scale_metrics(truth, mine$.pred)$.estimate, label = id)
+      expect_true(all(is.finite(stored$.estimate[stored$.metric != "ccc"])), label = id)
+      expect_identical(stored$n_bounded, rep(1L, length(METRICS)), label = id)
+
+      ## The training rows are scored under the same bound, which none of
+      ## them passes
+      train <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "train", ]
+      expect_identical(train$n_bounded, rep(0L, length(METRICS)), label = id)
+
+      ## The blown row: bounded in .pred, its size kept in .pred_unbounded
+      row <- ft$models$test_predictions[ft$models$test_predictions$config_id == id &
+                                          ft$models$test_predictions$sample_id == blown, ]
+      expect_identical(row$.pred, bound, label = id)
+      expect_gt(row$.pred_unbounded, bound)
+      expect_true(any(startsWith(warnings_of(ft$models, id), "1 test prediction was above the response upper bound")),
+                  label = id)
+
+    }
+
+    ## One applicability warning naming both members, with the setting
+    bounded <- Filter(function(w) inherits(w, "horizons_warning_applicability"), run$warnings)
+    expect_length(bounded, 1L)
+    expect_match(conditionMessage(bounded[[1]]), "2 predictions scored by `fit()` were above the response upper bound",
+                 fixed = TRUE)
+    expect_match(conditionMessage(bounded[[1]]), "\"plsr_cfg\" 1, \"elastic_net_cfg\" 1", fixed = TRUE)
+
+    ## The cross-validated readings are never bounded: a run with the bound
+    ## off has the same
+    off <- blowup_fit(4, response_bound = FALSE)$fit
+    expect_identical(ft$models$metrics[ft$models$metrics$set == "cv", ],
+                     off$models$metrics[off$models$metrics$set == "cv", ])
+
+  })
+
+  it("with the bound off, scores and predicts without it: an overflow's metrics are not finite and say why, and predict() returns it", {
+
+    run   <- blowup_fit(4000, response_bound = FALSE)
+    ft    <- run$fit
+    blown <- attr(run$obj, "blown")
+    test  <- rsample::testing(rebuild_split(ft)$split)
+
+    for (id in names(ft$models$workflows)) {
+
+      stored <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "test", ]
+      expect_false(is.finite(stored$.estimate[stored$.metric == "rmse"]), label = id)
+      expect_true(all(is.na(stored$n_bounded)), label = id)
+
+      ## Nor are the training rows counted
+      train <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "train", ]
+      expect_identical(train$n_bounded, rep(NA_integer_, length(METRICS)), label = id)
+      expect_true("The test-set metrics are not finite: a back-transformed prediction overflowed." %in%
+                    warnings_of(ft$models, id), label = id)
+
+    }
+
+    expect_length(Filter(function(w) inherits(w, "horizons_warning_applicability"), run$warnings), 0L)
+    expect_true(is.finite(ft$models$response_bound))
+
+    ## predict() follows the fit: the overflow served as it is, no warning
+    expect_no_warning(served <- predict(ft, test[test$sample_id == blown, ], config = "all"),
+                      class = "horizons_warning_applicability")
+    expect_true(all(is.infinite(served$.pred)))
 
   })
 

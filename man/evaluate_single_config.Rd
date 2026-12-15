@@ -23,6 +23,7 @@ evaluate_single_config(
   sg_window = DEFAULT_SG_WINDOW,
   pca_threshold = DEFAULT_PCA_THRESHOLD,
   outcome_range = DEFAULT_OUTCOME_RANGE,
+  response_bound = NULL,
   debug = FALSE,
   keep_traces = FALSE,
   isolate = TRUE,
@@ -122,6 +123,13 @@ response, the tuning predictions) are clamped to before scoring.
 \code{evaluate()} reads it from \code{configure()}'s \code{config$outcome_range}.
 Default \code{c(0, Inf)}.}
 
+\item{response_bound}{Single numeric, or \code{NULL}. The response bound the
+test-set and training-set metrics are scored under (\code{score_set()}), as
+\code{predict()} would bound the predictions: \code{evaluate()} passes
+\code{evaluation$response_bound}, from its training part, or \code{NULL} under
+\code{control_horizons(response_bound = FALSE)}. The cross-validated metrics
+are never bounded. Default \code{NULL}, no bound.}
+
 \item{debug}{Logical. Contain nothing: the first failure, inside tune
 included, stops the call with its backtrace, and the Bayesian search's
 failure is not fallen back from. Warnings are still recorded.}
@@ -152,13 +160,16 @@ in order, or \code{NULL} with no feature selection). \code{NULL} (default) build
 them here, with the same code.}
 }
 \value{
-The configuration's slice of the results tables (\code{empty_tables()}):
-a named list of \code{results} (its \code{status}, one of \code{EVAL_STATUSES}:
+The configuration's slice of the evaluation's results tables
+(\code{empty_tables("evaluation")}): a named list of \code{results} (its
+\code{status}, one of \code{EVAL_STATUSES}:
 \code{"search_skipped"} means the Bayesian search was skipped and the
 configuration still scored; and \code{runtime_secs}), \code{metrics} (the
 cross-validated mean of each metric of \code{METRICS} at the chosen
 hyperparameters, with its standard error, which \code{evaluate()} and \code{fit()}
-rank on, and the test-set value of each), \code{params} and \code{candidates}
+rank on, and the test-set and training-set value of each, the latter
+scored on the final fit's predictions of the training part it was
+fitted on), \code{params} and \code{candidates}
 (every candidate the search scored, with its tuned parameters and its
 cross-validated metrics, the one chosen marked \code{chosen}), \code{search}
 (\code{below_prune_threshold}, \code{NA} when \code{prune = FALSE}; \code{bayes_iter} and

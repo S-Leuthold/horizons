@@ -18,8 +18,8 @@
 #' counting the messages not shown. `evaluate()` and `fit()` put these
 #' bullets in the abort they raise when every config (or member) fails, so
 #' the cause is in the message rather than only in a table the caller may not
-#' be able to reach: `evaluate()` from its `notes` ([config_errors()]),
-#' `fit()` from its members table.
+#' be able to reach: `evaluate()` and `fit()` from their `notes`
+#' ([config_errors()]).
 #'
 #' The bullets are finished: the upstream text in them has its braces escaped
 #' with `cli_escape()`, so they can be passed to cli as they are. This is the
@@ -622,14 +622,14 @@ first_known <- function(x) {
 
 }
 
-#' The warnings a member or an ensemble reports
+#' The warnings an ensemble reports
 #'
 #' @description
 #' The lines [render_notes()] shows for a set of warning records: the
 #' package's own notices first, then the `max_shown` messages that arrived
-#' most often, then one line counting the rest. `fit()` and `ensemble()`
-#' keep these in their `warnings` cells; `evaluate()` keeps the notes
-#' themselves and renders them for its tree.
+#' most often, then one line counting the rest. `ensemble()`, which has no
+#' results tables, keeps these in its `warnings`; `evaluate()` and `fit()`
+#' keep the notes themselves and render them for their trees.
 #'
 #' @param records Records shaped like [new_warning_log()]'s.
 #' @param max_shown Integer. Distinct messages to show besides the notices.

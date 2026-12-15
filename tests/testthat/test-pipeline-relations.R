@@ -333,10 +333,7 @@ describe("relations - relabeled sample ids", {
 
     fa <- base$fitted$models
     fb <- relab$fitted$models
-    numeric_columns <- function(results) {
-      results[, vapply(results, is.numeric, logical(1)) & names(results) != "runtime_secs"]
-    }
-    expect_identical(numeric_columns(fb$results), numeric_columns(fa$results))
+    expect_identical(scored_tables(relab$fitted, "models"), scored_tables(base$fitted, "models"))
     expect_identical(fb$cv_predictions$sample_id, unname(relab$ids[fa$cv_predictions$sample_id]))
     expect_identical(fb$cv_predictions$.pred, fa$cv_predictions$.pred)
 
@@ -575,6 +572,7 @@ describe("relations - recovery on a noiseless outcome", {
 
     ev <- flat_results(rec$evaluated$evaluation)
     ft <- rec$fitted$models$results
+    ft$rsq_trad <- unname(metric_values(rec$fitted$models, "test", "rsq_trad"))
     expect_identical(unique(c(ev$status, ft$status)), "success")
     expect_setequal(sub("_raw_.*", "", ft$config_id), c("plsr", "elastic_net"))
 

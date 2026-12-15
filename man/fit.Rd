@@ -59,19 +59,23 @@ printed in the tree. A seed given here overrides the object's and is
 recorded as \code{models$seed}, which \code{\link[=ensemble]{ensemble()}} takes.}
 
 \item{control}{A \code{\link[=control_horizons]{control_horizons()}} object: how the run goes, and,
-through \code{isolate} and \code{no_improve}, part of what it computes (see
-\code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par}, \code{workers_per_config},
-\code{optimize_order}, \code{verbose}, \code{debug}, \code{breaker}, \code{keep_traces},
-\code{isolate}, \code{threads}, \code{no_improve}, \code{min_calib_rows},
-\code{min_ad_rows} and \code{min_cv_above_test_rows}, and refuses any other field
-that is set. The control it ran with, defaults filled in, is recorded
-as \code{models$control}.}
+through \code{isolate}, \code{no_improve} and \code{response_bound}, part of what it
+computes (see \code{\link[=control_horizons]{control_horizons()}}). \code{fit()} reads \code{allow_par},
+\code{workers_per_config}, \code{optimize_order}, \code{verbose}, \code{debug}, \code{breaker},
+\code{keep_traces}, \code{isolate}, \code{threads}, \code{no_improve}, \code{response_bound},
+\code{min_calib_rows}, \code{min_ad_rows} and \code{min_cv_above_test_rows}, and
+refuses any other field that is set. The control it ran with, defaults
+filled in, is recorded as \code{models$control}, and \code{\link[=ensemble]{ensemble()}} and
+\code{\link[=predict]{predict()}} follow its \code{response_bound}.}
 }
 \value{
 A \code{horizons_fit} object (inherits from \code{horizons_eval},
 \code{horizons_data}) with \verb{models$} slot populated. The slot includes
-\code{response_bound}, the deploy-time winsorization guardrail \code{predict()}
-applies to back-transformed point predictions:
+\code{response_bound}, the guardrail \code{predict()} winsorizes back-transformed
+point predictions to, and that each member's stored test-set and
+training-set metrics are scored under, so they describe the predictions
+\code{predict()} delivers (\code{control_horizons(response_bound = FALSE)} turns
+it off for both; it is recorded either way):
 \code{max + (RESPONSE_BOUND_MARGIN - 1) * (max - anchor)}, capped at a finite
 upper bound of \code{outcome_range}, where \code{max} is the largest training
 outcome and the anchor is the lower bound of \code{outcome_range}, or the
@@ -88,15 +92,16 @@ training object carried a \verb{$selection} from \code{select_training()}, which
 \code{predict()} reads when asked for conformal intervals). Called on a
 \code{horizons_ensemble}, it returns a \code{horizons_fit} whose \code{ensemble} slot
 is empty again, since the ensemble was built on the members it replaces.
-\code{models$results} records how each member's re-tune started and what it
-kept: \code{warm_start} (\code{TRUE} when \code{evaluate()}'s parameters were usable,
-so the re-tune starts from them and the points drawn around them or
-from the whole space, \code{FALSE} for a space-filling grid), \code{start_grid_size}, the points
-it started from (\code{NA} with the re-tune off), and \code{retune_moved} (see
-"The re-tune"). It records each member's CV-above-test check in
-\code{cv_above_test}, which compares the member's CV mean RPD with a 95\%
-bootstrap interval of its test RPD (after a response trim, over the
-test rows inside its fences):
+The members' results are six tables on the slot (see "The results
+tables"). \code{models$search} records how each member's re-tune started and
+what it kept: \code{warm_start} (\code{TRUE} when \code{evaluate()}'s parameters were
+usable, so the re-tune starts from them and the points drawn around
+them or from the whole space, \code{FALSE} for a space-filling grid),
+\code{start_grid_size}, the points it started from (\code{NA} with the re-tune
+off), and \code{retune_moved} (see "The re-tune"). \code{models$results} records
+each member's CV-above-test check in \code{cv_above_test}, which compares the
+member's CV mean RPD with a 95\% bootstrap interval of its test RPD
+(after a response trim, over the test rows inside its fences):
 \itemize{
 \item \code{TRUE}: the CV mean RPD lies above the whole interval.
 \code{cv_above_test_reason} gives the test RPD, its interval and the
@@ -172,9 +177,9 @@ whose search was skipped; that includes \code{bayesian_iter = 0}, where no
 search is skipped. If every member fails,
 \code{fit()} aborts with class \code{horizons_error_all_members_failed} (with
 \code{horizons_error_run}), listing the
-distinct error messages; the
-per-member results travel on the condition as \code{results}, and
-\code{models$results} keeps each member's \code{error_message} when some succeed.
+distinct error messages; the members' results tables travel on the
+condition as \code{results}, and \code{models$notes} keeps each member's error when
+some succeed.
 }
 \section{The re-tune}{
 
@@ -214,8 +219,8 @@ the best of many tried on \code{fit()}'s folds, so it beats the choice by the
 selection alone even where nothing is better.
 Hyperparameters of \code{evaluate()}'s without the metric on every fold of
 \code{fit()}'s take no part, and the best candidate is taken, which the
-member's \code{warnings} say. The member's out-of-fold predictions are made at the hyperparameters
-it keeps, and \code{models$results$retune_moved} records which it kept:
+member's notes say. The member's out-of-fold predictions are made at the hyperparameters
+it keeps, and \code{models$search$retune_moved} records which it kept:
 \code{FALSE} for \code{evaluate()}'s (with the re-tune off, every member whose
 parameters were usable), \code{TRUE} for another candidate, \code{NA} with none to
 keep (a cold start, or parameters that were unusable). The tree says per
@@ -246,7 +251,10 @@ step kept every band (\code{horizons_warning_substitution}), confirmed nothing
 (\code{horizons_warning_skipped}), read from its final fit's recipe; some
 members failed and the rest
 are returned (\code{horizons_warning_partial_failure}, naming them with each
-distinct cause). It records as notes on the log, without a warning, a
+distinct cause); members whose stored test or training predictions the
+response bound changed (\code{horizons_warning_applicability}, naming them
+with their counts, each member's note giving the largest value the bound
+replaced). It records as notes on the log, without a warning, a
 member's fitted workflow stored whole because it could not be slimmed and
 in-sample interval diagnostics that could not be computed, and how many
 members' re-tunes the Bayesian search's stopping rule ended early
@@ -264,15 +272,69 @@ drawn from the rows the members are fitted on, which must outnumber the
 folds, or \code{fit()} refuses, as \code{evaluate()} does.
 }
 
+\section{The results tables}{
+
+\code{fit()} records its members' results as six tables on the \code{models} slot,
+the tables \code{\link[=evaluate]{evaluate()}} records on the \code{evaluation} slot (see "The results
+tables" there), each keyed by \code{config_id} and holding \code{outcome}, the
+outcome column's name. They hold the members only, in rank order:
+\itemize{
+\item \code{results}: one row per member, with its \code{status} (\code{"success"}, or
+\code{"failed"}: see "Members that fail"), its CV-above-test check
+(\code{cv_above_test} and \code{cv_above_test_reason}; see Value) and
+\code{runtime_secs}.
+\item \code{metrics}: eighteen rows for each member that succeeded, a
+cross-validated (\code{set} \code{"cv"}), a test-set (\code{"test"}) and a
+training-set (\code{"train"}) row for each metric, and none for one that
+failed. A member's cross-validated rows are read from its out-of-fold
+predictions (\code{models$cv_predictions}) at the hyperparameters it kept:
+each metric's mean over the folds, with its standard error (\code{std_err}),
+\code{NA} unless it could be computed on every fold. They can differ from the
+re-tune's own reading of the same candidate in \code{candidates}, since the
+out-of-fold fits draw their own seeds. A test-set row is one reading of
+the held-out test rows, and a training-set row one reading of the rows
+the member's final model was fitted on, by that model, each with no
+standard error and with \code{n_bounded}, the predictions the response bound
+changed (\code{NA} where it was not applied). \code{group} is \code{NA} on every row.
+\item \code{params} and \code{candidates}: with the re-tune on (and on a cold start),
+every candidate the member's search scored, with its tuned parameters
+(\code{params}) and its cross-validated metrics (\code{candidates}), the one kept
+marked \code{chosen}, as in \code{evaluation}. With the re-tune off, as by
+default, nothing was searched: \code{candidates} holds no row for the member
+and \code{params} holds the point it kept, \code{evaluate()}'s hyperparameters
+clamped into its range, \code{chosen}, with \code{candidate} \code{NA}.
+\item \code{search}: one row per member: \code{warm_start}, \code{start_grid_size},
+\code{bayes_iter}, \code{bayes_stop} and \code{retune_moved} (see "The re-tune" and
+"What fit() reports"), kept on a member that failed after its search.
+\item \code{notes}: one row per error, distinct warning and explanatory note of a
+member, as in \code{evaluation}. The progress tree shows each of a member's
+notes and horizons' own warnings, and other packages' warnings capped at
+the five most frequent; \code{notes} holds every one.
+}
+
+Beside the members' out-of-fold predictions (\code{models$cv_predictions}),
+\code{models$test_predictions} holds each member's predictions of the test
+rows, one row per member that succeeded and test row: \code{sample_id},
+\code{config_id}, \code{truth}, \code{.pred}, the prediction its test-set metrics were
+scored on and \code{\link[=predict]{predict()}} delivers, and \code{.pred_unbounded}, the value
+before the response bound (see Value), which equals \code{.pred} wherever the
+bound did not change it.
+
+\link[=evaluation_accessors]{collect_metrics()},
+\link[=evaluation_accessors]{collect_notes()} and
+\link[=evaluation_accessors]{show_best()} read the members' tables on a fitted
+object, and the evaluation's with \code{from = "evaluate"}.
+}
+
 \section{Members that fail}{
 
 Each member is one unit: a failure in any step of its re-tune, its
 out-of-fold predictions, its final fit or its test scoring fails that
-member alone, and \code{models$results} records the step and the cause in
-\code{error_message}, the root cause's class in \code{class}, and, with
+member alone, and its \code{error} row of \code{models$notes} records the step and
+the cause in \code{note}, the root cause's class in \code{class}, and, with
 \code{control_horizons(keep_traces = TRUE)}, its backtrace as text in \code{trace}.
-A member's own warnings, from the engines and from tune, are in
-\code{models$results$warnings}. A bug, a refusal or a missing package is not
+A member's own warnings, from the engines and from tune, are its
+\code{warning} rows of \code{models$notes}. A bug, a refusal or a missing package is not
 the member's and stops the call: before any member is fitted, \code{fit()}
 refuses members that run a Savitzky-Golay method (\code{"sg"}, \code{"deriv1"},
 \code{"deriv2"}, \code{"snv_deriv1"}, \code{"snv_deriv2"}) on a wavenumber axis with a
@@ -322,7 +384,7 @@ tuned parameter and stopped by \code{control_horizons(no_improve = )} as in
 not read \code{final_bayesian_iter}, the budget of the re-tune of \code{evaluate()}'s
 members: one above 0 is ignored, with a warning of class
 \code{horizons_warning_input}. The console tree's header and a note on the log
-say what the search ran, and \code{models$results$warm_start} is \code{FALSE}. On
+say what the search ran, and \code{models$search$warm_start} is \code{FALSE}. On
 either path, a search space
 whose tuned parameters are all whole numbers, costing no more fits than
 the grid and the Bayesian iterations together, is gridded whole with no

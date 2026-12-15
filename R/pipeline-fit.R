@@ -61,9 +61,9 @@
 #' search is skipped. If every member fails,
 #' `fit()` aborts with class `horizons_error_all_members_failed` (with
 #' `horizons_error_run`), listing the
-#' distinct error messages; the
-#' per-member results travel on the condition as `results`, and
-#' `models$results` keeps each member's `error_message` when some succeed.
+#' distinct error messages; the members' results tables travel on the
+#' condition as `results`, and `models$notes` keeps each member's error when
+#' some succeed.
 #'
 #' @section The re-tune:
 #' By default `fit()` does not re-tune: [configure()]'s `final_bayesian_iter`
@@ -102,8 +102,8 @@
 #' selection alone even where nothing is better.
 #' Hyperparameters of `evaluate()`'s without the metric on every fold of
 #' `fit()`'s take no part, and the best candidate is taken, which the
-#' member's `warnings` say. The member's out-of-fold predictions are made at the hyperparameters
-#' it keeps, and `models$results$retune_moved` records which it kept:
+#' member's notes say. The member's out-of-fold predictions are made at the hyperparameters
+#' it keeps, and `models$search$retune_moved` records which it kept:
 #' `FALSE` for `evaluate()`'s (with the re-tune off, every member whose
 #' parameters were usable), `TRUE` for another candidate, `NA` with none to
 #' keep (a cold start, or parameters that were unusable). The tree says per
@@ -132,7 +132,10 @@
 #' (`horizons_warning_skipped`), read from its final fit's recipe; some
 #' members failed and the rest
 #' are returned (`horizons_warning_partial_failure`, naming them with each
-#' distinct cause). It records as notes on the log, without a warning, a
+#' distinct cause); members whose stored test or training predictions the
+#' response bound changed (`horizons_warning_applicability`, naming them
+#' with their counts, each member's note giving the largest value the bound
+#' replaced). It records as notes on the log, without a warning, a
 #' member's fitted workflow stored whole because it could not be slimmed and
 #' in-sample interval diagnostics that could not be computed, and how many
 #' members' re-tunes the Bayesian search's stopping rule ended early
@@ -149,14 +152,65 @@
 #' drawn from the rows the members are fitted on, which must outnumber the
 #' folds, or `fit()` refuses, as `evaluate()` does.
 #'
+#' @section The results tables:
+#' `fit()` records its members' results as six tables on the `models` slot,
+#' the tables [evaluate()] records on the `evaluation` slot (see "The results
+#' tables" there), each keyed by `config_id` and holding `outcome`, the
+#' outcome column's name. They hold the members only, in rank order:
+#'
+#' * `results`: one row per member, with its `status` (`"success"`, or
+#'   `"failed"`: see "Members that fail"), its CV-above-test check
+#'   (`cv_above_test` and `cv_above_test_reason`; see Value) and
+#'   `runtime_secs`.
+#' * `metrics`: eighteen rows for each member that succeeded, a
+#'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
+#'   training-set (`"train"`) row for each metric, and none for one that
+#'   failed. A member's cross-validated rows are read from its out-of-fold
+#'   predictions (`models$cv_predictions`) at the hyperparameters it kept:
+#'   each metric's mean over the folds, with its standard error (`std_err`),
+#'   `NA` unless it could be computed on every fold. They can differ from the
+#'   re-tune's own reading of the same candidate in `candidates`, since the
+#'   out-of-fold fits draw their own seeds. A test-set row is one reading of
+#'   the held-out test rows, and a training-set row one reading of the rows
+#'   the member's final model was fitted on, by that model, each with no
+#'   standard error and with `n_bounded`, the predictions the response bound
+#'   changed (`NA` where it was not applied). `group` is `NA` on every row.
+#' * `params` and `candidates`: with the re-tune on (and on a cold start),
+#'   every candidate the member's search scored, with its tuned parameters
+#'   (`params`) and its cross-validated metrics (`candidates`), the one kept
+#'   marked `chosen`, as in `evaluation`. With the re-tune off, as by
+#'   default, nothing was searched: `candidates` holds no row for the member
+#'   and `params` holds the point it kept, `evaluate()`'s hyperparameters
+#'   clamped into its range, `chosen`, with `candidate` `NA`.
+#' * `search`: one row per member: `warm_start`, `start_grid_size`,
+#'   `bayes_iter`, `bayes_stop` and `retune_moved` (see "The re-tune" and
+#'   "What fit() reports"), kept on a member that failed after its search.
+#' * `notes`: one row per error, distinct warning and explanatory note of a
+#'   member, as in `evaluation`. The progress tree shows each of a member's
+#'   notes and horizons' own warnings, and other packages' warnings capped at
+#'   the five most frequent; `notes` holds every one.
+#'
+#' Beside the members' out-of-fold predictions (`models$cv_predictions`),
+#' `models$test_predictions` holds each member's predictions of the test
+#' rows, one row per member that succeeded and test row: `sample_id`,
+#' `config_id`, `truth`, `.pred`, the prediction its test-set metrics were
+#' scored on and [predict()] delivers, and `.pred_unbounded`, the value
+#' before the response bound (see Value), which equals `.pred` wherever the
+#' bound did not change it.
+#'
+#' [collect_metrics()][evaluation_accessors],
+#' [collect_notes()][evaluation_accessors] and
+#' [show_best()][evaluation_accessors] read the members' tables on a fitted
+#' object, and the evaluation's with `from = "evaluate"`.
+#'
 #' @section Members that fail:
 #' Each member is one unit: a failure in any step of its re-tune, its
 #' out-of-fold predictions, its final fit or its test scoring fails that
-#' member alone, and `models$results` records the step and the cause in
-#' `error_message`, the root cause's class in `class`, and, with
+#' member alone, and its `error` row of `models$notes` records the step and
+#' the cause in `note`, the root cause's class in `class`, and, with
 #' `control_horizons(keep_traces = TRUE)`, its backtrace as text in `trace`.
-#' A member's own warnings, from the engines and from tune, are in
-#' `models$results$warnings`. A bug, a refusal or a missing package is not
+#' A member's own warnings, from the engines and from tune, are its
+#' `warning` rows of `models$notes`. A bug, a refusal or a missing package is not
 #' the member's and stops the call: before any member is fitted, `fit()`
 #' refuses members that run a Savitzky-Golay method (`"sg"`, `"deriv1"`,
 #' `"deriv2"`, `"snv_deriv1"`, `"snv_deriv2"`) on a wavenumber axis with a
@@ -204,7 +258,7 @@
 #' not read `final_bayesian_iter`, the budget of the re-tune of `evaluate()`'s
 #' members: one above 0 is ignored, with a warning of class
 #' `horizons_warning_input`. The console tree's header and a note on the log
-#' say what the search ran, and `models$results$warm_start` is `FALSE`. On
+#' say what the search ran, and `models$search$warm_start` is `FALSE`. On
 #' either path, a search space
 #' whose tuned parameters are all whole numbers, costing no more fits than
 #' the grid and the Bayesian iterations together, is gridded whole with no
@@ -269,13 +323,14 @@
 #'   printed in the tree. A seed given here overrides the object's and is
 #'   recorded as `models$seed`, which [ensemble()] takes.
 #' @param control A [control_horizons()] object: how the run goes, and,
-#'   through `isolate` and `no_improve`, part of what it computes (see
-#'   [control_horizons()]). `fit()` reads `allow_par`, `workers_per_config`,
-#'   `optimize_order`, `verbose`, `debug`, `breaker`, `keep_traces`,
-#'   `isolate`, `threads`, `no_improve`, `min_calib_rows`,
-#'   `min_ad_rows` and `min_cv_above_test_rows`, and refuses any other field
-#'   that is set. The control it ran with, defaults filled in, is recorded
-#'   as `models$control`.
+#'   through `isolate`, `no_improve` and `response_bound`, part of what it
+#'   computes (see [control_horizons()]). `fit()` reads `allow_par`,
+#'   `workers_per_config`, `optimize_order`, `verbose`, `debug`, `breaker`,
+#'   `keep_traces`, `isolate`, `threads`, `no_improve`, `response_bound`,
+#'   `min_calib_rows`, `min_ad_rows` and `min_cv_above_test_rows`, and
+#'   refuses any other field that is set. The control it ran with, defaults
+#'   filled in, is recorded as `models$control`, and [ensemble()] and
+#'   [predict()] follow its `response_bound`.
 #'
 #' @section Parallelism:
 #' Before any member is fitted, each fold's recipe is prepared once for the
@@ -386,8 +441,11 @@
 #'
 #' @return A `horizons_fit` object (inherits from `horizons_eval`,
 #'   `horizons_data`) with `models$` slot populated. The slot includes
-#'   `response_bound`, the deploy-time winsorization guardrail `predict()`
-#'   applies to back-transformed point predictions:
+#'   `response_bound`, the guardrail `predict()` winsorizes back-transformed
+#'   point predictions to, and that each member's stored test-set and
+#'   training-set metrics are scored under, so they describe the predictions
+#'   `predict()` delivers (`control_horizons(response_bound = FALSE)` turns
+#'   it off for both; it is recorded either way):
 #'   `max + (RESPONSE_BOUND_MARGIN - 1) * (max - anchor)`, capped at a finite
 #'   upper bound of `outcome_range`, where `max` is the largest training
 #'   outcome and the anchor is the lower bound of `outcome_range`, or the
@@ -404,15 +462,16 @@
 #'   `predict()` reads when asked for conformal intervals). Called on a
 #'   `horizons_ensemble`, it returns a `horizons_fit` whose `ensemble` slot
 #'   is empty again, since the ensemble was built on the members it replaces.
-#'   `models$results` records how each member's re-tune started and what it
-#'   kept: `warm_start` (`TRUE` when `evaluate()`'s parameters were usable,
-#'   so the re-tune starts from them and the points drawn around them or
-#'   from the whole space, `FALSE` for a space-filling grid), `start_grid_size`, the points
-#'   it started from (`NA` with the re-tune off), and `retune_moved` (see
-#'   "The re-tune"). It records each member's CV-above-test check in
-#'   `cv_above_test`, which compares the member's CV mean RPD with a 95%
-#'   bootstrap interval of its test RPD (after a response trim, over the
-#'   test rows inside its fences):
+#'   The members' results are six tables on the slot (see "The results
+#'   tables"). `models$search` records how each member's re-tune started and
+#'   what it kept: `warm_start` (`TRUE` when `evaluate()`'s parameters were
+#'   usable, so the re-tune starts from them and the points drawn around
+#'   them or from the whole space, `FALSE` for a space-filling grid),
+#'   `start_grid_size`, the points it started from (`NA` with the re-tune
+#'   off), and `retune_moved` (see "The re-tune"). `models$results` records
+#'   each member's CV-above-test check in `cv_above_test`, which compares the
+#'   member's CV mean RPD with a 95% bootstrap interval of its test RPD
+#'   (after a response trim, over the test rows inside its fences):
 #'   * `TRUE`: the CV mean RPD lies above the whole interval.
 #'     `cv_above_test_reason` gives the test RPD, its interval and the
 #'     number of test rows, then the CV mean RPD.
@@ -696,7 +755,7 @@ fit <- function(x,
   ## their feature selections': checked before anything is drawn
   if (allow_par) {
     check_parallel_workers("fit", needed_packages(member_configs$model, member_configs$feature_selection),
-                           collector, results = member_results(list()))
+                           collector, results = bind_slices(list(), "models"))
   }
 
   ## configure() stores the screening and the final re-tune budgets
@@ -1075,7 +1134,7 @@ fit <- function(x,
 
   if (length(fold_units) > 0) {
 
-    fold_store <- open_fold_store(NULL, member_results(list()))
+    fold_store <- open_fold_store(NULL, bind_slices(list(), "models"))
 
     fold_stage <- build_fold_stage(
       fold_units, fold_store, cv_resamples$splits[[1]]$data, cv_resamples, role_map,
@@ -1086,7 +1145,7 @@ fit <- function(x,
       keep_traces   = control$keep_traces,
       collector     = collector,
       output_dir    = NULL,
-      results       = member_results(list()),
+      results       = bind_slices(list(), "models"),
       daemons       = if (allow_par) list(payload = NULL, n_left = nrow(member_rows), verb = "fit")
     )
 
@@ -1118,7 +1177,30 @@ fit <- function(x,
     role_map     = role_map
   )
 
+  ## The response bound: predictions are winsorized to this value in
+  ## predict_one_config(), and each member's test-set and training-set
+  ## metrics are scored on predictions bounded by it, so they describe what
+  ## predict() serves. A margin over the maximum (not a quantile) — the
+  ## bound should permit modest extrapolation and catch only the physically
+  ## absurd. Scaled on the span from the range's floor (or the training
+  ## minimum, with no floor) so it lies above the maximum for a signed outcome
+  ## too; under the default range it is max * RESPONSE_BOUND_MARGIN exactly
+  ## (#76). Taken over train_Fit, the rows the final models are fit on, so
+  ## Split F's test rows never shape it (#68), plus the rows a response trim
+  ## left out of them (#77): those are training-partition rows too, and a
+  ## bound under values actually observed there would clamp the very
+  ## extremes the trim set aside. The calibration draw takes from the trimmed
+  ## rows as well, so after a trim the calibration rows among them shape it
+  ## too; without a trim no calibration row does. Every row it reads is
+  ## known before any member runs, so it reaches each member here.
+  response_bound <- compute_response_bound(
+    c(train_Fit[[outcome_col]], trimmed_rows[[outcome_col]]), outcome_range
+  )
+
+  ## A NULL is no bound (control_horizons(response_bound = FALSE)), written
+  ## inside the list so the key is kept for every member's task
   member_settings <- list(
+    response_bound       = if (control$response_bound) response_bound,
     final_bayesian_iter  = tune_iter,
     grid_size            = tuning$grid_size,
     tune_ranges          = tuning$ranges,
@@ -1164,9 +1246,10 @@ fit <- function(x,
   retry_line <- NULL
 
   ## Each member in its rank's place, whatever order they run or finish in,
-  ## so a stop carries the members so far in rank order
-  results_list <- vector("list", n_best)
-  collected    <- function() Filter(Negate(is.null), results_list)
+  ## so a stop carries the members' tables so far in rank order
+  results_list  <- vector("list", n_best)
+  collected     <- function() Filter(Negate(is.null), results_list)
+  tables_so_far <- function() bind_slices(lapply(collected(), `[[`, "slice"), "models")
 
   if (!members_axis) {
 
@@ -1199,7 +1282,7 @@ fit <- function(x,
       best_params_eval <- params_point(x$evaluation$params, cfg$config_id)
 
       ## The member's fold preps, from the call's stage
-      fold_entries <- fold_entries_of(cfg, member_results(collected()))
+      fold_entries <- fold_entries_of(cfg, tables_so_far())
 
       ## Call capture layer, with the settings every member shares
       config_result <- stop_on_worker_death(fit_member(
@@ -1207,7 +1290,7 @@ fit <- function(x,
         allow_par = axis$tune_allow_par,
         threads   = if (allow_par) ENGINE_THREADS else control$threads,
         debug     = debug
-      ), member_results(collected()), verb = "fit", daemons = axis$tune_allow_par)
+      ), tables_so_far(), verb = "fit", daemons = axis$tune_allow_par)
 
       results_list[[i]] <- config_result
 
@@ -1218,7 +1301,7 @@ fit <- function(x,
       ## transformations, preprocessing methods and feature selections stops
       ## the call while members remain; with none left they are ordinary
       ## failures
-      finish_member(config_result, cfg, breaker, n_left = n_best - step, results = member_results(collected()))
+      finish_member(config_result, cfg, breaker, n_left = n_best - step, results = tables_so_far())
 
       ## Memory cleanup after each config
       gc(verbose = FALSE)
@@ -1252,7 +1335,6 @@ fit <- function(x,
 
     inner_records <- list()
     fit_env       <- rlang::current_env()
-    rows_so_far   <- function() member_results(collected())
 
     ## What every task carries, built once; each task adds its member's own
     ## part, its fold preps read from the call's stage as it is sent
@@ -1267,7 +1349,7 @@ fit <- function(x,
         list(call = task_call,
              args = list(worker  = fit_member_worker,
                          payload = member_task_payload(shared, cfg, params_point(x$evaluation$params, cfg$config_id),
-                                                       fold_entries_of(cfg, rows_so_far())),
+                                                       fold_entries_of(cfg, tables_so_far())),
                          inner   = inner_plan[[i]]))
       },
       ## By its rank, not the order it finished in: best_config is the first
@@ -1283,19 +1365,19 @@ fit <- function(x,
       ## collected, in flight or waiting
       pass    = function(done) {
         n_left <- n_best - length(collected())
-        failed <- vapply(results_list[done], function(m) identical(m$status, "failed"), logical(1))
+        failed <- vapply(results_list[done], function(m) !is.null(slice_failure(m$slice)), logical(1))
         for (k in pass_finish_order(failed)) {
           i <- done[[k]]
-          finish_member(results_list[[i]], member_rows[i, ], breaker, n_left, results = rows_so_far(),
+          finish_member(results_list[[i]], member_rows[i, ], breaker, n_left, results = tables_so_far(),
                         call = fit_env)
         }
       },
       label       = function(i) list(what = "member", id = member_rows$config_id[i]),
-      rows_so_far = rows_so_far,
+      rows_so_far = tables_so_far,
       verb        = "fit",
       slots       = function(i) inner_plan[[i]],
       call        = fit_env
-    ), rows_so_far(), verb = "fit", call = fit_env)
+    ), tables_so_far(), verb = "fit", call = fit_env)
 
     ## Each member's block, in rank order once every one is in: printed as
     ## they finished they would interleave out of rank
@@ -1326,16 +1408,18 @@ fit <- function(x,
   ## Step 5: Assemble results
   ## -----------------------------------------------------------------------
 
+  ## The members' results tables, in rank order, and each success's
+  ## fitted parts, named by config_id
+  tables    <- bind_slices(lapply(results_list, `[[`, "slice"), "models")
+  succeeded <- vapply(results_list, function(res) is.null(slice_failure(res$slice)), logical(1))
+  member_id <- function(res) res$slice$results$config_id
+
   ## Collect workflows (named by config_id)
   workflows_list <- list()
 
-  for (res in results_list) {
+  for (res in results_list[succeeded]) {
 
-    if (res$status == "success" && !is.null(res$fitted_workflow)) {
-
-      workflows_list[[ res$config_id ]] <- res$fitted_workflow
-
-    }
+    if (!is.null(res$workflow)) workflows_list[[ member_id(res) ]] <- res$workflow
 
   }
 
@@ -1351,28 +1435,30 @@ fit <- function(x,
 
   }
 
-  ## Build results tibble
-  results_tibble <- member_results(results_list)
+  ## The members' predictions of the test rows, the successes' in rank order
+  test_predictions <- dplyr::bind_rows(lapply(results_list[succeeded], `[[`, "test_predictions"))
 
   ## Every member failed. Abort here with the members' errors; carrying on
   ## reached validate_horizons_fit(), which refused the empty workflows slot
   ## with a structural message that said nothing about why.
   if (length(workflows_list) == 0) {
 
-    abort_all_members_failed(results_tibble)
+    abort_all_members_failed(tables)
 
   }
 
   ## Some members failed and the rest are returned: one summary, with each
   ## distinct cause and the members it failed
-  failed_rows <- results_tibble[results_tibble$status == "failed", , drop = FALSE]
+  failed_ids <- tables$results$config_id[tables$results$status %in% "failed"]
 
-  if (nrow(failed_rows) > 0) {
+  if (length(failed_ids) > 0) {
+
+    n_failed <- length(failed_ids)
 
     log_warning(collector, "partial_failure", c(
-      "{nrow(failed_rows)} of {nrow(results_tibble)} member{?s} failed, so the fit holds the rest.",
-      distinct_config_errors(failed_rows)
-    ), ids = failed_rows$config_id)
+      "{n_failed} of {nrow(tables$results)} member{?s} failed, so the fit holds the rest.",
+      distinct_config_errors(config_errors(tables))
+    ), ids = failed_ids)
 
   }
 
@@ -1383,13 +1469,9 @@ fit <- function(x,
 
     uq_list <- list()
 
-    for (res in results_list) {
+    for (res in results_list[succeeded]) {
 
-      if (res$status == "success" && !is.null(res$uq)) {
-
-        uq_list[[ res$config_id ]] <- res$uq
-
-      }
+      if (!is.null(res$uq)) uq_list[[ member_id(res) ]] <- res$uq
 
     }
 
@@ -1404,13 +1486,9 @@ fit <- function(x,
 
     ad_list <- list()
 
-    for (res in results_list) {
+    for (res in results_list[succeeded]) {
 
-      if (res$status == "success" && !is.null(res$ad)) {
-
-        ad_list[[ res$config_id ]] <- res$ad
-
-      }
+      if (!is.null(res$ad)) ad_list[[ member_id(res) ]] <- res$ad
 
     }
 
@@ -1432,23 +1510,6 @@ fit <- function(x,
   best_config      <- if (length(workflows_list) > 0) names(workflows_list)[1] else NA_character_
   predictor_schema <- role_map$variable[role_map$role == "predictor"]
 
-  ## Deploy-time guardrail bound: predictions are winsorized to this value in
-  ## predict_one_config(). A margin over the maximum (not a quantile) — the
-  ## bound should permit modest extrapolation and catch only the physically
-  ## absurd. Scaled on the span from the range's floor (or the training
-  ## minimum, with no floor) so it lies above the maximum for a signed outcome
-  ## too; under the default range it is max * RESPONSE_BOUND_MARGIN exactly
-  ## (#76). Taken over train_Fit, the rows the final models are fit on, so
-  ## Split F's test rows never shape it (#68), plus the rows a response trim
-  ## left out of them (#77): those are training-partition rows too, and a
-  ## bound under values actually observed there would clamp the very
-  ## extremes the trim set aside. The calibration draw takes from the trimmed
-  ## rows as well, so after a trim the calibration rows among them shape it
-  ## too; without a trim no calibration row does.
-  response_bound <- compute_response_bound(
-    c(train_Fit[[outcome_col]], trimmed_rows[[outcome_col]]), outcome_range
-  )
-
   ## Did the training rows come from select_training()? If so the calibration
   ## split below was drawn from rows chosen for proximity to the targets, so
   ## conformal exchangeability with arbitrary prediction data does not hold.
@@ -1459,7 +1520,9 @@ fit <- function(x,
   ## built on, so the ensemble goes with them.
   x <- reset_slots(x, "ensemble")
 
-  x$models <- list(
+  ## The members' results tables in their place, as evaluate()'s are on the
+  ## evaluation slot
+  x$models <- c(list(
     workflows         = workflows_list,
     n_models          = length(workflows_list),
     best_config       = best_config,
@@ -1467,7 +1530,8 @@ fit <- function(x,
     predictor_schema  = predictor_schema,
     response_bound    = response_bound,
     cv_predictions    = all_cv_predictions,
-    results           = results_tibble,
+    test_predictions  = test_predictions
+  ), tables, list(
     uq                = uq_list,
     ad                = ad_list,
     selection_present = selection_present,
@@ -1483,13 +1547,13 @@ fit <- function(x,
     control           = control,
     timestamp         = Sys.time(),
     runtime_secs      = total_runtime
-  )
+  ))
 
   class(x) <- c("horizons_fit", "horizons_eval", "horizons_data", "list")
 
   ## How many of the re-tunes' Bayesian searches the stopping rule ended: a
   ## note on the log, and a line in the summary below
-  stop_line <- early_stop_line(results_tibble$bayes_stop, control$no_improve,
+  stop_line <- early_stop_line(tables$search$bayes_stop, control$no_improve,
                                if (cold_start) "The cold start's Bayesian search" else "The re-tune's Bayesian search",
                                "member")
 
@@ -1506,16 +1570,22 @@ fit <- function(x,
   ## How many members kept evaluate()'s parameters: a note, and a line below.
   ## With the re-tune off every member with them keeps them, which one note
   ## says, as the header does.
-  kept_line <- if (final_bayesian_iter > 0) retune_kept_line(results_tibble$retune_moved, rank_metric)
+  kept_line <- if (final_bayesian_iter > 0) retune_kept_line(tables$search$retune_moved, rank_metric)
 
   if (!is.null(kept_line)) log_note(collector, "{kept_line}")
 
-  if (final_bayesian_iter == 0 && any(results_tibble$warm_start %in% TRUE)) {
+  if (final_bayesian_iter == 0 && any(tables$search$warm_start %in% TRUE)) {
 
     off_line <- paste0("The re-tune is ", retune_off_text(), ".")
     log_note(collector, "{off_line}")
 
   }
+
+  ## How many of the members' stored test and training predictions the
+  ## response bound changed: one warning, and a line below
+  counts     <- bounded_counts(tables)
+  log_bounded(collector, counts, response_bound, "fit", "member")
+  bound_line <- bounded_tree_line(sum(counts$n), response_bound)
 
   ## What the run reported goes on the object's log before it is certified
   x$log <- log_close(collector, x$log)
@@ -1532,9 +1602,9 @@ fit <- function(x,
 
   if (verbose) {
 
-    n_success  <- sum(results_tibble$status == "success")
-    n_failed   <- sum(results_tibble$status == "failed")
-    n_above    <- sum(results_tibble$cv_above_test == TRUE, na.rm = TRUE)
+    n_success  <- sum(tables$results$status == "success")
+    n_failed   <- sum(tables$results$status == "failed")
+    n_above    <- sum(tables$results$cv_above_test == TRUE, na.rm = TRUE)
 
     cat("\u2502\n")
     cat(paste0("\u2502  Summary\n"))
@@ -1545,11 +1615,11 @@ fit <- function(x,
     if (!is.null(stop_line)) cat(paste0("\u2502  \u251C\u2500 ", stop_line, "\n"))
     if (!is.null(kept_line)) cat(paste0("\u2502  \u251C\u2500 ", kept_line, "\n"))
     if (!is.null(retry_line)) cat(paste0("\u2502  \u251C\u2500 ", retry_line, "\n"))
+    if (!is.null(bound_line)) cat(paste0("\u2502  \u251C\u2500 ", cli::col_yellow(bound_line), "\n"))
 
     if (n_above > 0) {
 
-      above_ids <- results_tibble$config_id[results_tibble$cv_above_test == TRUE &
-                                               !is.na(results_tibble$cv_above_test)]
+      above_ids <- tables$results$config_id[tables$results$cv_above_test %in% TRUE]
       cat(paste0(
         "\u2502  \u251C\u2500 ",
         cli::col_yellow("CV above test: ", n_above, " / ", n_best,
@@ -1573,7 +1643,7 @@ fit <- function(x,
     ## config from models$best_config. A cold start selected nothing.
     if (!is.na(best_config)) {
 
-      best_rpd <- results_tibble$rpd[results_tibble$config_id == best_config]
+      best_rpd <- unname(metric_values(tables, "test", "rpd")[best_config])
 
       cat(paste0(
         "\u2502  \u251C\u2500 ", if (cold_start) "Cold-started: " else "CV-selected: ",
@@ -1609,77 +1679,6 @@ fit <- function(x,
   signal_log(collector, x)
 
   x
-
-}
-
-## ---------------------------------------------------------------------------
-## member_results — the members table
-## ---------------------------------------------------------------------------
-
-#' The members table of a fit
-#'
-#' @description
-#' One row per member `fit_single_config()` returned, fitted or failed:
-#' `models$results`, and the `results` a stop carries. A member list
-#' without a field (a failed one, or one built by hand) records a typed `NA`.
-#'
-#' @param results_list List of members, as `fit_single_config()` returns them.
-#' @return Tibble.
-#' @keywords internal
-#' @noRd
-member_results <- function(results_list) {
-
-  ## No member yet: a table with every column and no rows, so a stop before
-  ## the first member finished carries the same shape as one after it
-  if (length(results_list) == 0) {
-    return(member_row(list(config_id = NA_character_, status = NA_character_))[0, ])
-  }
-
-  purrr::map_dfr(results_list, member_row)
-
-}
-
-#' One member's row of the members table
-#'
-#' @param res A member, as `fit_single_config()` returns it.
-#' @return One-row tibble.
-#' @keywords internal
-#' @noRd
-member_row <- function(res) {
-
-  tm <- res$test_metrics
-  cv <- res$cv_metrics
-
-  ## Extract CV summary metrics
-  cv_rmse <- if (!is.null(cv)) cv[cv$.metric == "rmse", ] else NULL
-  cv_rpd  <- if (!is.null(cv)) cv[cv$.metric == "rpd", ]  else NULL
-
-  ## A test column per metric, in METRICS' order
-  test_cols <- lapply(names(METRICS), function(m) if (!is.null(tm)) tm[[m]] else NA_real_)
-  names(test_cols) <- names(METRICS)
-
-  tibble::tibble(
-    config_id       = res$config_id,
-    status          = res$status,
-    cv_above_test   = res$cv_above_test %||% NA,
-    cv_above_test_reason = res$cv_above_test_reason %||% NA_character_,
-    !!!test_cols,
-    cv_rmse_mean    = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$mean    else NA_real_,
-    cv_rmse_se      = if (!is.null(cv_rmse) && nrow(cv_rmse) == 1) cv_rmse$std_err else NA_real_,
-    cv_rpd_mean     = if (!is.null(cv_rpd)  && nrow(cv_rpd)  == 1) cv_rpd$mean     else NA_real_,
-    cv_rpd_se       = if (!is.null(cv_rpd)  && nrow(cv_rpd)  == 1) cv_rpd$std_err  else NA_real_,
-    best_params     = list(res$best_params),
-    warm_start      = res$warm_start %||% NA,
-    start_grid_size = as.integer(res$start_grid_size %||% NA_integer_),
-    bayes_iter      = as.integer(res$bayes_iter %||% NA_integer_),
-    bayes_stop      = as.character(res$bayes_stop %||% NA_character_),
-    retune_moved    = as.logical(res$retune_moved %||% NA),
-    error_message   = res$error_message %||% NA_character_,
-    class           = res$class %||% NA_character_,
-    trace           = list(res$trace),
-    warnings        = list(res$warnings),
-    runtime_secs    = as.numeric(res$runtime_secs %||% NA_real_)
-  )
 
 }
 
@@ -1912,15 +1911,15 @@ fit_member_worker <- function(payload, inner = 1L) {
 #' @param breaker From [new_breaker()].
 #' @param n_left Integer(1). The members still to fit once this one is done:
 #'   on the members axis those not yet collected, in flight or waiting.
-#' @param results The members table so far ([member_results()]), carried by
-#'   the stop; evaluated only when the breaker trips.
+#' @param results The members' results tables so far ([bind_slices()]),
+#'   carried by the stop; evaluated only when the breaker trips.
 #' @param call The frame the stop reports: `fit()`'s.
 #' @return `NULL`, invisibly; or does not return, when the call stops.
 #' @keywords internal
 #' @noRd
 finish_member <- function(result, config, breaker, n_left, results, call = rlang::caller_env()) {
 
-  breaker_feed(breaker, result, config, member_failure(result))
+  breaker_feed(breaker, result, config, slice_failure(result$slice))
 
   if (breaker$tripped) {
 
@@ -1934,27 +1933,6 @@ finish_member <- function(result, config, breaker, n_left, results, call = rlang
   }
 
   invisible(NULL)
-
-}
-
-#' What the circuit breaker reads of a member that failed
-#'
-#' @description
-#' A member is a flat list, as a configuration's result row is until
-#' `evaluate()` returns its results as tables, so this reads either.
-#'
-#' @param result A member, as [fit_single_config()] returns it, or a
-#'   configuration's result row.
-#' @return `NULL` when it did not fail; otherwise a list with its
-#'   `config_id`, the failure's root `class` and its `message`, as
-#'   [breaker_feed()] takes it.
-#' @keywords internal
-#' @noRd
-member_failure <- function(result) {
-
-  if (!identical(result$status, "failed")) return(NULL)
-
-  list(config_id = result$config_id, class = result$class, message = result$error_message)
 
 }
 
@@ -1985,12 +1963,13 @@ render_member_start <- function(i, n_best, config_row, last = i == n_best) {
 #' @description
 #' The member's block: how its re-tune started and what it kept, its test
 #' and cross-validated metrics, the CV-above-test flag and the measured
-#' coverage, or its failure; its warnings; and its run time. The one
-#' printer of a member, so a member prints alike as it returns in this
-#' session and, on the members axis, in rank order once the window has
-#' collected every member.
+#' coverage, or its failure; its warnings and the package's lines; and its
+#' run time. The one printer of a member, so a member prints alike as it
+#' returns in this session and, on the members axis, in rank order once the
+#' window has collected every member. It reads the member's slice of the
+#' results tables, as `evaluate()`'s tree reads a configuration's.
 #'
-#' @param config_result The member, as [fit_single_config()] returns it.
+#' @param member The member, as [fit_single_config()] returns it.
 #' @param last Logical(1). Whether it is the last member, whose block closes
 #'   the tree's branch.
 #' @param cold_start Logical(1). Whether `fit()` started cold.
@@ -1999,18 +1978,22 @@ render_member_start <- function(i, n_best, config_row, last = i == n_best) {
 #' @return `NULL`, invisibly.
 #' @keywords internal
 #' @noRd
-render_member_block <- function(config_result, last, cold_start, final_bayesian_iter) {
+render_member_block <- function(member, last, cold_start, final_bayesian_iter) {
 
-  cont <- if (last) "   " else "\u2502  "
+  cont    <- if (last) "   " else "\u2502  "
+  slice   <- member$slice
+  search  <- slice$search
+  failure <- slice_failure(slice)
+  value   <- function(set, metric, column = ".estimate") unname(metric_values(slice, set, metric, column))
 
   ## A re-tune with no usable parameters to center on starts from a
   ## space-filling grid. On a cold start that is by design; on the
   ## evaluate() path it means evaluate()'s parameters were unusable.
-  if (isFALSE(config_result$warm_start)) {
+  if (isFALSE(search$warm_start)) {
 
     start_text <- paste0(
       if (cold_start) "Cold start: no warm-start parameters" else "No usable warm-start parameters from evaluate()",
-      "; grid of ", config_result$start_grid_size, " points"
+      "; grid of ", search$start_grid_size, " points"
     )
 
     cat(paste0(
@@ -2023,56 +2006,47 @@ render_member_block <- function(config_result, last, cold_start, final_bayesian_
   ## Whether the re-tune kept evaluate()'s parameters, and by how much
   ## its best candidate led them; with the re-tune off the header says
   retune_text <- if (final_bayesian_iter > 0) {
-    retune_member_line(config_result$retune_moved, config_result$retune_gain)
+    retune_member_line(search$retune_moved, member$retune_gain)
   }
 
   if (!is.null(retune_text)) cat(paste0("\u2502  ", cont, "\u251C\u2500 ", retune_text, "\n"))
 
-  if (config_result$status == "success") {
+  if (is.null(failure)) {
 
     ## Test metrics
-    tm <- config_result$test_metrics
     cat(paste0(
       "\u2502  ", cont, "\u251C\u2500 Test: ",
-      "RPD = ", round(tm$rpd, 2),
-      ", R\u00B2 = ", round(tm$rsq_trad, 2),
-      ", RMSE = ", round(tm$rmse, 3), "\n"
+      "RPD = ", round(value("test", "rpd"), 2),
+      ", R\u00B2 = ", round(value("test", "rsq_trad"), 2),
+      ", RMSE = ", round(value("test", "rmse"), 3), "\n"
     ))
 
-    ## CV metrics comparison
-    cv_met <- config_result$cv_metrics
-    cv_rpd <- cv_met[cv_met$.metric == "rpd", ]
-    cv_rmse <- cv_met[cv_met$.metric == "rmse", ]
-
-    if (nrow(cv_rpd) == 1 && nrow(cv_rmse) == 1) {
-
-      cat(paste0(
-        "\u2502  ", cont, "\u251C\u2500 CV:   ",
-        "RPD = ", round(cv_rpd$mean, 2),
-        " \u00B1 ", round(cv_rpd$std_err, 2),
-        ", RMSE = ", round(cv_rmse$mean, 3),
-        " \u00B1 ", round(cv_rmse$std_err, 3), "\n"
-      ))
-
-    }
+    ## CV metrics comparison, from the out-of-fold pass
+    cat(paste0(
+      "\u2502  ", cont, "\u251C\u2500 CV:   ",
+      "RPD = ", round(value("cv", "rpd"), 2),
+      " \u00B1 ", round(value("cv", "rpd", "std_err"), 2),
+      ", RMSE = ", round(value("cv", "rmse"), 3),
+      " \u00B1 ", round(value("cv", "rmse", "std_err"), 3), "\n"
+    ))
 
     ## The CV-above-test flag
-    if (isTRUE(config_result$cv_above_test)) {
+    if (isTRUE(slice$results$cv_above_test)) {
 
       cat(paste0(
         "\u2502  ", cont, "\u251C\u2500 ",
         cli::col_yellow("CV above test: ",
-                        config_result$cv_above_test_reason), "\n"
+                        slice$results$cv_above_test_reason), "\n"
       ))
 
     }
 
     ## UQ coverage, measured on the held-out test rows (#118)
-    if (!is.null(config_result$uq)) {
+    if (!is.null(member$uq)) {
 
       cat(paste0(
         "\u2502  ", cont, "\u251C\u2500 ",
-        format_test_coverage(config_result$uq), "\n"
+        format_test_coverage(member$uq), "\n"
       ))
 
     }
@@ -2081,34 +2055,30 @@ render_member_block <- function(config_result, last, cold_start, final_bayesian_
 
     cat(paste0(
       "\u2502  ", cont, "\u251C\u2500 ",
-      cli::col_red("FAILED: ", config_result$error_message), "\n"
+      cli::col_red("FAILED: ", failure$message), "\n"
     ))
 
   }
 
-  ## Warnings
-  if (!is.null(config_result$warnings)) {
+  ## Warnings and the package's notes (yellow, one per line)
+  for (w in render_notes(slice$notes)) {
 
-    for (w in config_result$warnings) {
-
-      cat(paste0(
-        "\u2502  ", cont, "\u251C\u2500 ",
-        cli::col_yellow(w), "\n"
-      ))
-
-    }
+    cat(paste0(
+      "\u2502  ", cont, "\u251C\u2500 ",
+      cli::col_yellow(w), "\n"
+    ))
 
   }
 
   ## Runtime
   cat(paste0(
     "\u2502  ", cont, "\u2514\u2500 ",
-    if (config_result$status == "failed") {
-      cli::col_red("\u2717")
-    } else {
+    if (is.null(failure)) {
       cli::col_green("\u2713")
+    } else {
+      cli::col_red("\u2717")
     },
-    " ", round(config_result$runtime_secs, 1), "s\n"
+    " ", round(slice$results$runtime_secs, 1), "s\n"
   ))
 
   invisible(NULL)
@@ -2445,7 +2415,7 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
 
   ## The results tables evaluate() writes, the configuration in them not
   ## evaluated, and no scoring record, since nothing was scored
-  tables <- bind_slices(list(unevaluated_slice(configs$config_id, outcome_col)))
+  tables <- bind_slices(list(unevaluated_slice(configs$config_id, outcome_col)), "evaluation")
 
   list(
     evaluation = c(tables, list(
@@ -2458,6 +2428,8 @@ cold_start_evaluation <- function(x, metric, seed, collector, call = rlang::call
       n_train       = nrow(rsample::training(split)),
       n_test        = nrow(rsample::testing(split)),
       response_trim = trimmed$record,
+      ## Nothing was scored, so no test or training metric had a bound
+      response_bound = NULL,
       recipe        = recipe_record,
       ## The root the split was drawn from, and its rule, as evaluate()
       ## records them
@@ -2640,11 +2612,12 @@ trim_settings <- function(trim) {
 #'
 #' @description
 #' The message lists the distinct error messages (the first three, each with
-#' the members that raised it, and a count of the rest), and the per-member
-#' results table travels on the condition as `results`, as it does for
-#' `evaluate()`'s `horizons_error_all_configs_failed`.
+#' the members that raised it, and a count of the rest), and the members'
+#' results tables travel on the condition as `results`, as the
+#' configurations' do on `evaluate()`'s `horizons_error_all_configs_failed`.
 #'
-#' @param results `fit()`'s per-member results tibble, with `error_message`.
+#' @param results The members' results tables ([bind_slices()]), each
+#'   member's error a `notes` row.
 #' @param call The call the condition is attributed to. Default: the caller,
 #'   `fit()`.
 #' @return Never returns; aborts with class
@@ -2653,13 +2626,13 @@ trim_settings <- function(trim) {
 #' @noRd
 abort_all_members_failed <- function(results, call = rlang::caller_env()) {
 
-  n_members <- nrow(results)
+  n_members <- nrow(results$results)
 
   ## distinct_config_errors() returns the bullets brace-escaped, so upstream
   ## error text cannot be read as a cli template.
   abort_horizons(c(
     "All {n_members} configuration{?s} {.fn fit} re-tuned failed, so there is no model to return.",
-    distinct_config_errors(results),
+    distinct_config_errors(config_errors(results)),
     "i" = "The per-member results, error messages included, are on this condition as {.field results}. Recover them with {.code rlang::last_error()$results}."
   ), kind = "run", class = "horizons_error_all_members_failed", results = results,
   call = call)

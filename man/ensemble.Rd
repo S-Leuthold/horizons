@@ -50,7 +50,7 @@ callers (\code{method}, \code{optimize}, \code{seed}) are unaffected. Default \c
 \item{control}{A \code{\link[=control_horizons]{control_horizons()}} object: how the run goes, not what
 it computes. \code{ensemble()} reads \code{allow_par}, \code{verbose}, \code{debug},
 \code{keep_traces} and \code{min_calib_rows}, and refuses any other field that is
-set. With \code{debug = TRUE} the meta-learner runs in this session and its
+set, \code{response_bound} among them: it follows the fit's. With \code{debug = TRUE} the meta-learner runs in this session and its
 first failure, inside tuning included, stops the call with its
 backtrace; with \code{keep_traces = TRUE} a failure's backtrace is kept as
 text in the abort's \code{results}. With \code{allow_par = TRUE}, the meta-learner's CV tuning and its
@@ -100,6 +100,26 @@ of the ensemble's test predictions and of its and its members' test
 metrics, as \code{predict()} leaves such a row out of what it combines, while
 \code{fit()}'s test metrics for the members that could use it still count it.
 
+The stored test metrics are those of the predictions \code{predict()} delivers.
+The ensemble's (\code{metrics}) are scored on its combined prediction bounded
+once by the fit's response upper bound (\code{models$response_bound}), as
+\code{predict()} on the ensemble serves it, and each member's
+(\code{member_metrics}) on its predictions bounded as \code{predict()} serves that
+member's, so, on the same test rows, they equal its test metrics in
+\code{models$metrics}; the members' predictions the meta-learner combines are
+not bounded. Each reading records how many predictions the bound changed,
+\code{n_bounded}, the same on its six rows, and \code{predictions} holds the
+combined test predictions as scored and served (\code{.pred}) and before the
+bound (\code{.pred_unbounded}).
+When any count is above zero, \code{ensemble()} says so in one
+\code{horizons_warning_applicability}, a line in its summary, and a line in
+\code{ensemble$warnings} for the ensemble and each member, giving the largest
+value the bound replaced. \code{ensemble()} follows the setting \code{\link[=fit]{fit()}} ran
+with: under \code{control_horizons(response_bound = FALSE)} the metrics are
+scored without the bound, every \code{n_bounded} is \code{NA}, the two prediction
+columns are equal, and a metric that is not finite because a
+back-transformed prediction overflowed says so in \code{ensemble$warnings}.
+
 Combined predictions are clamped to \code{configure()}'s \code{outcome_range}, as
 every scored and served prediction is, and \code{ensemble()} aborts with class
 \code{horizons_error_input} before fitting anything when an observed outcome
@@ -124,8 +144,9 @@ candidates scored on every fold, as \code{\link[=evaluate]{evaluate()}} and \cod
 The warnings another package raised while it was built (the engine's,
 tune's for the chosen candidate, a member's while predicting the test
 rows) are kept in \code{ensemble$warnings}, as a member's are in
-\code{models$results$warnings}, with the package's own lines about the
-ensemble: the meta-learner's candidates left out for a missing fold, the
+\code{models$notes}, with the package's own lines about the
+ensemble: the predictions the response bound changed and metrics that are
+not finite, the meta-learner's candidates left out for a missing fold, the
 CV+ intervals not computed, and their measured test coverage not
 computed. horizons' own warnings are written to the
 log and raised once at the end. Among them, as in \code{\link[=evaluate]{evaluate()}} and

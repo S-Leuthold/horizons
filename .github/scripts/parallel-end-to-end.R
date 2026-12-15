@@ -644,7 +644,7 @@ check_width <- function(a) {
 }
 
 ## A run's results tables, as evaluate() stores them on its evaluation slot
-eval_tables <- function(run) run$eval$evaluation[horizons:::EVALUATION_TABLES]
+eval_tables <- function(run) run$eval$evaluation[horizons:::RESULTS_TABLES]
 
 ## One run's results against the sequential reference
 compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
@@ -658,22 +658,27 @@ compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
   ## The chosen hyperparameters as fit() reads them, one point a configuration
   chosen <- function(ev) lapply(stats::setNames(config_ids, config_ids), function(id) horizons:::params_point(ev$params, id))
   m <- e$metrics; mr <- er$metrics
-  check(sprintf("%s: status, the twelve metrics and the chosen hyperparameters identical to the sequential run", A),
+  check(sprintf("%s: status, the eighteen metrics and the chosen hyperparameters identical to the sequential run", A),
         identical(r$status, rr$status) && identical(m, mr) && identical(chosen(e), chosen(er)),
         if (identical(dim(m), dim(mr))) {
           sprintf("max |difference| in the metrics %.3g", max(c(0, abs(m$.estimate - mr$.estimate)), na.rm = TRUE))
         } else sprintf("%d and %d metrics rows", nrow(m), nrow(mr)))
   untime <- function(x) x[setdiff(names(x), c("runtime_secs", "timestamp"))]
-  rest   <- c("results", setdiff(horizons:::EVALUATION_TABLES, c("results", "metrics")), "scoring")
+  rest   <- c("results", setdiff(horizons:::RESULTS_TABLES, c("results", "metrics")), "scoring")
   differ <- rest[!vapply(rest, function(t) identical(untime(e[[t]]), untime(er[[t]])), logical(1))]
   check(sprintf("%s: the other tables (runtime_secs set aside) and the scoring record identical to the sequential run", A),
         length(differ) == 0L,
         if (length(differ)) paste("differ:", paste(differ, collapse = ", ")) else paste(length(rest), "compared"))
-  check(sprintf("%s: fit() chose the sequential run's members, with identical results and out-of-fold predictions", A),
+  ## The members' tables (runtime_secs set aside), as the evaluation's are
+  same_members <- all(vapply(horizons:::RESULTS_TABLES, function(t) {
+    identical(untime(a$fit$models[[t]]), untime(ref$fit$models[[t]]))
+  }, logical(1)))
+  check(sprintf("%s: fit() chose the sequential run's members, with identical results tables, out-of-fold and test predictions", A),
         identical(a$fit$models$best_config, ref$fit$models$best_config) &&
           identical(a$fit$models$results$config_id, ref$fit$models$results$config_id) &&
-          identical(untime(a$fit$models$results), untime(ref$fit$models$results)) &&
-          identical(a$fit$models$cv_predictions, ref$fit$models$cv_predictions),
+          same_members &&
+          identical(a$fit$models$cv_predictions, ref$fit$models$cv_predictions) &&
+          identical(a$fit$models$test_predictions, ref$fit$models$test_predictions),
         paste(a$fit$models$results$config_id, collapse = ", "))
   check(sprintf("%s: predict() identical to the sequential run's", A), identical(a$pred, ref$pred), paste(nrow(a$pred), "rows"))
 }

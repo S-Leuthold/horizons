@@ -33,7 +33,7 @@ mock_eval_row <- function(template, config_id, status, rpd = 1.5,
                             trace = rep(list(NULL), length(warnings)))
 
   if (status == "failed") {
-    return(failed_slice(config_id, outcome, error, notes = notes, runtime_secs = runtime))
+    return(failed_slice(config_id, outcome, error, notes = notes, runtime_secs = runtime, slot = "evaluation"))
   }
 
   metrics <- c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = rpd, mae = 0.4)
@@ -47,9 +47,9 @@ mock_eval_row <- function(template, config_id, status, rpd = 1.5,
                                 value = 2, chosen = TRUE)
   )
 
-  new_slice(config_id, outcome, status, cv, tibble::tibble(.metric = names(metrics), .estimate = unname(metrics)),
+  new_slice(config_id, outcome, status, cv, hand_scores(metrics), hand_scores(metrics),
             candidates, list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
-            notes = notes, runtime_secs = runtime)
+            notes = notes, runtime_secs = runtime, slot = "evaluation")
 
 }
 
@@ -417,14 +417,14 @@ describe("evaluate() - success path", {
     ## Each table with exactly its columns: the stamps a row used to carry
     ## (the scoring schema, the data's fingerprint and the settings) are on
     ## no table
-    empty <- empty_tables()
+    empty <- empty_tables("evaluation")
 
-    for (name in EVALUATION_TABLES) {
+    for (name in RESULTS_TABLES) {
       expect_identical(names(ev[[name]]), names(empty[[name]]), label = name)
     }
 
     stamps <- c("scoring_schema", "data_hash", "data_n_rows", "data_fields", "settings", "prune_threshold")
-    expect_false(any(stamps %in% unlist(lapply(ev[EVALUATION_TABLES], names))))
+    expect_false(any(stamps %in% unlist(lapply(ev[RESULTS_TABLES], names))))
 
     ## The record, once: the scoring schema, the run's settings, and the
     ## training rows' fingerprint
@@ -435,7 +435,10 @@ describe("evaluate() - success path", {
     expect_identical(ev$scoring$settings$prune, TRUE)
     expect_identical(ev$scoring$data$data_n_rows, ev$n_train)
     expect_identical(ev$scoring$data$test_n_rows, ev$n_test)
-    expect_identical(names(ev$scoring$data), c("data_hash", "data_n_rows", "data_fields", "test_n_rows", "test_fields"))
+    expect_identical(names(ev$scoring$data),
+                     c("data_hash", "data_n_rows", "data_fields", "trimmed_fields", "test_n_rows", "test_fields"))
+    ## No trim: the record of no trimmed rows, their ids and outcome values
+    expect_named(ev$scoring$data$trimmed_fields, c("ids", "outcome_values"))
 
     ## RMSE by default, which the help page shows and fit() falls back to
     expect_identical(result$evaluation$metric, "rmse")
@@ -500,7 +503,7 @@ describe("evaluate() - success path", {
 
     expect_error(
       suppressWarnings(evaluate(make_eval_object(n = 60, n_configs = 2), seed = 42L)),
-      regexp = "must hold 12 pooled rows for each scored configuration", fixed = TRUE,
+      regexp = "must hold 18 pooled rows for each scored configuration", fixed = TRUE,
       class = "horizons_error_validation"
     )
 
@@ -689,7 +692,7 @@ describe("rank_configs_by_cv()", {
     ## The test set would put a first, the cross-validated values b
     template <- tibble::tibble(outcome = "SOC")
     tables   <- bind_slices(list(mock_eval_row(template, "a", "success", rpd = 3.0),
-                                 mock_eval_row(template, "b", "success", rpd = 1.0)))
+                                 mock_eval_row(template, "b", "success", rpd = 1.0)), "evaluation")
     m        <- tables$metrics
     m$.estimate[m$set == "cv" & m$.metric == "rpd"] <- c(1.5, 2.5)
     tables$metrics <- m
@@ -765,7 +768,7 @@ describe("evaluate() - all configs fail", {
     expect_s3_class(err, "horizons_error_run")
 
     ## The results tables, each configuration's error in its notes
-    expect_identical(names(err$results), EVALUATION_TABLES)
+    expect_identical(names(err$results), RESULTS_TABLES)
     expect_identical(err$results$results$config_id, obj$config$configs$config_id)
     expect_true(all(err$results$results$status == "failed"))
     expect_true(all(grepl("recipe broke for", config_errors(err$results)$error_message, fixed = TRUE)))
@@ -791,7 +794,7 @@ describe("evaluate() - all configs fail", {
   it("names three of the configurations loaded from checkpoints and counts the rest", {
 
     ids     <- sprintf("cfg_%03d", 1:5)
-    results <- bind_slices(lapply(ids, failed_slice, outcome = "SOC", message = "mocked"))
+    results <- bind_slices(lapply(ids, failed_slice, outcome = "SOC", message = "mocked", slot = "evaluation"), "evaluation")
 
     err <- expect_error(
       abort_all_configs_failed(results, checkpoint_ids = ids,
@@ -1264,6 +1267,78 @@ describe("evaluate() - response outliers are trimmed from the training partition
 
   })
 
+  it("fingerprints the outcomes of the rows the trim set aside, which set the response bound: one corrected refuses a resume, naming them", {
+
+    tmpdir <- withr::local_tempdir()
+
+    suppressWarnings(evaluate(v, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir)))
+
+    ## The largest trimmed outcome corrected upward: still outside the
+    ## fences and in the top stratum, so the split, the trim, the rows
+    ## fitted on and the test rows are what they were, and only the bound
+    ## those rows set moves
+    rows      <- v$data$analysis
+    top       <- trim$trimmed_ids[which.max(rows$SOC[match(trim$trimmed_ids, rows$sample_id)])]
+    corrected <- v
+    corrected$data$analysis$SOC[rows$sample_id == top] <- max(rows$SOC) + 5
+
+    err <- tryCatch(
+      suppressWarnings(evaluate(corrected, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir))),
+      horizons_error_input = function(e) e
+    )
+
+    expect_s3_class(err, "horizons_error_input")
+    msg <- if (inherits(err, "condition")) gsub("\\s+", " ", conditionMessage(err)) else ""
+    expect_match(msg, "was scored with different outcome values for the training samples trimmed as response outliers.",
+                 fixed = TRUE)
+    expect_match(msg, "set the response bound", fixed = TRUE)
+    expect_false(grepl("for the same training samples", msg, fixed = TRUE))
+    expect_false(grepl("test samples", msg, fixed = TRUE))
+
+  })
+
+  it("records and compares the rows the trim set aside only under the response bound: with it off a corrected one resumes every configuration, and switching it on is refused by its setting", {
+
+    tmpdir <- withr::local_tempdir()
+    off    <- control_horizons(output_dir = tmpdir, response_bound = FALSE)
+
+    first <- suppressWarnings(evaluate(v, prune = FALSE, seed = 307L, control = off))
+    expect_false("trimmed_fields" %in% names(first$evaluation$scoring$data))
+
+    ## The largest trimmed outcome corrected, as in the bound-on case above
+    rows      <- v$data$analysis
+    top       <- trim$trimmed_ids[which.max(rows$SOC[match(trim$trimmed_ids, rows$sample_id)])]
+    corrected <- v
+    corrected$data$analysis$SOC[rows$sample_id == top] <- max(rows$SOC) + 5
+
+    real <- evaluate_single_config
+    ran  <- 0L
+    local_mocked_bindings(evaluate_single_config = function(...) {
+      ran <<- ran + 1L
+      real(...)
+    })
+
+    ## Without the bound nothing stored depends on that row: every
+    ## configuration resumes
+    again <- tryCatch(
+      suppressWarnings(evaluate(corrected, prune = FALSE, seed = 307L, control = off)),
+      horizons_error = function(e) e
+    )
+    expect_s3_class(again, "horizons_eval")
+    expect_identical(ran, 0L)
+
+    ## Turned on over a store scored without it: refused by the setting
+    on <- tryCatch(
+      suppressWarnings(evaluate(corrected, prune = FALSE, seed = 307L, control = control_horizons(output_dir = tmpdir))),
+      horizons_error_input = function(e) e
+    )
+    expect_s3_class(on, "horizons_error_input")
+    msg <- if (inherits(on, "condition")) gsub("\\s+", " ", conditionMessage(on)) else ""
+    expect_match(msg, "response_bound = FALSE (this run: TRUE)", fixed = TRUE)
+    expect_identical(ran, 0L)
+
+  })
+
   it("round-trips the trimmed split through the parallel transport", {
 
     split    <- rebuild_split(ev)$split
@@ -1377,6 +1452,110 @@ evaluate_header <- function(obj) {
   )
 
 }
+
+describe("evaluate() - the response bound in the stored metrics", {
+
+  it("takes the bound from the training part and the rows the trim left out of it, by fit()'s rule, never from the test rows", {
+
+    ## The largest outcome the split holds out raised above every other,
+    ## which keeps it in the top quartile's stratum
+    obj <- make_eval_object(n = 60, n_configs = 1)
+    held_out <- rsample::testing(suppressWarnings(draw_eval_split(obj$data$analysis, "SOC", 12L,
+                                                                  obj$config$tuning$cv_folds))$split)$sample_id
+    top_test <- which(obj$data$analysis$sample_id %in% held_out)
+    top_test <- top_test[which.max(obj$data$analysis$SOC[top_test])]
+    obj$data$analysis$SOC[top_test] <- max(obj$data$analysis$SOC) + 1
+
+    ev    <- suppressWarnings(evaluate(obj, prune = FALSE, seed = 12L, control = control_horizons(verbose = FALSE)))
+    train <- rsample::training(rebuild_split(ev)$split)
+
+    expect_gt(max(obj$data$analysis$SOC), max(train$SOC))
+    expect_identical(ev$evaluation$response_bound, compute_response_bound(train$SOC, DEFAULT_OUTCOME_RANGE))
+
+    ## After a response trim, the trimmed rows too, as fit() takes them
+    trim <- make_eval_object(n = 60, n_configs = 1)
+    trim$data$analysis$SOC[c(1:4, 31:34)] <- c(20, 25, 30, 35, -15, -20, -25, -30)
+    trim$config$outcome_range <- c(-Inf, Inf)
+    utils::capture.output(trim <- suppressWarnings(validate(trim, remove_outliers = "response")))
+
+    tr      <- suppressWarnings(evaluate(trim, prune = FALSE, seed = 307L, control = control_horizons(verbose = FALSE)))
+    rows    <- tr$data$analysis
+    trimmed <- tr$evaluation$response_trim$trimmed_ids
+    kept    <- rsample::training(rebuild_split(tr)$split)
+
+    expect_gt(length(trimmed), 0L)
+    expect_identical(tr$evaluation$response_bound,
+                     compute_response_bound(c(kept$SOC, rows$SOC[rows$sample_id %in% trimmed]), c(-Inf, Inf)))
+
+  })
+
+  it("scores the test rows on the bounded predictions, with their count and a note, and warns once naming the configurations, resumed ones included", {
+
+    obj <- make_blowup_object(4)
+    dir <- withr::local_tempdir()
+
+    got <- collect_warnings(evaluate(obj, prune = FALSE, seed = 307L,
+                                     control = control_horizons(output_dir = dir, verbose = FALSE)))
+    ev  <- got$value
+    m   <- ev$evaluation$metrics
+
+    for (id in ev$evaluation$results$config_id) {
+      expect_identical(m$n_bounded[m$config_id == id & m$set == "test"], rep(1L, length(METRICS)), label = id)
+      ## The training rows are scored under the same bound, which none of
+      ## them passes
+      expect_identical(m$n_bounded[m$config_id == id & m$set == "train"], rep(0L, length(METRICS)), label = id)
+      expect_true(all(is.finite(m$.estimate[m$config_id == id & m$set == "test" & m$.metric != "ccc"])), label = id)
+      expect_true(any(startsWith(warnings_of(ev$evaluation, id),
+                                 "1 test prediction was above the response upper bound")), label = id)
+    }
+
+    said <- function(warnings) {
+      Filter(function(w) inherits(w, "horizons_warning_applicability") &&
+               grepl("scored by `evaluate()`", conditionMessage(w), fixed = TRUE), warnings)
+    }
+    first <- said(got$warnings)
+    expect_length(first, 1L)
+    expect_match(conditionMessage(first[[1]]), "\"plsr_cfg\" 1, \"elastic_net_cfg\" 1", fixed = TRUE)
+
+    ## Resumed from the checkpoints, the count is said again
+    again <- collect_warnings(evaluate(obj, prune = FALSE, seed = 307L,
+                                       control = control_horizons(output_dir = dir, verbose = FALSE)))
+    expect_identical(again$value$evaluation$metrics, m)
+    expect_length(said(again$warnings), 1L)
+
+  })
+
+  it("scores without the bound under response_bound = FALSE: nothing counted, an overflow's metrics not finite and why, no warning, the bound still recorded", {
+
+    ## A run whose stored counts do not follow the setting stops at its
+    ## validator, so a stop is read as a failure here
+    got <- tryCatch(collect_warnings(evaluate(make_blowup_object(4000), prune = FALSE, seed = 307L,
+                                              control = control_horizons(response_bound = FALSE, verbose = FALSE))),
+                    horizons_error = function(e) list(value = e, warnings = list()))
+    ev  <- got$value
+    m   <- ev$evaluation$metrics
+
+    expect_s3_class(ev, "horizons_eval")
+
+    ## Neither the test nor the training rows are counted
+    expect_true(all(is.na(m$n_bounded)))
+
+    for (id in ev$evaluation$results$config_id) {
+      expect_false(is.finite(m$.estimate[m$config_id == id & m$set == "test" & m$.metric == "rmse"]), label = id)
+      expect_true("The test-set metrics are not finite: a back-transformed prediction overflowed." %in%
+                    warnings_of(ev$evaluation, id), label = id)
+    }
+
+    expect_length(Filter(function(w) inherits(w, "horizons_warning_applicability"), got$warnings), 0L)
+
+    ## The bound is recorded whether or not it was applied, and the setting
+    ## with the scoring record
+    expect_true(is.finite(ev$evaluation$response_bound))
+    expect_false(ev$evaluation$scoring$settings$response_bound)
+
+  })
+
+})
 
 describe("evaluate() - the split line and the fallback notes (#91)", {
 
@@ -1746,7 +1925,7 @@ describe("evaluate() - checkpointing", {
     expect_identical(ran, character(0))
     expect_true("\u2502  Configs: 2 total (2 from checkpoint)" %in% out)
 
-    for (name in EVALUATION_TABLES) {
+    for (name in RESULTS_TABLES) {
       expect_identical(again$evaluation[[name]], first$evaluation[[name]], label = name)
     }
 
@@ -1777,8 +1956,8 @@ describe("evaluate() - checkpointing", {
     ))
 
     expect_identical(ran, c("cfg_001", "cfg_002"))
-    expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by horizons 0.13.0 or",
-                      "earlier (will be re-evaluated)") %in% out)
+    expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by an earlier version",
+                      "of horizons (will be re-evaluated)") %in% out)
     expect_true(paste("\u2502  Dropped 1 checkpoint written in a later checkpoint format, by a later version of",
                       "horizons (will be re-evaluated)") %in% out)
 
@@ -1789,6 +1968,43 @@ describe("evaluate() - checkpointing", {
     ## Each written again in this version's format
     expect_identical(readRDS(file.path(ckpt, "cfg_001.rds"))$format, CHECKPOINT_FORMAT)
     expect_identical(readRDS(file.path(ckpt, "cfg_002.rds"))$format, CHECKPOINT_FORMAT)
+
+  })
+
+  it("names a file an earlier development build wrote, before the training rows, as an earlier format, and resumes its own", {
+
+    ck   <- ck_a()
+    ckpt <- file.path(ck$dir, "checkpoints")
+
+    ## cfg_001 as the development builds before the training rows and the
+    ## count wrote it, format 2; cfg_002 as this version wrote it
+    format_2 <- readRDS(file.path(ckpt, "cfg_001.rds"))
+    format_2$format <- 2L
+    format_2$slice$metrics <- format_2$slice$metrics[format_2$slice$metrics$set != "train",
+                                                     setdiff(names(format_2$slice$metrics), "n_bounded")]
+    saveRDS(format_2, file.path(ckpt, "cfg_001.rds"))
+
+    template <- ck$value$first$evaluation
+    ran      <- character(0)
+
+    local_mocked_bindings(evaluate_single_config = function(config_row, ...) {
+      ran <<- c(ran, config_row$config_id)
+      template_slice(template, config_row$config_id)
+    })
+
+    ## A run that read the file as current would stop at its validator on
+    ## the file's twelve rows, so a stop is read as a failure here
+    out <- utils::capture.output(again <- tryCatch(suppressWarnings(
+      evaluate(ck$value$obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = ck$dir, verbose = TRUE))
+    ), horizons_error = function(e) e))
+
+    expect_s3_class(again, "horizons_eval")
+    expect_identical(ran, "cfg_001")
+    expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by an earlier version",
+                      "of horizons (will be re-evaluated)") %in% out)
+    kept <- if (inherits(again, "horizons_eval")) again$evaluation$metrics[again$evaluation$metrics$config_id == "cfg_002", ]
+    expect_identical(kept, template$metrics[template$metrics$config_id == "cfg_002", ])
+    expect_identical(readRDS(file.path(ckpt, "cfg_001.rds"))$format, CHECKPOINT_FORMAT)
 
   })
 
@@ -2024,7 +2240,7 @@ describe("evaluate() - no window method across a gap in the axis", {
     err <- testthat::with_mocked_bindings(
       evaluate_single_config = function(...) {
         ran <<- ran + 1L
-        failed_slice(list(...)$config_row$config_id, "SOC", "mocked")
+        failed_slice(list(...)$config_row$config_id, "SOC", "mocked", slot = "evaluation")
       },
       tryCatch(suppressWarnings(evaluate(obj, seed = 42L)), error = function(e) e),
       .package = "horizons"
@@ -2682,6 +2898,9 @@ describe("evaluate() - checkpoint data provenance", {
                                    outcome_range = c(0, Inf),
                                    ## no response trim requested (#77)
                                    response_threshold = NA_real_,
+                                   ## the test and training metrics scored
+                                   ## under the response bound
+                                   response_bound = TRUE,
                                    ## and isolation, since the grid fits
                                    ## cubist
                                    isolate = TRUE))
@@ -3142,7 +3361,8 @@ describe("evaluate() - one checkpoint store (#42)", {
 
     ## This format's marker on a file without the configuration's tables
     expect_match(read_checkpoint_file(write(list(format = CHECKPOINT_FORMAT, slice = list())))$error,
-                 "marked as checkpoint format 2, but it holds no configuration's tables", fixed = TRUE)
+                 paste0("marked as checkpoint format ", CHECKPOINT_FORMAT, ", but it holds no configuration's tables"),
+                 fixed = TRUE)
 
   })
 
@@ -3293,7 +3513,7 @@ describe("evaluate() - a failed write to output_dir", {
     expect_match(flat_message(err), file.path(parent, "run"), fixed = TRUE)
     ## The directory's own failure, not the manifest's after it
     expect_match(flat_message(err), "checkpoints: cannot create dir", fixed = TRUE)
-    expect_identical(err$results, empty_tables())
+    expect_identical(err$results, empty_tables("evaluation"))
     expect_identical(ran, character(0))
 
   })
@@ -3320,7 +3540,7 @@ describe("evaluate() - a failed write to output_dir", {
     )
 
     expect_match(flat_message(err), "eval_manifest.rds: ", fixed = TRUE)
-    expect_identical(err$results, empty_tables())
+    expect_identical(err$results, empty_tables("evaluation"))
     expect_identical(ran, character(0))
     expect_false(any(grepl("\\.tmp$", list.files(tmpdir, all.files = TRUE))))
 
@@ -3363,6 +3583,25 @@ describe("eval_settings()", {
 })
 
 describe("evaluate() - tuning-settings provenance", {
+
+  it("records whether the response bound was applied, and refuses to resume under the other setting, naming it", {
+
+    ck     <- ck_a()
+    obj    <- ck$value$obj
+    tmpdir <- ck$dir
+
+    expect_true(ck$value$first$evaluation$scoring$settings$response_bound)
+
+    err <- tryCatch(
+      suppressWarnings(evaluate(obj, prune = FALSE, seed = 42L,
+                                control = control_horizons(output_dir = tmpdir, response_bound = FALSE))),
+      horizons_error_input = function(e) e
+    )
+
+    expect_s3_class(err, "horizons_error_input")
+    expect_match(flat_message(err), "response_bound = TRUE (this run: FALSE)", fixed = TRUE)
+
+  })
 
   it("refuses to resume checkpoints tuned under a different grid_size, naming it", {
 
@@ -4761,7 +5000,7 @@ describe("evaluate() - a worker's death", {
     expect_match(conditionMessage(err$parent), "Argument 1 must be a data frame", fixed = TRUE)
 
     ## The tables, every one present and typed, with no configuration in them
-    expect_identical(err$results, empty_tables())
+    expect_identical(err$results, empty_tables("evaluation"))
 
   })
 
@@ -5093,7 +5332,7 @@ describe("evaluate() - the ranking report when configurations whose search was s
   it("suggests no metric the outcome range refuses: rrmse under a range with a negative lower bound", {
 
     template <- ev60()$evaluation$results[1, ]
-    results  <- bind_slices(rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6)))
+    results  <- bind_slices(rows_with(template, c("success", "search_skipped"), c(NA_real_, 0.6)), "evaluation")
     how      <- "`fit(x, metric = )`"
 
     expect_identical(

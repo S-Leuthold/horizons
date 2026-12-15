@@ -75,13 +75,23 @@ make_fit_best_params <- function(mtry = 5L, trees = 200L, min_n = 5L) {
 }
 
 
-## Expected fields in the output list
-EXPECTED_FIT_FIELDS <- c(
-  "config_id", "status", "cv_above_test", "cv_above_test_reason",
-  "fitted_workflow", "best_params", "retune_moved", "retune_gain",
-  "cv_predictions", "test_metrics", "cv_metrics",
-  "uq", "warnings", "error_message", "runtime_secs"
-)
+## Expected fields in the output list: the member's slice of the members'
+## results tables, and its fitted parts
+EXPECTED_FIT_FIELDS <- c("slice", "workflow", "cv_predictions", "test_predictions", "uq", "ad", "retune_gain")
+
+## A member's cross-validated rows of `metrics`: .metric, .estimate, std_err
+cv_rows_of <- function(slice) {
+
+  slice$metrics[slice$metrics$set == "cv", c(".metric", ".estimate", "std_err")]
+
+}
+
+## A member's test-set rows of `metrics`
+test_rows_of <- function(slice) {
+
+  slice$metrics[slice$metrics$set == "test", , drop = FALSE]
+
+}
 
 ## Expected columns in cv_predictions
 EXPECTED_CV_PRED_COLS <- c(
@@ -135,29 +145,38 @@ describe("fit_single_config() - success path", {
 
     result <- fsc()$result
     expect_true(is.list(result))
-    expect_true(all(EXPECTED_FIT_FIELDS %in% names(result)))
-    expect_equal(result$config_id, "fit_test_001")
-    expect_true(is.logical(result$cv_above_test))
-    expect_true(result$runtime_secs > 0)
-    expect_true(is.na(result$error_message))
+    expect_named(result, EXPECTED_FIT_FIELDS)
+    expect_identical(table_findings(unbounded_slot(result$slice), "fit_test_001", "SOC", slot = "models"), character(0))
+    expect_equal(result$slice$results$config_id, "fit_test_001")
+    expect_true(is.logical(result$slice$results$cv_above_test))
+    expect_true(result$slice$results$runtime_secs > 0)
+    expect_true(is.na(error_of(result$slice)))
 
     ## The shared fit learns, so it is not flagged (see build_fsc())
-    expect_true(!is.na(result$cv_above_test))
-    expect_false(result$cv_above_test)
-    expect_true(is.na(result$cv_above_test_reason))
+    expect_true(!is.na(result$slice$results$cv_above_test))
+    expect_false(result$slice$results$cv_above_test)
+    expect_true(is.na(result$slice$results$cv_above_test_reason))
 
     ## Its re-tune is off (final_bayesian_iter = 0), so it kept evaluate()'s
-    ## parameters with no starting grid
-    expect_false(result$retune_moved)
-    expect_true(result$warm_start)
-    expect_identical(result$start_grid_size, NA_integer_)
+    ## parameters with no starting grid and no search: no candidates, and the
+    ## tuned parameters it kept, as doubles, chosen, with no candidate number
+    expect_false(search_of(result$slice)$retune_moved)
+    expect_true(search_of(result$slice)$warm_start)
+    expect_identical(search_of(result$slice)[c("start_grid_size", "bayes_iter", "bayes_stop")],
+                     tibble::tibble(start_grid_size = NA_integer_, bayes_iter = NA_integer_,
+                                    bayes_stop = NA_character_))
+    expect_identical(nrow(result$slice$candidates), 0L)
+    expect_identical(result$slice$params[c("candidate", "parameter", "chosen")],
+                     tibble::tibble(candidate = NA_integer_, parameter = c("mtry", "min_n"), chosen = TRUE))
+    expect_type(result$slice$params$value, "double")
+    expect_identical(chosen_params(result$slice)$min_n, 5)
 
   })
 
   it("sets status to 'success'", {
 
     result <- fsc()$result
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
 
   })
 
@@ -175,10 +194,10 @@ describe("fit_single_config() - fitted workflow", {
     shared <- fsc()
     result <- shared$result
 
-    expect_s3_class(result$fitted_workflow, "butchered_workflow")
+    expect_s3_class(result$workflow, "butchered_workflow")
 
     test_data <- rsample::testing(shared$setup$split_F)
-    preds <- stats::predict(result$fitted_workflow, new_data = test_data)
+    preds <- stats::predict(result$workflow, new_data = test_data)
 
     expect_s3_class(preds, "tbl_df")
     expect_true(".pred" %in% names(preds))
@@ -234,18 +253,16 @@ describe("fit_single_config() - cv_predictions", {
 ## CV metrics
 ## =========================================================================
 
-describe("fit_single_config() - cv_metrics", {
+describe("fit_single_config() - the cross-validated metrics rows", {
 
-  it("holds each of the 6 metrics' mean over the folds and its standard error", {
+  it("hold each of the 6 metrics' mean over the folds of its out-of-fold predictions, with its standard error", {
 
     result <- fsc()$result
-    cv_met <- result$cv_metrics
-    expect_s3_class(cv_met, "tbl_df")
-    expect_setequal(cv_met$.metric, c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae"))
+    cv_met <- cv_rows_of(result$slice)
+    expect_identical(cv_met$.metric, names(METRICS))
 
     ## Recomputed from the OOF predictions, fold by fold: the standard error
-    ## is the folds' sd over sqrt(folds). fit() reports it as cv_rmse_se and
-    ## cv_rpd_se.
+    ## is the folds' sd over sqrt(folds)
     cv_preds <- result$cv_predictions
     per_fold <- purrr::map_dfr(
       split(cv_preds, cv_preds$.fold),
@@ -256,8 +273,8 @@ describe("fit_single_config() - cv_metrics", {
       dplyr::summarise(mean    = mean(.estimate),
                        std_err = stats::sd(.estimate) / sqrt(dplyr::n()))
 
-    cv_met <- cv_met[match(expected$.metric, cv_met$.metric), ]
-    expect_equal(cv_met$mean, expected$mean)
+    expected <- expected[match(cv_met$.metric, expected$.metric), ]
+    expect_equal(cv_met$.estimate, expected$mean)
     expect_equal(cv_met$std_err, expected$std_err)
 
   })
@@ -298,12 +315,11 @@ describe("fit_single_config() - cv_metrics", {
     expect_identical(result$cv_predictions, preds)
     expect_length(folds, 3L)
 
-    cv_met <- result$cv_metrics
-    expect_true(all(is.na(cv_met$mean)))
+    cv_met <- cv_rows_of(result$slice)
+    expect_true(all(is.na(cv_met$.estimate)))
     expect_true(all(is.na(cv_met$std_err)))
-    expect_true(all(cv_met$n == 2L))
     expect_true("No cross-validated metric could be recovered at the selected hyperparameters." %in%
-                  result$warnings)
+                  warnings_of(result$slice))
 
   })
 
@@ -322,20 +338,26 @@ describe("fit_single_config() - cv_metrics", {
       real(truth, estimate)
     })
 
-    cv_met <- result$cv_metrics
+    cv_met <- cv_rows_of(result$slice)
     flat   <- c(list(rep(mean(folds[[1]]$.pred), nrow(folds[[1]]))), lapply(folds[-1], `[[`, ".pred"))
     rmse   <- mapply(function(f, p) yardstick::rmse_vec(f$truth, p), folds, flat)
 
-    expect_equal(cv_met$mean[cv_met$.metric == "rmse"], mean(rmse))
+    expect_equal(cv_met$.estimate[cv_met$.metric == "rmse"], mean(rmse))
     expect_equal(cv_met$std_err[cv_met$.metric == "rmse"], stats::sd(rmse) / sqrt(3))
-    expect_true(is.finite(cv_met$mean[cv_met$.metric == "rpd"]))
-    expect_true(is.finite(cv_met$mean[cv_met$.metric == "rsq_trad"]))
-    expect_true(is.na(cv_met$mean[cv_met$.metric == "ccc"]))
+    expect_true(is.finite(cv_met$.estimate[cv_met$.metric == "rpd"]))
+    expect_true(is.finite(cv_met$.estimate[cv_met$.metric == "rsq_trad"]))
+    expect_true(is.na(cv_met$.estimate[cv_met$.metric == "ccc"]))
 
-    ## rmse and rpd, which models$results shows, are whole, so no line; the
-    ## warning raised while the constant fold was scored is the member's
-    expect_false(any(startsWith(result$warnings, "Cross-validated")))
-    expect_true(any(grepl("the first fold's predictions are constant", result$warnings, fixed = TRUE)))
+    ## Every cross-validated metric is stored, so the line names ccc, the one
+    ## left NA, as evaluate()'s configurations' do; the warning raised while
+    ## the constant fold was scored is the member's
+    expect_identical(startsWith(warnings_of(result$slice), "Cross-validated"),
+                     warnings_of(result$slice) == cv_na_line("ccc", length(METRICS)))
+    expect_true(cv_na_line("ccc", length(METRICS)) %in% warnings_of(result$slice))
+    expect_true(any(grepl("the first fold's predictions are constant", warnings_of(result$slice), fixed = TRUE)))
+    expect_identical(result$slice$notes$class[grepl("the first fold's predictions are constant",
+                                                    result$slice$notes$note, fixed = TRUE)],
+                     "simpleWarning")
 
   })
 
@@ -346,17 +368,50 @@ describe("fit_single_config() - cv_metrics", {
 ## Test metrics
 ## =========================================================================
 
-describe("fit_single_config() - test_metrics", {
+describe("fit_single_config() - the test-set metrics rows", {
 
-  it("is a single-row tibble with the 6 standard metric columns, on the original scale (finite, reasonable)", {
+  it("hold the 6 metrics on the original scale (finite, reasonable), with no standard error", {
 
-    test_met <- fsc()$result$test_metrics
-    expect_s3_class(test_met, "tbl_df")
-    expect_equal(nrow(test_met), 1)
-    expected <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae")
-    expect_true(all(expected %in% names(test_met)))
-    expect_true(is.finite(test_met$rmse))
-    expect_true(test_met$rmse > 0)
+    slice    <- fsc()$result$slice
+    test_met <- slice$metrics[slice$metrics$set == "test", ]
+    expect_identical(test_met$.metric, names(METRICS))
+    expect_true(all(is.na(test_met$std_err)))
+    expect_true(is.finite(metric_of(slice, "rmse")))
+    expect_true(metric_of(slice, "rmse") > 0)
+
+  })
+
+  it("are the metrics of the member's stored test predictions, one row per test row, its stored workflow's back-transformed predictions", {
+
+    shared    <- fsc()
+    test_rows <- rsample::testing(shared$setup$split_F)
+    preds     <- back_transform_predictions(stats::predict(shared$result$workflow, new_data = test_rows)$.pred, "none")
+    stored    <- shared$result$test_predictions
+
+    expect_named(stored, c("sample_id", "config_id", "truth", ".pred", ".pred_unbounded"))
+    expect_identical(stored$sample_id, test_rows$sample_id)
+    expect_identical(stored$truth, test_rows$SOC)
+    expect_identical(unique(stored$config_id), "fit_test_001")
+    expect_identical(stored$.pred, preds)
+    expect_identical(stored$.pred_unbounded, stored$.pred)
+    expect_identical(compute_original_scale_metrics(stored$truth, stored$.pred)$.estimate,
+                     test_rows_of(shared$result$slice)$.estimate)
+
+  })
+
+  it("score the fit rows as the test rows, from the stored workflow's predictions of every one of them", {
+
+    shared   <- fsc()
+    slice    <- shared$result$slice
+    fit_rows <- rsample::training(shared$setup$split_F)
+    preds    <- stats::predict(shared$result$workflow, new_data = fit_rows)$.pred
+    want     <- compute_original_scale_metrics(fit_rows$SOC, back_transform_predictions(preds, "none"))
+
+    train <- slice$metrics[slice$metrics$set == "train", ]
+    expect_identical(train$.metric, names(METRICS))
+    expect_identical(train$.estimate, want$.estimate)
+    expect_true(all(is.na(train$std_err)))
+    expect_identical(unique(want$n), nrow(fit_rows))
 
   })
 
@@ -396,7 +451,7 @@ describe("fit_single_config() - log transformation", {
 
   it("succeeds with log transformation", {
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
 
   })
 
@@ -412,10 +467,22 @@ describe("fit_single_config() - log transformation", {
 
   it("scores the test rows on the original scale, from the back-transformed predictions", {
 
-    preds <- stats::predict(result$fitted_workflow, new_data = test_data)$.pred
+    preds <- stats::predict(result$workflow, new_data = test_data)$.pred
     preds <- back_transform_predictions(preds, "log")
 
-    expect_equal(result$test_metrics$rmse, yardstick::rmse_vec(test_data$SOC, preds))
+    expect_equal(metric_of(result$slice, "rmse"), yardstick::rmse_vec(test_data$SOC, preds))
+
+  })
+
+  it("scores every fit row, from the stored workflow's back-transformed predictions of them", {
+
+    fit_rows <- rsample::training(setup$split_F)
+    preds    <- back_transform_predictions(stats::predict(result$workflow, new_data = fit_rows)$.pred, "log")
+    want     <- compute_original_scale_metrics(fit_rows$SOC, preds)
+
+    expect_identical(unique(want$n), nrow(fit_rows))
+    expect_identical(test_rows_of(result$slice)$.metric, want$.metric)
+    expect_equal(result$slice$metrics$.estimate[result$slice$metrics$set == "train"], want$.estimate)
 
   })
 
@@ -425,9 +492,9 @@ describe("fit_single_config() - log transformation", {
     ## default. The transformed-config metric set comes from
     ## tuning_metric_set(), which must keep that name for selection to
     ## succeed at all.
-    expect_s3_class(result$best_params, "data.frame")
-    expect_equal(nrow(result$best_params), 1L)
-    expect_identical(result$bayes_iter, 1L)
+    expect_s3_class(chosen_params(result$slice), "data.frame")
+    expect_equal(nrow(chosen_params(result$slice)), 1L)
+    expect_identical(search_of(result$slice)$bayes_iter, 1L)
 
   })
 
@@ -490,24 +557,27 @@ describe("fit_single_config() - failure paths", {
   ## when the re-tune was off, so no grid ran), and no fitted parts
   expect_failed_at <- function(result, stage, cause, warm_start, gridded = isFALSE(warm_start)) {
 
-    expect_equal(result$status, "failed")
-    expect_match(result$error_message, paste0("^", stage, " failed: "))
-    expect_match(result$error_message, cause, fixed = TRUE)
+    expect_equal(status_of(result$slice), "failed")
+    expect_match(error_of(result$slice), paste0("^", stage, " failed: "))
+    expect_match(error_of(result$slice), cause, fixed = TRUE)
     expect_true(all(EXPECTED_FIT_FIELDS %in% names(result)))
-    expect_identical(result$cv_above_test, NA)
-    expect_identical(result$cv_above_test_reason, NA_character_)
-    expect_identical(result$warm_start, warm_start)
+    expect_identical(result$slice$results$cv_above_test, NA)
+    expect_identical(result$slice$results$cv_above_test_reason, NA_character_)
+    expect_identical(search_of(result$slice)$warm_start, warm_start)
 
     if (gridded) {
-      expect_true(is.integer(result$start_grid_size) && !is.na(result$start_grid_size))
+      expect_true(is.integer(search_of(result$slice)$start_grid_size) && !is.na(search_of(result$slice)$start_grid_size))
     } else {
-      expect_identical(result$start_grid_size, NA_integer_)
+      expect_identical(search_of(result$slice)$start_grid_size, NA_integer_)
     }
 
-    expect_null(result$fitted_workflow)
+    expect_null(result$workflow)
     expect_null(result$cv_predictions)
-    expect_null(result$test_metrics)
-    expect_null(result$cv_metrics)
+    for (table in c("metrics", "params", "candidates")) {
+      expect_identical(nrow(result$slice[[table]]), 0L, label = table)
+    }
+    expect_identical(table_findings(unbounded_slot(result$slice), result$slice$results$config_id, "SOC", slot = "models"),
+                     character(0))
 
   }
 
@@ -813,7 +883,7 @@ describe("fit_single_config() - the metric it is given", {
     )
 
     expect_identical(seen, c(metric = "ccc", first = "ccc"))
-    expect_identical(result$status, "failed")
+    expect_identical(status_of(result$slice), "failed")
 
   })
 
@@ -851,11 +921,11 @@ describe("fit_single_config() - the CV-above-test check", {
       seed             = 42L
     )
 
-    expect_equal(flagged$status, "success")
-    expect_true(flagged$cv_above_test)
-    expect_true(is.character(flagged$cv_above_test_reason))
-    expect_true(nchar(flagged$cv_above_test_reason) > 0)
-    expect_match(flagged$cv_above_test_reason, "below the CV mean RPD",
+    expect_equal(status_of(flagged$slice), "success")
+    expect_true(flagged$slice$results$cv_above_test)
+    expect_true(is.character(flagged$slice$results$cv_above_test_reason))
+    expect_true(nchar(flagged$slice$results$cv_above_test_reason) > 0)
+    expect_match(flagged$slice$results$cv_above_test_reason, "below the CV mean RPD",
                  fixed = TRUE)
 
   })
@@ -897,10 +967,10 @@ describe("fit_single_config() - a warm-start search that fails (#209)", {
       seed                = 42L
     ))
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_true(any(grepl(
       "The warm-start Bayesian search failed, so the hyperparameters were chosen from its starting grid alone",
-      result$warnings, fixed = TRUE
+      warnings_of(result$slice), fixed = TRUE
     )))
 
     ## A substitution warning on the member's records, which fit() lifts once
@@ -944,7 +1014,7 @@ describe("fit_single_config() - UQ and AD disabled", {
 
     ## The fit reached the UQ and AD steps, so only the gates kept the
     ## bundles out
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_null(result$uq)
     expect_null(result$ad)
 
@@ -1082,26 +1152,24 @@ describe("fit_single_config() - a run whose stages warn and whose last steps fai
   it("carries every stage's warnings into the member's log (#96)", {
 
     result <- fsc_mocked()$result
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
 
     for (message in c("the recipe stage warned", "the model stage warned",
                       "the finalize stage warned", "the tuning stage warned",
                       "the OOF stage warned")) {
-      expect_true(any(grepl(message, result$warnings, fixed = TRUE)), label = message)
+      expect_true(any(grepl(message, warnings_of(result$slice), fixed = TRUE)), label = message)
     }
 
   })
 
   it("reports all six test metrics as NA when they cannot be computed, and says why", {
 
-    expect_identical(
-      fsc_mocked()$result$test_metrics,
-      tibble::tibble(rmse = NA_real_, rrmse = NA_real_, rsq_trad = NA_real_,
-                     ccc  = NA_real_, rpd   = NA_real_, mae = NA_real_)
-    )
+    test_met <- test_rows_of(fsc_mocked()$result$slice)
+    expect_identical(test_met$.metric, names(METRICS))
+    expect_identical(test_met$.estimate, rep(NA_real_, length(METRICS)))
     expect_true(
       "The test-set metrics are NA: 1 test row has both an observed value and a prediction, and they need two." %in%
-        fsc_mocked()$result$warnings
+        warnings_of(fsc_mocked()$result$slice)
     )
 
   })
@@ -1109,7 +1177,7 @@ describe("fit_single_config() - a run whose stages warn and whose last steps fai
   it("stores the unbutchered workflow when butcher() fails, and it predicts, with a note saying so", {
 
     shared <- fsc_mocked()
-    wf     <- shared$result$fitted_workflow
+    wf     <- shared$result$workflow
 
     expect_s3_class(wf, "workflow")
     expect_false(inherits(wf, "butchered_workflow"))
@@ -1120,7 +1188,7 @@ describe("fit_single_config() - a run whose stages warn and whose last steps fai
     ## A note on the member's row and in its records, for fit() to log; not a
     ## warning
     note <- "The fitted workflow is stored whole, not slimmed: butcher failed"
-    expect_true(any(startsWith(shared$result$warnings, note)))
+    expect_true(any(startsWith(warnings_of(shared$result$slice), note)))
 
     records <- attr(shared$result, "unit_records")
     expect_identical(records$type[startsWith(records$message, note)], "note")
@@ -1175,7 +1243,7 @@ describe("fit_single_config() - measured coverage when it cannot be measured (#1
 
     result <- run_with_uq(setup)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_identical(result$uq[names(no_coverage)], no_coverage)
     expect_identical(skipped_lines(result), paste(
       "Measured test coverage was not computed: Interval quantiles failed:",
@@ -1201,6 +1269,53 @@ describe("fit_single_config() - measured coverage when it cannot be measured (#1
 
   })
 
+  it("hands the CV-above-test check the bounded test predictions and the measured coverage the unbounded ones, as predict() builds intervals around them", {
+
+    setup <- fsc()$setup
+    seen  <- list()
+    real_check <- check_cv_above_test
+    local_mocked_bindings(
+      fit_uq                 = function(...) list(sentinel = "fit_uq() ran"),
+      test_interval_coverage = function(uq, test_preds, ...) {
+        seen$coverage <<- test_preds
+        list(test_coverage = 0.9, test_mean_width = 1, n_test = length(test_preds))
+      },
+      check_cv_above_test    = function(cv_metrics, test_truth, test_preds, ...) {
+        seen$check <<- test_preds
+        real_check(cv_metrics, test_truth, test_preds, ...)
+      }
+    )
+
+    ## A bound under most test predictions, so it changes them
+    bound  <- stats::median(rsample::testing(setup$split_F)$SOC)
+    result <- fit_single_config(
+      config_row          = make_fit_config(),
+      split_F             = setup$split_F,
+      cv_resamples        = setup$folds,
+      calib_data          = rsample::testing(setup$split_F),
+      role_map            = setup$role_map,
+      best_params_eval    = make_fit_best_params(mtry = 2L),
+      final_bayesian_iter = 0L,
+      grid_size           = 2L,
+      compute_uq          = TRUE,
+      allow_par           = FALSE,
+      seed                = 42L,
+      response_bound      = bound
+    )
+
+    stored <- result$test_predictions
+    expect_gt(sum(stored$.pred_unbounded > bound), 0L)
+    expect_identical(seen$check, stored$.pred)
+    expect_identical(seen$coverage, stored$.pred_unbounded)
+    expect_identical(max(stored$.pred), bound)
+
+    ## The test rows' readings are the bounded predictions', with their count
+    test <- result$slice$metrics[result$slice$metrics$set == "test", ]
+    expect_identical(test$.estimate, compute_original_scale_metrics(stored$truth, stored$.pred)$.estimate)
+    expect_identical(unique(test$n_bounded), sum(stored$.pred_unbounded > bound))
+
+  })
+
   it("says the interval recipe's bake failed when the test rows cannot be baked for it", {
 
     ## Every bake after the bundle is built is the test rows' for coverage
@@ -1218,7 +1333,7 @@ describe("fit_single_config() - measured coverage when it cannot be measured (#1
 
     result <- run_with_uq(setup)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_identical(result$uq[names(no_coverage)], no_coverage)
     expect_identical(skipped_lines(result), paste(
       "Measured test coverage was not computed: Interval recipe bake failed:",
@@ -1312,10 +1427,10 @@ describe("fit_single_config() - a search space that fits the budget", {
 
     got <- run_plsr(25L)
 
-    expect_identical(got$result$status, "success")
+    expect_identical(status_of(got$result$slice), "success")
     expect_false(got$searched)
-    expect_identical(got$result$start_grid_size, 12L)
-    expect_false(any(grepl("Bayesian search", got$result$warnings, fixed = TRUE)))
+    expect_identical(search_of(got$result$slice)$start_grid_size, 12L)
+    expect_false(any(grepl("Bayesian search", warnings_of(got$result$slice), fixed = TRUE)))
 
   })
 
@@ -1323,9 +1438,9 @@ describe("fit_single_config() - a search space that fits the budget", {
 
     got <- run_plsr(1L)
 
-    expect_identical(got$result$status, "success")
+    expect_identical(status_of(got$result$slice), "success")
     expect_false(got$searched)
-    expect_identical(got$result$start_grid_size, 12L)
+    expect_identical(search_of(got$result$slice)$start_grid_size, 12L)
 
   })
 
@@ -1334,9 +1449,9 @@ describe("fit_single_config() - a search space that fits the budget", {
     ## rf on 12 predictors: 12 values of mtry by 39 of min_n
     got <- run_plsr(5L, model = "rf")
 
-    expect_identical(got$result$status, "success")
+    expect_identical(status_of(got$result$slice), "success")
     expect_true(got$searched)
-    expect_identical(got$result$start_grid_size, 2L)
+    expect_identical(search_of(got$result$slice)$start_grid_size, 2L)
 
   })
 
@@ -1346,9 +1461,9 @@ describe("fit_single_config() - a search space that fits the budget", {
     ## for, and 2 + 18 once the budget rule raises the two-parameter search
     got <- run_plsr(3L, model = "rf", tune_ranges = list(mtry = c(1, 5), min_n = c(2, 4)))
 
-    expect_identical(got$result$status, "success")
+    expect_identical(status_of(got$result$slice), "success")
     expect_false(got$searched)
-    expect_identical(got$result$start_grid_size, 15L)
+    expect_identical(search_of(got$result$slice)$start_grid_size, 15L)
 
   })
 
@@ -1371,6 +1486,7 @@ describe("fit_single_config() - the ranges searched (tune_ranges)", {
       seen$grid <- list(...)$initial_grid
       out       <- real_retune(...)
       seen$results <- out$tune_results
+      seen$best    <- out$best_params
       out
     })
 
@@ -1388,11 +1504,18 @@ describe("fit_single_config() - the ranges searched (tune_ranges)", {
       isolate             = FALSE
     ))
 
-    expect_identical(result$status, "success")
-    expect_true(result$warm_start)
+    expect_identical(status_of(result$slice), "success")
+    expect_true(search_of(result$slice)$warm_start)
     expect_true(all(seen$grid$committees >= 1 & seen$grid$committees <= 8))
     expect_true(8L %in% seen$grid$committees)
     expect_true(all(tune::collect_metrics(seen$results)$committees <= 8))
+
+    ## Every candidate the re-tune scored is in the member's tables, the one
+    ## it kept chosen, as a configuration's are
+    expect_identical(result$slice[c("candidates", "params")],
+                     candidate_tables(seen$results, seen$best, result$slice$results$config_id, "SOC")[c("candidates", "params")])
+    expect_identical(table_findings(unbounded_slot(result$slice), result$slice$results$config_id, "SOC", slot = "models"),
+                     character(0))
 
   })
 
@@ -1469,7 +1592,7 @@ describe("fit_single_config() - the points the re-tune starts from", {
 
     rf <- start_of("rf", make_fit_best_params())
 
-    expect_identical(rf$member$start_grid_size, 3L)
+    expect_identical(search_of(rf$member$slice)$start_grid_size, 3L)
     expect_identical(nrow(rf$grid), 3L)
     expect_true(point_in_grid(tibble::tibble(mtry = 2L, min_n = 5L), rf$grid))
 
@@ -1478,13 +1601,13 @@ describe("fit_single_config() - the points the re-tune starts from", {
     cubist <- start_of("cubist", tibble::tibble(committees = 5L, neighbors = 3L, max_rules = 20L),
                        setup = make_fit_setup(n_wn = 12))
 
-    expect_identical(cubist$member$start_grid_size, 4L)
+    expect_identical(search_of(cubist$member$slice)$start_grid_size, 4L)
 
   })
 
   it("starts a cold start from a space-filling grid of grid_size points", {
 
-    expect_identical(start_of("rf", NULL)$member$start_grid_size, 7L)
+    expect_identical(search_of(start_of("rf", NULL)$member$slice)$start_grid_size, 7L)
 
   })
 
@@ -1530,14 +1653,14 @@ describe("fit_single_config() - the re-tune off", {
     got <- run_off(make_fit_best_params())
 
     expect_identical(got$asked, character(0))
-    expect_identical(got$result$status, "success")
-    expect_identical(got$result$best_params$mtry, 2L)
-    expect_identical(got$result$best_params$min_n, 5L)
-    expect_false(got$result$retune_moved)
-    expect_true(got$result$warm_start)
-    expect_identical(got$result$start_grid_size, NA_integer_)
-    expect_identical(got$result$bayes_iter, NA_integer_)
-    expect_identical(got$result$bayes_stop, NA_character_)
+    expect_identical(status_of(got$result$slice), "success")
+    expect_identical(chosen_params(got$result$slice)$mtry, 2)
+    expect_identical(chosen_params(got$result$slice)$min_n, 5)
+    expect_false(search_of(got$result$slice)$retune_moved)
+    expect_true(search_of(got$result$slice)$warm_start)
+    expect_identical(search_of(got$result$slice)$start_grid_size, NA_integer_)
+    expect_identical(search_of(got$result$slice)$bayes_iter, NA_integer_)
+    expect_identical(search_of(got$result$slice)$bayes_stop, NA_character_)
 
   })
 
@@ -1546,8 +1669,8 @@ describe("fit_single_config() - the re-tune off", {
     got <- run_off(NULL)
 
     expect_identical(got$asked, c("grid", "tune"))
-    expect_identical(got$result$start_grid_size, 2L)
-    expect_identical(got$result$retune_moved, NA)
+    expect_identical(search_of(got$result$slice)$start_grid_size, 2L)
+    expect_identical(search_of(got$result$slice)$retune_moved, NA)
 
   })
 
@@ -1579,9 +1702,9 @@ describe("fit_single_config() - the re-tune off", {
     )
 
     expect_gt(training, 3L)
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$mtry, 3L)
-    expect_false(any(grepl("columns were requested", result$warnings, fixed = TRUE)))
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$mtry, 3)
+    expect_false(any(grepl("columns were requested", warnings_of(result$slice), fixed = TRUE)))
 
   })
 
@@ -1627,7 +1750,7 @@ describe("fit_single_config() - the re-tune off", {
         seed                = 5L
       ))
 
-      expect_identical(result$status, "success", label = selection)
+      expect_identical(status_of(result$slice), "success", label = selection)
       expect_gt(length(seen$training), 0L)
       expect_setequal(seen$final, seen$training)
 
@@ -1654,9 +1777,9 @@ describe("fit_single_config() - the re-tune off", {
       seed                = 42L
     ))
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$hidden_units, 4L)
-    expect_true(any(grepl("The weight budget capped hidden_units at 4, below the range's 10", result$warnings,
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$hidden_units, 4)
+    expect_true(any(grepl("The weight budget capped hidden_units at 4, below the range's 10", warnings_of(result$slice),
                           fixed = TRUE)))
 
   })
@@ -1700,14 +1823,14 @@ describe("fit_single_config() - a kept or moved member's out-of-fold predictions
     kept  <- member_at(lead = 0.5)
     moved <- member_at(lead = 2)
 
-    expect_false(kept$retune_moved)
-    expect_true(moved$retune_moved)
+    expect_false(search_of(kept$slice)$retune_moved)
+    expect_true(search_of(moved$slice)$retune_moved)
 
     off_kept  <- member_at(best_params_eval = make_fit_best_params())
-    off_moved <- member_at(best_params_eval = moved$best_params[c("mtry", "min_n")])
+    off_moved <- member_at(best_params_eval = chosen_params(moved$slice)[c("mtry", "min_n")])
 
     expect_identical(kept$cv_predictions, off_kept$cv_predictions)
-    expect_identical(kept$test_metrics, off_kept$test_metrics)
+    expect_identical(test_rows_of(kept$slice), test_rows_of(off_kept$slice))
     expect_identical(moved$cv_predictions, off_moved$cv_predictions)
     expect_false(identical(moved$cv_predictions, kept$cv_predictions))
 
@@ -1747,9 +1870,9 @@ describe("fit_single_config() - the re-tune's stopping rule", {
     )
 
     expect_identical(seen, 2L)
-    expect_identical(member$status, "failed")
-    expect_identical(member$bayes_iter, 4L)
-    expect_identical(member$bayes_stop, "no_improve")
+    expect_identical(status_of(member$slice), "failed")
+    expect_identical(search_of(member$slice)$bayes_iter, 4L)
+    expect_identical(search_of(member$slice)$bayes_stop, "no_improve")
 
   })
 
@@ -1769,12 +1892,26 @@ describe("fit_single_config() - the re-tune's stopping rule", {
       best_params_eval    = make_fit_best_params(),
       final_bayesian_iter = 3L,
       grid_size           = 2L,
-      seed                = 42L
+      seed                = 42L,
+      keep_traces         = TRUE
     )
 
-    expect_identical(member$status, "failed")
-    expect_true(member$retune_moved)
+    expect_identical(status_of(member$slice), "failed")
+    expect_true(search_of(member$slice)$retune_moved)
     expect_identical(member$retune_gain, 2)
+
+    ## Its one error, with its class and, under keep_traces, its backtrace;
+    ## its search's record; and no readings
+    error <- error_note(member$slice)
+    expect_identical(nrow(error), 1L)
+    expect_false(is.na(error$class))
+    expect_type(error$trace[[1]], "character")
+    expect_identical(search_of(member$slice)[c("warm_start", "start_grid_size", "bayes_iter", "bayes_stop")],
+                     tibble::tibble(warm_start = TRUE, start_grid_size = 3L, bayes_iter = 4L,
+                                    bayes_stop = "completed"))
+    for (table in c("metrics", "params", "candidates")) {
+      expect_identical(nrow(member$slice[[table]]), 0L, label = table)
+    }
 
   })
 
@@ -1825,9 +1962,11 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     got <- run_scored(0.5)
 
-    expect_identical(got$result$status, "success")
-    expect_identical(got$result$best_params[c("mtry", "min_n")], got$incumbent)
-    expect_false(got$result$retune_moved)
+    expect_identical(status_of(got$result$slice), "success")
+    expect_equal(chosen_params(got$result$slice)[c("mtry", "min_n")], got$incumbent)
+    expect_identical(table_findings(unbounded_slot(got$result$slice), "fit_test_001", "SOC", slot = "models"),
+                     character(0))
+    expect_false(search_of(got$result$slice)$retune_moved)
     expect_equal(got$result$retune_gain, 0.5)
 
   })
@@ -1836,10 +1975,10 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     got <- run_scored(2)
 
-    expect_identical(got$result$status, "success")
-    expect_identical(got$result$best_params[c("mtry", "min_n")], got$other)
+    expect_identical(status_of(got$result$slice), "success")
+    expect_equal(chosen_params(got$result$slice)[c("mtry", "min_n")], got$other)
     expect_false(isTRUE(all(got$other == got$incumbent)))
-    expect_true(got$result$retune_moved)
+    expect_true(search_of(got$result$slice)$retune_moved)
     expect_equal(got$result$retune_gain, 2)
 
   })
@@ -1872,10 +2011,10 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     result <- run_whole(5L, 5L, LEAD_BASE + 0.5 * LEAD_SE)
 
-    expect_identical(result$status, "success")
-    expect_identical(result$start_grid_size, 12L)
-    expect_identical(result$best_params$num_comp, 5L)
-    expect_false(result$retune_moved)
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(search_of(result$slice)$start_grid_size, 12L)
+    expect_identical(chosen_params(result$slice)$num_comp, 5)
+    expect_false(search_of(result$slice)$retune_moved)
 
   })
 
@@ -1884,9 +2023,9 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
     ## evaluate() chose 30 components; fit()'s 12 predictors cap the range
     result <- run_whole(30L, 12L, LEAD_BASE + 0.5 * LEAD_SE)
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$num_comp, 12L)
-    expect_false(result$retune_moved)
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$num_comp, 12)
+    expect_false(search_of(result$slice)$retune_moved)
 
   })
 
@@ -1894,12 +2033,12 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     result <- run_whole(5L, 5L, c(LEAD_BASE[1:2], NA))
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$num_comp, 3L)
-    expect_true(result$retune_moved)
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$num_comp, 3)
+    expect_true(search_of(result$slice)$retune_moved)
     expect_identical(result$retune_gain, NA_real_)
     expect_true(paste0("evaluate()'s hyperparameters were not scored on every fold by rmse in fit()'s ",
-                       "re-tune, so the re-tune's best candidate was taken.") %in% result$warnings)
+                       "re-tune, so the re-tune's best candidate was taken.") %in% warnings_of(result$slice))
 
   })
 
@@ -1907,12 +2046,12 @@ describe("fit_single_config() - the re-tune keeps evaluate()'s hyperparameters u
 
     result <- run_whole(5L, 5L, c(LEAD_BASE[1:2], Inf))
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$num_comp, 3L)
-    expect_true(result$retune_moved)
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$num_comp, 3)
+    expect_true(search_of(result$slice)$retune_moved)
     expect_true(paste0("evaluate()'s hyperparameters were not scored on every fold by rmse in fit()'s ",
                        "re-tune (rmse is not finite on a fold where a back-transformed prediction overflowed), ",
-                       "so the re-tune's best candidate was taken.") %in% result$warnings)
+                       "so the re-tune's best candidate was taken.") %in% warnings_of(result$slice))
 
   })
 
@@ -1960,17 +2099,17 @@ describe("fit_single_config() - a PLS member's warnings when one fit serves ever
 
     result <- run_capped(2L)
 
-    expect_identical(result$status, "success")
-    expect_false(any(grepl("PLS fitted", result$warnings, fixed = TRUE)))
+    expect_identical(status_of(result$slice), "success")
+    expect_false(any(grepl("PLS fitted", warnings_of(result$slice), fixed = TRUE)))
 
   })
 
   it("says a fold could not hold the chosen count from its out-of-fold fits", {
 
     result <- run_capped(10L)
-    lines  <- result$warnings[grepl("PLS fitted", result$warnings, fixed = TRUE)]
+    lines  <- warnings_of(result$slice)[grepl("PLS fitted", warnings_of(result$slice), fixed = TRUE)]
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result$slice), "success")
     expect_true(any(grepl("PLS fitted 8 components, not the 10 asked for: .*3 of 3 folds", lines)))
     expect_false(any(grepl("the 12 asked for", lines, fixed = TRUE)))
 
@@ -2030,10 +2169,10 @@ describe("fit_single_config() - the warnings of the chosen candidate (#109)", {
 
     result <- run_fixed_grid()
 
-    expect_identical(result$status, "success")
-    expect_identical(result$best_params$mtry, 2L)
-    expect_false(any(grepl("columns were requested", result$warnings, fixed = TRUE)))
-    expect_true(any(grepl("Non-positive values in selected variable", result$warnings, fixed = TRUE)))
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(chosen_params(result$slice)$mtry, 2)
+    expect_false(any(grepl("columns were requested", warnings_of(result$slice), fixed = TRUE)))
+    expect_true(any(grepl("Non-positive values in selected variable", warnings_of(result$slice), fixed = TRUE)))
 
   })
 
@@ -2043,10 +2182,10 @@ describe("fit_single_config() - the warnings of the chosen candidate (#109)", {
       stop("tune's grid schedule has no model_stage column", call. = FALSE)
     })
 
-    expect_identical(result$status, "success")
-    expect_true(any(grepl("columns were requested", result$warnings, fixed = TRUE)))
+    expect_identical(status_of(result$slice), "success")
+    expect_true(any(grepl("columns were requested", warnings_of(result$slice), fixed = TRUE)))
     expect_true(paste0("The warnings of every grid candidate are shown, not only the chosen one's: ",
-                       "tune's grid schedule has no model_stage column.") %in% result$warnings)
+                       "tune's grid schedule has no model_stage column.") %in% warnings_of(result$slice))
 
   })
 
@@ -2097,14 +2236,14 @@ describe("fit_single_config() - UQ and AD as units of their own (#145)", {
 
     result <- run_addons(compute_uq = TRUE, min_calib_rows = 5L)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_null(result$uq)
-    expect_false(is.null(result$fitted_workflow))
+    expect_false(is.null(result$workflow))
 
     line <- skipped_lines(result)
     expect_length(line, 1L)
     expect_true(startsWith(line, "Prediction intervals (UQ) were not computed: Quantile forest failed: forest failed"))
-    expect_true(any(startsWith(result$warnings, "Prediction intervals (UQ) were not computed")))
+    expect_true(any(startsWith(warnings_of(result$slice), "Prediction intervals (UQ) were not computed")))
 
   })
 
@@ -2114,7 +2253,7 @@ describe("fit_single_config() - UQ and AD as units of their own (#145)", {
     ## calibration set; the member is fitted as before
     result <- run_addons(compute_ad = TRUE)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_null(result$ad)
     expect_true(startsWith(skipped_lines(result),
                            "The applicability domain (AD) was not computed: The calibration set has"))
@@ -2156,7 +2295,7 @@ describe("fit_single_config() - UQ and AD as units of their own (#145)", {
 
     result <- run_addons(compute_ad = TRUE, min_calib_rows = 5L, min_ad_rows = 5L)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_false(is.null(result$ad))
 
     records <- attr(result, "unit_records")
@@ -2164,7 +2303,7 @@ describe("fit_single_config() - UQ and AD as units of their own (#145)", {
     expect_equal(nrow(thin), 1L)
     expect_equal(thin$unit, "member")
     expect_equal(thin$type, "warning")
-    expect_true(any(grepl("the domain is thin", result$warnings, fixed = TRUE)))
+    expect_true(any(grepl("the domain is thin", warnings_of(result$slice), fixed = TRUE)))
 
   })
 
@@ -2176,12 +2315,12 @@ describe("fit_single_config() - UQ and AD as units of their own (#145)", {
     result  <- run_addons(setup, compute_ad = TRUE, min_calib_rows = 5L, min_ad_rows = 5L)
     without <- run_addons(setup, min_calib_rows = 5L, min_ad_rows = 5L)
 
-    expect_equal(result$status, "success")
+    expect_equal(status_of(result$slice), "success")
     expect_false(is.null(result$ad))
     expect_gt(length(result$ad$centroid), 45L)
 
     ## The domain adds nothing to the member's warnings or its records
-    expect_identical(result$warnings, without$warnings)
+    expect_identical(warnings_of(result$slice), warnings_of(without$slice))
     expect_identical(attr(result, "unit_records")$message,
                      attr(without, "unit_records")$message)
 
@@ -2240,7 +2379,7 @@ describe("fit_single_config() - the stages' units", {
     lecuyer  <- withr::with_seed(99, .rng_kind = "L'Ecuyer-CMRG", run())
 
     expect_identical(lecuyer$grid, mersenne$grid)
-    expect_identical(lecuyer$fit$best_params, mersenne$fit$best_params)
+    expect_identical(chosen_params(lecuyer$fit$slice), chosen_params(mersenne$fit$slice))
     expect_identical(lecuyer$fit$cv_predictions, mersenne$fit$cv_predictions)
 
   })
@@ -2275,8 +2414,8 @@ describe("fit_single_config() - the stages' units", {
     )
 
     expect_identical(drawn, 5L)
-    expect_identical(result$status, "success")
-    expect_identical(result$test_metrics, shared$result$test_metrics)
+    expect_identical(status_of(result$slice), "success")
+    expect_identical(test_rows_of(result$slice), test_rows_of(shared$result$slice))
 
   })
 
@@ -2349,13 +2488,13 @@ describe("fit_single_config() - the stages' units", {
                        .rng_sample_kind = "Rejection", get(".Random.seed", envir = globalenv()))
     }
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result$slice), "success")
     expect_identical(at$grid, entry("warmstart-grid"))
     expect_identical(at$cv_above_test, entry("cv_above_test"))
     expect_identical(at$oof_seed, unit_seed(42L, c("fit", config$config_id, "oof")))
     expect_identical(at$grid_seed, unit_seed(42L, c("fit", config$config_id, "warmstart-tune")))
 
-    engine <- workflows::extract_spec_parsnip(result$fitted_workflow)$eng_args
+    engine <- workflows::extract_spec_parsnip(result$workflow)$eng_args
     expect_identical(rlang::eval_tidy(engine$seed), unit_seed(42L, c("fit", config$config_id, "final-fit")))
 
     ## The configuration's recipe is built once, with the seed the training
@@ -2400,7 +2539,7 @@ describe("fit_single_config() - the stages' units", {
     }
     started <- function(name) any(vapply(starts, identical, logical(1), pinned(name)))
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result$slice), "success")
 
     for (unit in c(shared$setup$folds$id, "training")) {
       expect_true(started(c("fit", "prep", "raw", "pca", unit)), label = unit)
@@ -2448,12 +2587,12 @@ describe("fit_single_config() - out-of-fold predictions on prepped folds", {
 
     cv <- result$cv_predictions
 
-    expect_identical(result$status, "success")
+    expect_identical(status_of(result$slice), "success")
     expect_identical(sort(cv$.row), seq_len(nrow(train)))
     expect_identical(cv$sample_id, train$sample_id[cv$.row])
     expect_identical(cv$truth, train$SOC[cv$.row])
 
-    own <- recipes::bake(workflows::extract_recipe(result$fitted_workflow, estimated = TRUE),
+    own <- recipes::bake(workflows::extract_recipe(result$workflow, estimated = TRUE),
                          new_data = train[cv$.row, , drop = FALSE], recipes::all_predictors())
     expect_false(is.null(features))
     expect_equal(as.data.frame(features), as.data.frame(own), ignore_attr = TRUE)
@@ -2534,7 +2673,7 @@ describe("fit_single_config() - a selection step's warning comes from the final 
       rec <- attr(result, "unit_records")
       hit <- rec[rec$type == "warning" & rec$class == "horizons_warning_substitution", , drop = FALSE]
 
-      expect_identical(result$status, "success", label = model)
+      expect_identical(status_of(result$slice), "success", label = model)
       expect_identical(nrow(hit), 1L, label = model)
       expect_identical(hit$step, "selection_record", label = model)
 
@@ -2569,9 +2708,9 @@ describe("fit_single_config() - a failed Boruta run (#75)", {
         seed                = 42L
       )
 
-      expect_identical(result$status, "failed", label = model)
-      expect_identical(result$class, "horizons_error_boruta", label = model)
-      expect_match(result$error_message, "Boruta feature selection failed: Boruta could not run",
+      expect_identical(status_of(result$slice), "failed", label = model)
+      expect_identical(error_note(result$slice)$class, "horizons_error_boruta", label = model)
+      expect_match(error_of(result$slice), "Boruta feature selection failed: Boruta could not run",
                    fixed = TRUE, label = model)
 
     }

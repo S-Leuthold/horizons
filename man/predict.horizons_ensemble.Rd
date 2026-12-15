@@ -65,6 +65,15 @@ non-finite after its recipe) is returned as \code{NA} and named in one
 their columns \code{NA}, with one \code{horizons_warning_skipped}. The predictions
 come back one row per row of \code{new_data}, in its order.
 
+\strong{Response upper bound.} The combined point is winsorized once to the
+fitted object's response upper bound (\code{models$response_bound}), with one
+\code{horizons_warning_applicability} when any value is, as
+\code{\link[=predict.horizons_fit]{predict.horizons_fit()}} winsorizes a configuration's; the members'
+predictions it combines are not. The ensemble's stored test metrics were
+scored on the predictions bounded this way. An ensemble of a fit made with
+\code{control_horizons(response_bound = FALSE)} predicts without the bound,
+raising no warning.
+
 \strong{Interval semantics.} Bounds are genuine CV+ aggregates (Barber et al.
 2021) over the retained fold models and signed calibration residuals — not
 \verb{point +/- margin}. The deployed point prediction can therefore

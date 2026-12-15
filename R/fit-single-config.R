@@ -107,6 +107,13 @@
 #'   CV-above-test check takes its test RPD over the test rows inside the
 #'   fences; the reported test metrics stay untrimmed. Default `NULL` (no
 #'   trim: the check reads the test RPD).
+#' @param response_bound Single numeric, or `NULL`. The response bound the
+#'   stored test-set and training-set metrics are scored under (`score_set()`):
+#'   `fit()` passes `models$response_bound`, computed before any member runs,
+#'   or `NULL` under `control_horizons(response_bound = FALSE)`. The
+#'   CV-above-test check reads the bounded test predictions, as the test
+#'   metrics do; the measured coverage reads the unbounded ones, which
+#'   `predict()` builds intervals around. Default `NULL`, no bound.
 #' @param min_calib_rows,min_ad_rows,min_cv_above_test_rows Integer. The
 #'   control fields of the same names: the fewest rows UQ and AD calibrate
 #'   on, AD's covariance is estimated from, and the CV-above-test check
@@ -135,37 +142,54 @@
 #'   built them, shaped as [evaluate_single_config()] takes them. `NULL`
 #'   (default) builds them here, with the same code.
 #'
-#' @return List with fields: config_id, status, cv_above_test (`NA` when
-#'   the check could not run), cv_above_test_reason, fitted_workflow,
-#'   best_params, warm_start, start_grid_size, bayes_iter, bayes_stop,
-#'   retune_moved, retune_gain, cv_predictions, test_metrics, cv_metrics,
-#'   uq, ad, warnings, error_message (the failed step and the cause), class
-#'   (the failure's root class), trace (the backtrace as text under
-#'   `keep_traces`, else `NULL`), runtime_secs. `uq`, when present, carries
-#'   the measured coverage on the held-out test rows: `test_coverage`,
-#'   `test_mean_width` and `n_test`. The unit's records, with its add-ons'
-#'   warnings and notes, ride on the list as the attribute
+#' @return List: `slice`, the member's slice of the members' results tables
+#'   (`empty_tables("models")`); `workflow`, its fitted workflow, slimmed;
+#'   `cv_predictions`, its out-of-fold predictions; `test_predictions`, its
+#'   predictions of the test rows (`sample_id`, `config_id`, `truth`, `.pred`,
+#'   the prediction the test metrics were scored on, and `.pred_unbounded`,
+#'   the value before the response bound); `uq` and `ad`, its
+#'   intervals' and applicability domain's bundles, or `NULL`; and
+#'   `retune_gain`, the best candidate's lead over `evaluate()`'s
+#'   hyperparameters in its own standard errors (`choose_member_params()`),
+#'   for the tree, `NA` with none to keep. A failed member has its slice and
+#'   `retune_gain`, and `NULL` for the rest. The unit's records, with its
+#'   add-ons' warnings and notes, ride on the list as the attribute
 #'   `"unit_records"`, for `fit()` to lift its horizons warnings and notes
 #'   onto the log.
+#'
+#'   The slice holds one `results` row (`status` `"success"` or `"failed"`,
+#'   `cv_above_test`, `NA` when the check could not run or the member
+#'   failed, and `cv_above_test_reason`, and `runtime_secs`); the six
+#'   cross-validated `metrics` rows, read from its out-of-fold predictions
+#'   at the hyperparameters it kept, with their standard errors, the six
+#'   test-set rows and the six training-set rows, the final fit's
+#'   predictions of the fit rows (`train_data`); `params` and `candidates`,
+#'   every candidate its re-tune
+#'   scored, the one kept marked `chosen`, or, with the re-tune off, the
+#'   point it kept in `params` (`candidate` `NA`) and no `candidates`; one
+#'   `search` row; and `notes`: its failure, with its step, cause, root
+#'   class and, under `keep_traces`, backtrace, and its warnings and the
+#'   package's lines. `uq`, when present, carries the measured coverage on
+#'   the held-out test rows: `test_coverage`, `test_mean_width` and
+#'   `n_test`.
+#'
+#'   The `search` row records how the re-tune started and what it kept.
 #'   `warm_start` is `TRUE` when `best_params_eval` was usable, so the
-#'   re-tune starts from it and d points drawn around it, or from
-#'   the whole space when that fits the budget (`exhaustive_grid()`), `FALSE`
-#'   when it fell back to a
-#'   space-filling grid, and `NA` (both) when the config failed before
-#'   tuning. `start_grid_size` is the starting grid's points, `NA` with
-#'   `warm_start` `TRUE` when the re-tune is off. `bayes_iter`
-#'   and `bayes_stop` are the iterations the re-tune's Bayesian search began
-#'   and why it ended (one of `BAYES_STOPS`: `"no_improve"`, `"completed"`
-#'   or `"stopped_on_error"`), both `NA`
-#'   when no search ran. `retune_moved` is `FALSE` when the member kept
-#'   `evaluate()`'s parameters, clamped into its range, `TRUE` when the
-#'   re-tune chose another candidate (one past the margin, or any when
-#'   `evaluate()`'s lacked the metric on a fold), and `NA` with none to
-#'   keep (a cold start, unusable parameters, or a member that failed before
-#'   the choice); `retune_gain` is the best candidate's lead over them in its
-#'   own standard errors (`choose_member_params()`), for the tree, kept as
-#'   `retune_moved` is by a member that fails after the choice, so its line
-#'   does not read as a member whose parameters missed a fold.
+#'   re-tune starts from it and d points drawn around it, or from the whole
+#'   space when that fits the budget (`exhaustive_grid()`), `FALSE` when it
+#'   fell back to a space-filling grid, and `NA` when the member failed
+#'   before tuning. `start_grid_size` is the starting grid's points, `NA`
+#'   with `warm_start` `TRUE` when the re-tune is off. `bayes_iter` and
+#'   `bayes_stop` are the iterations the re-tune's Bayesian search began and
+#'   why it ended (one of `BAYES_STOPS`: `"no_improve"`, `"completed"` or
+#'   `"stopped_on_error"`), both `NA` when no search ran. `retune_moved` is
+#'   `FALSE` when the member kept `evaluate()`'s parameters, clamped into
+#'   its range, `TRUE` when the re-tune chose another candidate (one past the
+#'   margin, or any when `evaluate()`'s lacked the metric on a fold), and
+#'   `NA` with none to keep (a cold start, unusable parameters, or a member
+#'   that failed before the choice). A member that fails after the choice
+#'   keeps `retune_moved` and `retune_gain`, so its line does not read as a
+#'   member whose parameters missed a fold.
 #'
 #' @keywords internal
 fit_single_config <- function(config_row,
@@ -189,6 +213,7 @@ fit_single_config <- function(config_row,
                               pca_threshold       = DEFAULT_PCA_THRESHOLD,
                               outcome_range       = DEFAULT_OUTCOME_RANGE,
                               response_fences     = NULL,
+                              response_bound      = NULL,
                               min_calib_rows         = N_CALIB_MIN,
                               min_ad_rows            = N_AD_TRAIN_MIN,
                               min_cv_above_test_rows = CV_ABOVE_TEST_MIN_N,
@@ -208,8 +233,8 @@ fit_single_config <- function(config_row,
   test_data      <- rsample::testing(split_F)
   n_folds        <- nrow(cv_resamples)
 
-  ## The member's warnings, as records that render_warning_log() reduces to
-  ## one line per distinct message (#96): tune's notes and the package's own
+  ## The member's warnings, as records that warning_notes() reduces to one
+  ## note per distinct message (#96): tune's notes and the package's own
   ## lines, gathered as the unit runs, and, once it returns, the warnings the
   ## unit caught as they were raised.
   warning_log <- new_warning_log()
@@ -395,6 +420,10 @@ fit_single_config <- function(config_row,
       best_params  <- dplyr::bind_cols(point, best_params_eval[setdiff(names(best_params_eval), names(point))])
       retune_moved <- FALSE
 
+      ## Nothing was searched, so no candidates: the tuned parameters kept,
+      ## chosen
+      candidates <- point_tables(point, config_id, outcome_col)
+
     } else {
 
       start           <- if (warm_start) warm_start_size(nrow(param_set)) else grid_size
@@ -430,6 +459,11 @@ fit_single_config <- function(config_row,
       bayes_stop   <- retune$bayes_stop
       retune_moved <- as.logical(retune$moved %||% NA)
       retune_gain  <- as.numeric(retune$gain %||% NA_real_)
+
+      ## Every candidate the search scored, the one kept marked by its
+      ## .config, as evaluate() keeps a configuration's
+      candidates <- unit_step("select_best", candidate_tables(retune$tune_results, best_params, config_id,
+                                                              outcome_col))
 
       ## The warnings tune kept for the chosen candidate (#109), as
       ## evaluate_single_config() reads them: the re-tune returns the grid
@@ -559,10 +593,12 @@ fit_single_config <- function(config_row,
 
     })
 
-    ## The row says which of the cross-validated metrics models$results shows
-    ## are NA, and why, with the line evaluate()'s rows use
-    shown <- cv_metrics[cv_metrics$.metric %in% c("rmse", "rpd"), , drop = FALSE]
-    cv_na <- cv_na_line(shown$.metric[is.na(shown$mean)], nrow(shown))
+    ## The member's cross-validated rows of `metrics`, in METRICS' order, and
+    ## the line saying which are NA, and why, as evaluate()'s configurations'
+    at      <- match(names(METRICS), cv_metrics$.metric)
+    cv_rows <- tibble::tibble(.metric = names(METRICS), .estimate = cv_metrics$mean[at],
+                              std_err = cv_metrics$std_err[at])
+    cv_na   <- cv_na_line(cv_rows$.metric[is.na(cv_rows$.estimate)], nrow(cv_rows))
 
     if (!is.null(cv_na)) pin(cv_na)
 
@@ -589,24 +625,46 @@ fit_single_config <- function(config_row,
     ## Step 8: Evaluate on test_F (original scale)
     ## -----------------------------------------------------------------------
 
-    test_preds <- unit_step("test_predict", stats::predict(final_fit, new_data = test_data)$.pred)
+    ## Back-transformed, unconditionally (see the OOF block above, #53 and
+    ## #76), and scored on the predictions bounded as predict() delivers
+    ## them, with the count the bound changed. Six NAs when fewer than two
+    ## test rows have a prediction, and the member's warnings say why, as
+    ## they say what the bound changed, or why the metrics are not finite
+    ## with it off.
+    scored    <- score_rows(final_fit, test_data, "test", outcome_col, transformation, outcome_range,
+                            response_bound)
+    na_reason <- metrics_na_reason(scored$metrics)
 
-    ## Back-transform, unconditionally (see the OOF block above, #53 and #76)
-    test_preds <- unit_step("test_back_transform", back_transform_predictions(
-      test_preds, transformation, outcome_range = outcome_range
-    ))
+    if (!is.null(na_reason)) pin(na_reason)
+
+    for (line in score_lines(scored, "test")) pin(line)
 
     ## test_truth is already on the original scale: test_data is raw (never
     ## passed through the recipe)
     test_truth <- test_data[[outcome_col]]
 
-    ## Six NAs when fewer than two test rows have a prediction, and the
-    ## member's warnings say why
-    scored       <- unit_step("test_metrics", compute_original_scale_metrics(test_truth, test_preds))
-    test_metrics <- metrics_row(scored)
-    na_reason    <- metrics_na_reason(scored)
+    ## The test rows' predictions, kept beside the out-of-fold ones: .pred,
+    ## what the test metrics were scored on and predict() delivers, and the
+    ## value before the response bound
+    test_predictions <- tibble::tibble(
+      sample_id       = test_data[[id_column(role_map)]],
+      config_id       = config_id,
+      truth           = as.double(test_truth),
+      .pred           = as.double(scored$pred),
+      .pred_unbounded = as.double(scored$pred_unbounded)
+    )
 
-    if (!is.null(na_reason)) pin(na_reason)
+    ## -----------------------------------------------------------------------
+    ## Step 8b: The fit rows, scored as the test rows are
+    ## -----------------------------------------------------------------------
+    ## The final fit predicts the rows it was fitted on, before it is slimmed,
+    ## and the predictions are back-transformed and scored as the test rows'
+    ## are: a reading of how the member fits the rows it learned from.
+
+    train_scored <- score_rows(final_fit, train_data, "train", outcome_col, transformation, outcome_range,
+                               response_bound)
+
+    for (line in score_lines(train_scored, "train")) pin(line)
 
     ## -----------------------------------------------------------------------
     ## Step 9: The CV-above-test check
@@ -621,10 +679,11 @@ fit_single_config <- function(config_row,
     ## fences while the test rows are untrimmed, so the two RPDs would describe
     ## two populations and the flag would fire whenever a trim removed an
     ## extreme. The diagnostic RPD is then taken over the test rows inside the
-    ## same fences; test_metrics, which is what is reported, stays untrimmed.
+    ## same fences; the test-set metrics, which are reported, stay untrimmed.
 
+    ## The test RPD of the predictions the test metrics were scored on
     above_test <- unit_step("cv_above_test", with_unit_seed(seed, stage("cv_above_test"), check_cv_above_test(
-      cv_metrics, test_truth, test_preds, response_fences,
+      cv_metrics, test_truth, scored$pred, response_fences,
       min_n = min_cv_above_test_rows
     )))
 
@@ -665,6 +724,7 @@ fit_single_config <- function(config_row,
 
       ## Measured coverage on the held-out test rows (#118). The intervals are
       ## built by predict_intervals(), the function predict() serves them with,
+      ## around the point before the response bound, as predict() builds them,
       ## so this is the coverage a user of the fitted object gets on data the
       ## model never saw. oof_coverage stays on the bundle under its own name:
       ## it is an in-sample diagnostic for the quantile forest, not coverage.
@@ -678,7 +738,7 @@ fit_single_config <- function(config_row,
             workflows::extract_recipe(final_fit, estimated = TRUE),
             new_data = test_data, recipes::all_predictors()
           )))
-          test_interval_coverage(uq_result, test_preds, test_features, test_truth,
+          test_interval_coverage(uq_result, scored$pred_unbounded, test_features, test_truth,
                                  config_id, outcome_range)
         }, "coverage", skipped_add_on("Measured test coverage was"))
 
@@ -730,84 +790,86 @@ fit_single_config <- function(config_row,
     }
 
     list(
-      config_id        = config_id,
-      status           = "success",
-      cv_above_test    = above_test$cv_above_test,
-      cv_above_test_reason = above_test$reason,
-      fitted_workflow  = fitted_workflow,
-      best_params      = best_params,
-      warm_start       = warm_start,
-      start_grid_size  = start_grid_size,
-      bayes_iter       = bayes_iter,
-      bayes_stop       = bayes_stop,
-      retune_moved     = retune_moved,
-      retune_gain      = retune_gain,
+      workflow         = fitted_workflow,
       cv_predictions   = cv_predictions,
-      test_metrics     = test_metrics,
-      cv_metrics       = cv_metrics,
+      test_predictions = test_predictions,
       uq               = uq_result,
-      ad               = ad_result,
-      warnings         = NULL,
-      error_message    = NA_character_,
-      class            = NA_character_,
-      trace            = NULL,
-      runtime_secs     = NA_real_
+      ad             = ad_result,
+      cv             = cv_rows,
+      test           = scored,
+      train          = train_scored,
+      candidates     = candidates,
+      above_test     = above_test
     )
 
   }, unit = "member", id = config_id, debug = debug, keep_traces = keep_traces)
 
   ## -------------------------------------------------------------------------
-  ## The member, fitted or failed
+  ## The member, fitted or failed: its slice and its fitted parts
   ## -------------------------------------------------------------------------
   ## The warnings the unit caught join the notes, so a warning caught as it
   ## was raised and the same warning in tune's notes are one line, and so do
-  ## the caller's from outside the unit.
+  ## the caller's from outside the unit. The re-tune's record is kept on a
+  ## member that failed after it.
 
   records     <- dplyr::bind_rows(unit$records, addon_records)
   warning_log <- dplyr::bind_rows(unit_warning_records(records), warning_log, outside_warnings)
+  notes       <- warning_notes(warning_log, config_id, outcome_col)
+  runtime     <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
+  search      <- list(warm_start = warm_start, start_grid_size = start_grid_size, bayes_iter = bayes_iter,
+                      bayes_stop = bayes_stop, retune_moved = retune_moved)
 
-  result <- if (unit$failed) {
+  member <- if (unit$failed) {
 
     failure <- unit$records[unit$records$type == "failure", , drop = FALSE]
 
     list(
-      config_id        = config_id,
-      status           = "failed",
-      cv_above_test    = NA,
-      cv_above_test_reason = NA_character_,
-      fitted_workflow  = NULL,
-      best_params      = NULL,
-      warm_start       = warm_start,
-      start_grid_size  = start_grid_size,
-      bayes_iter       = bayes_iter,
-      bayes_stop       = bayes_stop,
-      retune_moved     = retune_moved,
-      retune_gain      = retune_gain,
+      slice          = failed_slice(config_id, outcome_col,
+                                    message      = unit_failure_message(unit$records, "Fit"),
+                                    class        = failure$class[1],
+                                    trace        = failure$trace[[1]],
+                                    search       = search,
+                                    notes        = notes,
+                                    runtime_secs = runtime,
+                                    slot         = "models"),
+      workflow         = NULL,
       cv_predictions   = NULL,
-      test_metrics     = NULL,
-      cv_metrics       = NULL,
+      test_predictions = NULL,
       uq               = NULL,
       ad               = NULL,
-      warnings         = NULL,
-      error_message    = unit_failure_message(unit$records, "Fit"),
-      class            = failure$class[1],
-      trace            = failure$trace[[1]],
-      runtime_secs     = NA_real_
+      retune_gain      = retune_gain
     )
 
   } else {
 
-    unit$value
+    value <- unit$value
+
+    list(
+      slice          = new_slice(config_id, outcome_col,
+                                 status       = "success",
+                                 cv           = value$cv,
+                                 test         = value$test,
+                                 train        = value$train,
+                                 candidates   = value$candidates,
+                                 search       = search,
+                                 results      = list(cv_above_test        = value$above_test$cv_above_test,
+                                                     cv_above_test_reason = value$above_test$reason),
+                                 notes        = notes,
+                                 runtime_secs = runtime,
+                                 slot         = "models"),
+      workflow         = value$workflow,
+      cv_predictions   = value$cv_predictions,
+      test_predictions = value$test_predictions,
+      uq               = value$uq,
+      ad               = value$ad,
+      retune_gain      = retune_gain
+    )
 
   }
 
-  ### `[<-` with a list, so a member without warnings keeps the field as NULL
-  result["warnings"]  <- list(render_warning_log(warning_log))
-  result$runtime_secs <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
+  attr(member, "unit_records") <- records
 
-  attr(result, "unit_records") <- records
-
-  result
+  member
 
 }
 

@@ -21,6 +21,7 @@ control_horizons(
   isolate = NULL,
   threads = NULL,
   no_improve = NULL,
+  response_bound = NULL,
   min_resemblance_rows = NULL
 )
 }
@@ -133,6 +134,19 @@ grid puts only one point in a narrow good region, as it can for
 \code{svm_rbf} on PCA scores, the search may take more than five iterations
 to improve on that point. \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}.}
 
+\item{response_bound}{\code{logical(1)}. Apply the response upper bound: a
+point prediction above it is set to it (see "Response upper bound" in
+\code{\link[=predict]{predict()}}). With \code{TRUE}, the default, every stored test-set and
+training-set metric is scored on the predictions bounded as \code{\link[=predict]{predict()}}
+delivers them, \code{n_bounded} in \code{metrics} records how many each bound
+changed, and the verb warns when any did. \code{FALSE} scores and predicts
+without the bound, for the stored metrics and \code{\link[=predict]{predict()}} together: a
+prediction far above the training range is then served and scored as
+the model made it, and a back-transformed one that overflows makes the
+metrics not finite, which a note says. Cross-validated metrics are never
+bounded. \code{\link[=evaluate]{evaluate()}}, \code{\link[=fit]{fit()}}; \code{\link[=ensemble]{ensemble()}} and \code{\link[=predict]{predict()}} follow the
+setting the fitted object was made with.}
+
 \item{min_resemblance_rows}{A whole number of at least 2. The fewest library
 rows \code{\link[=select_training]{select_training()}}'s resemblance check takes its reference
 distribution from. Default 30.}
@@ -144,10 +158,12 @@ A \code{horizons_control} object.
 Arguments say what a verb computes; a control object says how it runs:
 parallelism, console output, checkpoints, how failures are handled, the
 minimums below which part of a run is skipped or refused, and when a
-search stops. Most of these change only how a run goes. Two change what
+search stops. Most of these change only how a run goes. Three change what
 it computes: \code{isolate}, since a Cubist fit otherwise depends on the fits
-before it, and \code{no_improve}, how far the Bayesian searches go. \code{\link[=evaluate]{evaluate()}}
-records both with a checkpoint's settings.
+before it, \code{no_improve}, how far the Bayesian searches go, and
+\code{response_bound}, whether the stored test and training metrics are scored
+on predictions bounded as \code{\link[=predict]{predict()}} bounds them. \code{\link[=evaluate]{evaluate()}} records
+all three with a checkpoint's settings.
 
 Every field defaults to \code{NULL}, which leaves it to the verb's default. A
 verb refuses a field that is set but that it does not use, so one control

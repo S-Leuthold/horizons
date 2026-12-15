@@ -3,15 +3,41 @@
 \name{evaluation_accessors}
 \alias{evaluation_accessors}
 \alias{collect_metrics.horizons_eval}
+\alias{collect_metrics.horizons_fit}
 \alias{collect_notes.horizons_eval}
+\alias{collect_notes.horizons_fit}
 \alias{show_best.horizons_eval}
-\title{Read an evaluation's results tables}
+\alias{show_best.horizons_fit}
+\title{Read the results tables of an evaluation or a fit}
 \usage{
-\method{collect_metrics}{horizons_eval}(x, ..., type = c("long", "wide"), set = c("cv", "test"))
+\method{collect_metrics}{horizons_eval}(
+  x,
+  ...,
+  type = c("long", "wide"),
+  set = c("cv", "test", "train"),
+  from = "evaluate"
+)
 
-\method{collect_notes}{horizons_eval}(x, ..., type = c("error", "warning", "note"))
+\method{collect_metrics}{horizons_fit}(
+  x,
+  ...,
+  type = c("long", "wide"),
+  set = c("cv", "test", "train"),
+  from = c("fit", "evaluate")
+)
 
-\method{show_best}{horizons_eval}(x, ..., metric = NULL, n = 5)
+\method{collect_notes}{horizons_eval}(x, ..., type = c("error", "warning", "note"), from = "evaluate")
+
+\method{collect_notes}{horizons_fit}(
+  x,
+  ...,
+  type = c("error", "warning", "note"),
+  from = c("fit", "evaluate")
+)
+
+\method{show_best}{horizons_eval}(x, ..., metric = NULL, n = 5, from = "evaluate")
+
+\method{show_best}{horizons_fit}(x, ..., metric = NULL, n = 5, from = c("fit", "evaluate"))
 }
 \arguments{
 \item{x}{A \code{horizons_eval} object, from \code{\link[=evaluate]{evaluate()}}, or an object fitted
@@ -23,12 +49,18 @@ or ensembled from one.}
 For \code{collect_notes()}, the note types to return, any of \code{"error"},
 \code{"warning"} and \code{"note"}; all three by default.}
 
-\item{set}{The metric sets to return, any of \code{"cv"} (cross-validated) and
-\code{"test"} (the test set); both by default.}
+\item{set}{The metric sets to return, any of \code{"cv"} (cross-validated),
+\code{"test"} (the test set) and \code{"train"} (the training rows the final
+model was fitted on); all three by default.}
+
+\item{from}{The verb whose tables to read: \code{"fit"}, the members' tables
+on \code{x$models}, the default on a fitted or ensembled object, or
+\code{"evaluate"}, the evaluation's on \code{x$evaluation}, the default on an
+evaluated object, which holds only those and refuses \code{"fit"}.}
 
 \item{metric}{The metric to rank by, one of \code{"rmse"}, \code{"rrmse"},
-\code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"} and \code{"mae"}; the metric the evaluation
-was ranked by when \code{NULL}. Metrics to maximize sort downward.}
+\code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"} and \code{"mae"}; the metric the tables'
+verb ranked by when \code{NULL}. Metrics to maximize sort downward.}
 
 \item{n}{The number of configurations to return, at most; a whole
 number of at least 1.}
@@ -38,7 +70,9 @@ A tibble.
 
 \code{collect_metrics(type = "long")}: \code{config_id}, the four descriptors,
 \code{outcome}, \code{set}, \code{group} (\code{NA} for a reading over every row), \code{.metric},
-\code{.estimate} and \code{std_err} (\code{NA} on test-set rows).
+\code{.estimate}, \code{std_err} (\code{NA} on test-set and training-set rows) and
+\code{n_bounded} (how many predictions the response bound changed, \code{NA} on
+cross-validated rows and on every row where the bound was not applied).
 
 \code{collect_metrics(type = "wide")} and \code{show_best()}: \code{config_id}, the four
 descriptors, \code{outcome}, \code{group}, and one column of estimates per set
@@ -52,15 +86,17 @@ many times it was raised) and \code{trace} (an error's backtrace, kept under
 \description{
 Methods for tune's \code{\link[tune:collect_metrics]{tune::collect_metrics()}}, \code{\link[tune:collect_notes]{tune::collect_notes()}} and
 \code{\link[tune:show_best]{tune::show_best()}} that read the results tables \code{\link[=evaluate]{evaluate()}} stores on
-\code{x$evaluation} (see "The results tables" in \code{\link[=evaluate]{evaluate()}}), with each
+\code{x$evaluation} (see "The results tables" in \code{\link[=evaluate]{evaluate()}}) and \code{\link[=fit]{fit()}}
+stores on \code{x$models} (see "The results tables" in \code{\link[=fit]{fit()}}), with each
 configuration's \code{model}, \code{transformation}, \code{preprocessing} and
 \code{feature_selection} joined from \code{x$config$configs} after \code{config_id}. They
 reshape and sort what is stored and compute nothing.
 \itemize{
 \item \code{collect_metrics()} returns the \code{metrics} rows of the sets asked for:
 long, one row per reading, or wide, one row per configuration with a
-column per set and metric (\code{cv_rmse}, \code{test_rmse}, ...) holding the
-estimates. The cross-validated standard errors are in the long form.
+column per set and metric (\code{cv_rmse}, \code{test_rmse}, \code{train_rmse}, ...)
+holding the estimates. The cross-validated standard errors and each
+reading's \code{n_bounded} are in the long form.
 \item \code{collect_notes()} returns the \code{notes} rows of the types asked for: each
 configuration's error, each distinct warning it raised with its class
 and count, and horizons' own explanatory notes.
@@ -69,21 +105,29 @@ cross-validated value of \code{metric}, best first, in \code{collect_metrics()}'
 wide layout. It ranks by the rule \code{evaluate()} picks \code{best_config} by
 and \code{fit()} picks its members by: the configurations that succeeded,
 or, when none did, those whose Bayesian search was skipped, with ties
-going to the first \code{config_id}. So, with \code{metric} left \code{NULL}, its first
-row is \code{best_config}, and its first \code{n_best} rows are the configurations
-\code{fit(n_best = )} takes.
+going to the first \code{config_id}. So, on an evaluation and with \code{metric}
+left \code{NULL}, its first row is \code{best_config}, and its first \code{n_best}
+rows are the configurations \code{fit(n_best = )} takes.
 }
 
-Each checks \code{x} as \code{\link[=fit]{fit()}} does, so an object whose evaluation is not
-in this version's tables (one saved by an earlier version, say) is refused
-with a validation error rather than read as holding no rows.
+On a fitted or ensembled object each returns the members' tables, which
+\code{fit()} wrote, and \code{from = "evaluate"} returns the tables of the
+evaluation it was fitted from. An evaluated object takes
+\code{from = "evaluate"} too, its default, so code reading evaluated and
+fitted objects alike can ask each for the evaluation's tables; it
+refuses \code{from = "fit"}, since it has not been fitted. \code{show_best()} then ranks the members by
+their own cross-validated values, those \code{fit()} took at each member's
+chosen point, by the same rule, the members that failed left out, and by
+\code{models$metric} when \code{metric} is \code{NULL}. Its first row can differ from
+\code{models$best_config}, which is \code{evaluate()}'s first choice among the
+members.
 
-A fitted or ensembled object holds the evaluation it was fitted from, and
-these methods return that evaluation's tables; a later version will
-return the members' tables for a fitted object. A configuration that was
-not scored (one that failed) has no \code{metrics} rows, so it has no row in
-\code{collect_metrics()} either. On an object \code{\link[=fit]{fit()}} started cold, nothing
-was evaluated, and each returns no rows.
+Each checks \code{x} as \code{\link[=fit]{fit()}} does, so an object whose tables are not this
+version's (one saved by an earlier version, say) is refused with a
+validation error rather than read as holding no rows. A configuration or
+member that was not scored (one that failed) has no \code{metrics} rows, so it
+has no row in \code{collect_metrics()} either. On an object \code{\link[=fit]{fit()}} started
+cold, nothing was evaluated, so \code{from = "evaluate"} returns no rows.
 }
 \examples{
 \dontrun{
@@ -93,10 +137,15 @@ collect_metrics(e, set = "cv")
 collect_metrics(e, type = "wide")
 collect_notes(e, type = "error")
 show_best(e, metric = "rpd", n = 3)
+
+f <- fit(e, n_best = 3)
+
+collect_metrics(f, set = "test")
+collect_metrics(f, from = "evaluate")
 }
 
 }
 \seealso{
-\code{\link[=evaluate]{evaluate()}}, whose "The results tables" section describes each
-table and every value its columns take.
+\code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}}, whose "The results tables" sections
+describe each table and every value its columns take.
 }

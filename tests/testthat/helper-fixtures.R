@@ -418,6 +418,62 @@ make_fit_object <- function(n = 60, n_wn = 10, n_configs = 2, seed = 42,
 
 
 ## ---------------------------------------------------------------------------
+## A back-transform blow-up
+## ---------------------------------------------------------------------------
+
+#' make_eval_object() with a log-transformed outcome, two linear models that
+#' extrapolate (plsr and elastic_net), and one held-out row's spectrum far
+#' outside the training spectra: its peak raised by `height`, so its
+#' prediction lands far above the training outcomes. At the default height
+#' the prediction is finite and above the response bound; at 4000 the
+#' back-transform overflows to `Inf`. The row is the first of those
+#' evaluate() holds out at `seed`, which depend on the outcome and the seed
+#' alone (draw_eval_split()); it is `attr(, "blown")`.
+make_blowup_object <- function(height = 4, n = 80, seed = 307L) {
+
+  models <- c("plsr", "elastic_net")
+  n_wn   <- 14L
+
+  obj <- make_eval_object(n = n, n_wn = n_wn, n_configs = length(models))
+  obj$config$configs$model          <- models
+  obj$config$configs$config_id      <- paste0(models, "_cfg")
+  obj$config$configs$transformation <- "log"
+  obj$config$tuning$grid_size       <- 4L
+
+  analysis <- obj$data$analysis
+  split    <- draw_eval_split(analysis, "SOC", seed, obj$config$tuning$cv_folds)$split
+  blown    <- analysis$sample_id[setdiff(seq_len(nrow(analysis)), split$in_id)[1]]
+
+  wn   <- obj$data$role_map$variable[obj$data$role_map$role == "predictor"]
+  peak <- exp(-(seq_len(n_wn) - (n_wn %/% 2 + 1))^2 / 2)
+  at   <- match(blown, analysis$sample_id)
+
+  analysis[at, wn] <- as.list(unlist(analysis[at, wn]) + height * peak)
+  obj <- set_analysis(obj, analysis)
+
+  structure(obj, blown = blown)
+
+}
+
+#' fit() of make_blowup_object(height) after evaluate(), at seed 307, two
+#' members (plsr and elastic_net), no UQ or AD, run under
+#' `control_horizons(response_bound = )`, built once per process.
+#'
+#' @return List: `obj` (the object, with `attr(, "blown")`), `fit` and
+#'   `warnings` (every warning fit() raised).
+blowup_fit <- function(height, response_bound = TRUE) {
+  memo_fixture("blowup_fit", build_blowup_fit, height = height, response_bound = response_bound)
+}
+
+build_blowup_fit <- function(height, response_bound) {
+  obj <- make_blowup_object(height)
+  ev  <- suppressWarnings(evaluate(obj, seed = 307L, prune = FALSE, control = control_horizons(verbose = FALSE)))
+  got <- collect_warnings(fit(ev, n_best = 2L, seed = 307L, compute_uq = FALSE, compute_ad = FALSE,
+                              control = control_horizons(response_bound = response_bound, verbose = FALSE)), ".")
+  list(obj = obj, fit = got$value, warnings = got$warnings)
+}
+
+## ---------------------------------------------------------------------------
 ## An evaluation ranked by hand
 ## ---------------------------------------------------------------------------
 
@@ -475,10 +531,24 @@ set_cv_value <- function(tables, metric, value, ids = tables$results$config_id) 
 ## Reading a configuration's slice, or the results tables
 ## ---------------------------------------------------------------------------
 
+#' A set's scores as score_set() returns them, by hand: the value of each
+#' metric of METRICS, in that order (or named), and the count of predictions
+#' the response bound changed: 0 by default, the bound applied and nothing
+#' above it, as under the default setting; `NA` when it was not applied.
+hand_scores <- function(values, n_bounded = 0L) {
+
+  values <- if (is.null(names(values))) stats::setNames(values, names(METRICS)) else values
+
+  list(metrics   = tibble::tibble(.metric = names(METRICS), .estimate = unname(values[names(METRICS)])),
+       n_bounded = as.integer(n_bounded))
+
+}
+
 #' A scored configuration's slice built by hand: its test-set and
-#' cross-validated value of each metric of METRICS, in that order, and one
-#' chosen candidate holding `params`.
-hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry = 2)) {
+#' cross-validated value of each metric of METRICS, in that order, its
+#' training-set value (the test set's unless given), and one chosen
+#' candidate holding `params`.
+hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry = 2), train = test) {
 
   candidates <- list(
     candidates = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, iter = 0L,
@@ -490,12 +560,110 @@ hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry =
 
   new_slice(config_id, outcome, "success",
             cv         = tibble::tibble(.metric = names(METRICS), .estimate = cv, std_err = 0.05),
-            test       = tibble::tibble(.metric = names(METRICS), .estimate = test),
+            test       = hand_scores(test),
+            train      = hand_scores(train),
             candidates = candidates,
             ## the prune gate's reading as prune = FALSE writes it, and no
             ## Bayesian search
             search     = list(below_prune_threshold = NA, bayes_iter = NA_integer_, bayes_stop = NA_character_),
-            runtime_secs = 1)
+            runtime_secs = 1,
+            slot       = "evaluation")
+
+}
+
+#' A member as fit_single_config() returns it, built by hand, for the tests
+#' that mock the members: its slice of the members' tables and its fitted
+#' parts. `test`, `train` and `cv` are named values of the metrics (a
+#' metric left out is `NA`), `cv_se` the cross-validated standard errors,
+#' and `n_bounded` the test and training sets' counts (0, the bound applied
+#' and nothing above it, as under the default setting; `NA` with it off);
+#' `search` the
+#' member's `search` record, its re-tune off by default, so `params` holds
+#' the point kept and `candidates` nothing; a `start_grid_size` that is not
+#' `NA` gives it one candidate, chosen. `warnings` are its warnings' lines.
+#' A failed member has its `error`, `class` and `trace`, and no fitted parts.
+#' A member's test predictions are `test_predictions`, or else one row per
+#' test row of `split_F` (the split fit() hands the member, whose test rows
+#' the fit validator holds every member to), each predicted at its observed
+#' value; without either, none (a typed table with no rows). A mock of
+#' fit_single_config() passes its `split_F` through.
+mock_member <- function(config_id, status = "success", outcome = "SOC",
+                        test = c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
+                        train = test, cv = c(rmse = 0.45, rpd = 1.6), cv_se = c(rmse = 0.03, rpd = 0.1),
+                        n_bounded = c(test = 0L, train = 0L), split_F = NULL,
+                        params = list(mtry = 2L), search = list(), cv_above_test = FALSE,
+                        cv_above_test_reason = NA_character_, warnings = NULL, error = "mocked",
+                        class = NA_character_, trace = NULL, workflow = "fitted workflow",
+                        cv_predictions = NULL, test_predictions = NULL, uq = NULL, ad = NULL,
+                        retune_gain = NA_real_, runtime_secs = 1) {
+
+  search <- utils::modifyList(list(warm_start = TRUE, start_grid_size = NA_integer_, bayes_iter = NA_integer_,
+                                   bayes_stop = NA_character_, retune_moved = FALSE), search)
+  notes  <- if (length(warnings) > 0) warning_notes(text_records(warnings), config_id, outcome)
+
+  if (identical(status, "failed")) {
+
+    return(list(
+      slice = failed_slice(config_id, outcome, error, class = class, trace = trace, search = search,
+                           notes = notes, runtime_secs = runtime_secs, slot = "models"),
+      workflow = NULL, cv_predictions = NULL, test_predictions = NULL, uq = NULL, ad = NULL,
+      retune_gain = retune_gain
+    ))
+
+  }
+
+  metric_rows <- function(values, se = NULL) {
+    tibble::tibble(.metric = names(METRICS), .estimate = unname(values[names(METRICS)]),
+                   std_err = if (!is.null(se)) unname(se[names(METRICS)]) else NA_real_)
+  }
+
+  point <- tibble::as_tibble(params)
+
+  candidates <- if (is.na(search$start_grid_size)) {
+    point_tables(point, config_id, outcome)
+  } else {
+    list(
+      candidates = tibble::tibble(config_id = config_id, outcome = outcome, candidate = 1L, iter = 0L,
+                                  group = NA_character_, .metric = names(METRICS),
+                                  mean = unname(cv[names(METRICS)]), std_err = unname(cv_se[names(METRICS)]),
+                                  n = 3L, chosen = TRUE),
+      params     = dplyr::mutate(point_tables(point, config_id, outcome)$params, candidate = 1L)
+    )
+  }
+
+  test_data <- if (!is.null(split_F)) rsample::testing(split_F)
+
+  list(
+    slice = new_slice(config_id, outcome, "success",
+                      cv           = metric_rows(cv, cv_se),
+                      test         = list(metrics = metric_rows(test), n_bounded = n_bounded[["test"]]),
+                      train        = list(metrics = metric_rows(train), n_bounded = n_bounded[["train"]]),
+                      candidates   = candidates,
+                      search       = search,
+                      results      = list(cv_above_test = cv_above_test, cv_above_test_reason = cv_above_test_reason),
+                      notes        = notes,
+                      runtime_secs = runtime_secs,
+                      slot         = "models"),
+    workflow = workflow, cv_predictions = cv_predictions,
+    test_predictions = test_predictions %||% tibble::tibble(
+      sample_id       = as.character(test_data$sample_id),
+      config_id       = rep(config_id, NROW(test_data)),
+      truth           = as.double(test_data[[outcome]]),
+      .pred           = as.double(test_data[[outcome]]),
+      .pred_unbounded = as.double(test_data[[outcome]])
+    ),
+    uq = uq, ad = ad, retune_gain = retune_gain
+  )
+
+}
+
+#' A unit's slice as the validator reads it when the unit ran without the
+#' response bound (`response_bound = NULL`, evaluate_single_config()'s and
+#' fit_single_config()'s default): under the setting that turns it off, so
+#' its uncounted test and training rows are what the rule asks.
+unbounded_slot <- function(tables) {
+
+  c(tables, list(control = control_horizons(response_bound = FALSE)))
 
 }
 
@@ -587,7 +755,7 @@ with_cv_value <- function(x, metric, value, ids = x$evaluation$results$config_id
 #' evaluate_single_config() returns.
 template_slice <- function(tables, config_id) {
 
-  relabel_configs(tables[EVALUATION_TABLES], tables$results$config_id[1], config_id)
+  relabel_configs(tables[RESULTS_TABLES], tables$results$config_id[1], config_id)
 
 }
 
@@ -595,7 +763,7 @@ template_slice <- function(tables, config_id) {
 #' the configuration of `from` beside it, and no other.
 relabel_configs <- function(evaluation, from, to) {
 
-  for (name in EVALUATION_TABLES) {
+  for (name in RESULTS_TABLES) {
 
     x     <- evaluation[[name]]
     parts <- lapply(seq_along(to), function(k) {
@@ -722,7 +890,7 @@ make_valid_eval <- function() {
   tables <- bind_slices(list(
     hand_scored_slice("cfg_a", "SOC", test = c(1.0, 0.1, 0.9, 0.9, 2.0, 0.8), cv = c(1.1, 0.11, 0.88, 0.88, 1.9, 0.9)),
     hand_scored_slice("cfg_b", "SOC", test = c(2.0, 0.2, 0.8, 0.8, 1.5, 1.1), cv = c(2.1, 0.21, 0.78, 0.78, 1.4, 1.2))
-  ))
+  ), "evaluation")
 
   ## The run's record, once
   scoring <- list(
@@ -764,6 +932,7 @@ make_valid_eval <- function() {
       n_train          = 80L,
       n_test           = 20L,
       response_trim    = NULL,
+      response_bound   = 45.2,
       workers          = 4L,
       layout           = list(workers_per_config = 1L, width = 1L, groups = 4L, unused = 0L,
                               order = "longest first", reruns = 0L),

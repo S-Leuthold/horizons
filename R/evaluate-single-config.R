@@ -101,6 +101,12 @@
 #'   response, the tuning predictions) are clamped to before scoring.
 #'   `evaluate()` reads it from `configure()`'s `config$outcome_range`.
 #'   Default `c(0, Inf)`.
+#' @param response_bound Single numeric, or `NULL`. The response bound the
+#'   test-set and training-set metrics are scored under (`score_set()`), as
+#'   `predict()` would bound the predictions: `evaluate()` passes
+#'   `evaluation$response_bound`, from its training part, or `NULL` under
+#'   `control_horizons(response_bound = FALSE)`. The cross-validated metrics
+#'   are never bounded. Default `NULL`, no bound.
 #' @param debug Logical. Contain nothing: the first failure, inside tune
 #'   included, stops the call with its backtrace, and the Bayesian search's
 #'   failure is not fallen back from. Warnings are still recorded.
@@ -125,13 +131,16 @@
 #'   in order, or `NULL` with no feature selection). `NULL` (default) builds
 #'   them here, with the same code.
 #'
-#' @return The configuration's slice of the results tables (`empty_tables()`):
-#'   a named list of `results` (its `status`, one of `EVAL_STATUSES`:
+#' @return The configuration's slice of the evaluation's results tables
+#'   (`empty_tables("evaluation")`): a named list of `results` (its
+#'   `status`, one of `EVAL_STATUSES`:
 #'   `"search_skipped"` means the Bayesian search was skipped and the
 #'   configuration still scored; and `runtime_secs`), `metrics` (the
 #'   cross-validated mean of each metric of `METRICS` at the chosen
 #'   hyperparameters, with its standard error, which `evaluate()` and `fit()`
-#'   rank on, and the test-set value of each), `params` and `candidates`
+#'   rank on, and the test-set and training-set value of each, the latter
+#'   scored on the final fit's predictions of the training part it was
+#'   fitted on), `params` and `candidates`
 #'   (every candidate the search scored, with its tuned parameters and its
 #'   cross-validated metrics, the one chosen marked `chosen`), `search`
 #'   (`below_prune_threshold`, `NA` when `prune = FALSE`; `bayes_iter` and
@@ -164,6 +173,7 @@ evaluate_single_config <- function(config_row,
                                    sg_window       = DEFAULT_SG_WINDOW,
                                    pca_threshold   = DEFAULT_PCA_THRESHOLD,
                                    outcome_range   = DEFAULT_OUTCOME_RANGE,
+                                   response_bound  = NULL,
                                    debug           = FALSE,
                                    keep_traces     = FALSE,
                                    isolate         = TRUE,
@@ -566,24 +576,46 @@ evaluate_single_config <- function(config_row,
       test_predictions$.pred, transformation, outcome_range = outcome_range
     ))
 
-    ## Every metric NA when fewer than two test rows have a prediction, and
-    ## a note says why
-    test_scores <- unit_step("test_metrics", compute_original_scale_metrics(
+    ## Scored on the predictions bounded as predict() would deliver them,
+    ## with the count the bound changed. Every metric NA when fewer than two
+    ## test rows have a prediction, and a note says why, as notes say what the
+    ## bound changed, or why the metrics are not finite with it off.
+    test_scores <- unit_step("test_metrics", score_set(
       truth    = test_predictions[[outcome_col]],
-      estimate = test_predictions$.pred
+      estimate = test_predictions$.pred,
+      bound    = response_bound
     ))
 
-    na_reason <- metrics_na_reason(test_scores)
+    lines <- c(metrics_na_reason(test_scores$metrics), score_lines(test_scores, "test"))
 
-    if (!is.null(na_reason)) {
+    if (length(lines) > 0) {
 
-      warning_log <- dplyr::bind_rows(warning_log, text_records(na_reason, pinned = TRUE))
+      warning_log <- dplyr::bind_rows(warning_log, text_records(lines, pinned = TRUE))
+
+    }
+
+    ## -----------------------------------------------------------------------
+    ## Step 9b: The training rows, scored as the test rows are
+    ## -----------------------------------------------------------------------
+    ## The workflow last_fit() fitted on the training part predicts it, and
+    ## the predictions are back-transformed and scored as the test rows'
+    ## are: a reading of how the final model fits the rows it learned from.
+
+    train_scores <- score_rows(tune::extract_workflow(last_fit_obj), train_data, "train", outcome_col,
+                               transformation, outcome_range, response_bound)
+
+    lines <- score_lines(train_scores, "train")
+
+    if (length(lines) > 0) {
+
+      warning_log <- dplyr::bind_rows(warning_log, text_records(lines, pinned = TRUE))
 
     }
 
     list(status     = if (skip_bayesian) "search_skipped" else "success",
          cv         = cv_rows,
          test       = test_scores,
+         train      = train_scores,
          candidates = candidates)
 
   }, unit = "configuration", id = config_id, debug = debug, keep_traces = keep_traces)
@@ -607,10 +639,10 @@ evaluate_single_config <- function(config_row,
                  message      = unit_failure_message(unit$records, "Evaluation"),
                  class        = failure$class[1],
                  trace        = failure$trace[[1]],
-                 bayes_iter   = bayes_iter,
-                 bayes_stop   = bayes_stop,
+                 search       = list(bayes_iter = bayes_iter, bayes_stop = bayes_stop),
                  notes        = notes,
-                 runtime_secs = runtime)
+                 runtime_secs = runtime,
+                 slot         = "evaluation")
 
   } else {
 
@@ -618,12 +650,14 @@ evaluate_single_config <- function(config_row,
               status       = unit$value$status,
               cv           = unit$value$cv,
               test         = unit$value$test,
+              train        = unit$value$train,
               candidates   = unit$value$candidates,
               search       = list(below_prune_threshold = below_prune_threshold,
                                   bayes_iter            = bayes_iter,
                                   bayes_stop            = bayes_stop),
               notes        = notes,
-              runtime_secs = runtime)
+              runtime_secs = runtime,
+              slot         = "evaluation")
 
   }
 

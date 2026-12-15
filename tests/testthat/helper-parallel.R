@@ -227,6 +227,7 @@ worker_payload <- function() {
     sg_window       = 13L,
     pca_threshold   = 0.9,
     outcome_range   = c(-Inf, Inf),
+    response_bound  = NULL,
     metric          = DEFAULT_METRIC,
     data_fp         = horizons:::eval_data_fingerprint(rsample::training(split),
                                                        obj$data$role_map),
@@ -238,12 +239,12 @@ worker_payload <- function() {
 
 }
 
-## What an evaluation scored, for comparing two runs of it: the results
-## tables less the run time, which differs from run to run, and less the
-## notes, which the two kinds of run can capture differently
-scored_tables <- function(x) {
+## What an evaluation or a fit scored, for comparing two runs of it: the
+## slot's results tables less the run time, which differs from run to run,
+## and less the notes, which the two kinds of run can capture differently
+scored_tables <- function(x, slot = "evaluation") {
 
-  tables <- x$evaluation[c("results", "metrics", "params", "search", "candidates")]
+  tables <- x[[slot]][c("results", "metrics", "params", "search", "candidates")]
   tables$results$runtime_secs <- NULL
   tables
 
@@ -254,7 +255,7 @@ scored_tables <- function(x) {
 ## on it
 scored_slice <- function(slice) {
 
-  slice <- slice[EVALUATION_TABLES]
+  slice <- slice[RESULTS_TABLES]
   slice$results$runtime_secs <- NULL
   slice
 

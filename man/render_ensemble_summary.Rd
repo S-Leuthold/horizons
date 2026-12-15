@@ -4,7 +4,12 @@
 \alias{render_ensemble_summary}
 \title{Render the Ensemble Summary Tree}
 \usage{
-render_ensemble_summary(contract, rank_metric, strata_lines = list())
+render_ensemble_summary(
+  contract,
+  rank_metric,
+  strata_lines = list(),
+  bound_line = NULL
+)
 }
 \arguments{
 \item{contract}{The ensemble contract list.}
@@ -14,6 +19,9 @@ render_ensemble_summary(contract, rank_metric, strata_lines = list())
 \item{strata_lines}{List with \code{meta} and \code{cv_plus}: the tree's line for
 the meta-learner's folds and for the CV+ folds when either did not
 stratify as asked (\code{strata_tree_line()}), or \code{NULL}.}
+
+\item{bound_line}{The line on the stored test predictions the response
+bound changed (\code{bounded_tree_line()}), or \code{NULL} when it changed none.}
 }
 \value{
 Invisibly NULL; called for its console output.

@@ -338,14 +338,37 @@ EVAL_STATUSES <- c("success", "search_skipped", "failed", "not_evaluated")
 # for ran). NA when no search ran.
 BAYES_STOPS <- c("no_improve", "stopped_on_error", "completed")
 
-# The tables evaluate() returns its results as, in the order they are stored
-# on the evaluation slot (empty_tables() holds their columns)
-EVALUATION_TABLES <- c("results", "metrics", "params", "search", "notes", "candidates")
+# Every status a member takes in fit()'s results: "success" (fitted and
+# scored) or "failed" (a run failure ended it).
+MEMBER_STATUSES <- c("success", "failed")
+
+# The slots that hold results as tables: evaluate()'s configurations on
+# `evaluation`, fit()'s members on `models`
+RESULTS_SLOTS <- c("evaluation", "models")
+
+# The tables both slots hold their results as, in the order they are stored
+# (empty_tables() holds their columns)
+RESULTS_TABLES <- c("results", "metrics", "params", "search", "notes", "candidates")
+
+# The columns one slot's tables hold and the other's do not, by slot and
+# table: each set of columns, with its types, follows the shared column it
+# is named by. empty_tables() places them; every other column is shared.
+SLOT_COLUMNS <- list(
+  evaluation = list(
+    search  = list(outcome = list(below_prune_threshold = logical(0)))
+  ),
+  models = list(
+    results = list(status     = list(cv_above_test = logical(0), cv_above_test_reason = character(0))),
+    search  = list(outcome    = list(warm_start = logical(0), start_grid_size = integer(0)),
+                   bayes_stop = list(retune_moved = logical(0)))
+  )
+)
 
 # Every set a row of the metrics table is scored on: "cv", the
 # cross-validated mean at the chosen hyperparameters, which ranks; "test",
-# the held-out test set, which is reported and never ranks
-METRIC_SETS <- c("cv", "test")
+# the held-out test set, and "train", the rows the final model was fitted
+# on, which are reported and never rank
+METRIC_SETS <- c("cv", "test", "train")
 
 # Every type of a row of the notes table: "error" (a configuration's
 # failure), "warning" (a warning, another package's or horizons', with its
@@ -531,6 +554,7 @@ SHARED_ARG_NAMES <- c(
   "sg_window",
   "pca_threshold",
   "outcome_range",
+  "response_bound",
   "metric",
   "data_fp",
   "fold_cache_dir",
@@ -713,7 +737,9 @@ CONFIG_ROW_EXPONENT <- c(
 #  12  2026-12-10: R-squared is 1 - SSE/SST (rsq_trad) in place of the squared
 #      correlation (rsq), and the metric that chose the hyperparameters is
 #      a recorded setting, so rows scored before either are re-evaluated.
-SCORING_SCHEMA <- 12L
+#  13  2026-12-15: the test-set and training-set metrics are scored on the
+#      predictions bounded by the response bound, as predict() serves them.
+SCORING_SCHEMA <- 13L
 
 # The format of a checkpoint file, which the gate reads before anything else
 # in it, so a file of another format is named as one rather than read as a
@@ -721,10 +747,12 @@ SCORING_SCHEMA <- 12L
 # any of the results tables do (empty_tables()), so a file written in another
 # layout is evaluated again rather than read with a column missing. History:
 #   1  0.10.0 to 0.13.0: the configuration's one-row result, with no marker.
-#   2  0.14.0: a list of `format`, the configuration's `slice` of the results
-#      tables (its unit's records on it) and the run's `scoring` record.
+#   2  0.14.0 development builds: a list of `format`, the configuration's
+#      `slice` of the results tables (its unit's records on it) and the
+#      run's `scoring` record.
+#   3  0.14.0: `metrics` gains the training-set rows and `n_bounded`.
 # A file of any other format is dropped and its configuration re-evaluated.
-CHECKPOINT_FORMAT <- 2L
+CHECKPOINT_FORMAT <- 3L
 
 # Schema of eval_manifest.rds, which evaluate() writes at the start of every
 # run with an output_dir and monitor_evaluate() reads. Schema 4 (#42) records

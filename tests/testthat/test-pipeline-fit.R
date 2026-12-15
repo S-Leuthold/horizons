@@ -5,14 +5,6 @@
 ## pipeline: horizons_data → configure → validate → evaluate → fit.
 
 
-## Expected columns in models$results
-EXPECTED_FIT_RESULT_COLS <- c(
-  "config_id", "status", "cv_above_test", "cv_above_test_reason",
-  "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-  "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se",
-  "best_params", "error_message", "runtime_secs"
-)
-
 ## Expected columns in cv_predictions
 EXPECTED_FIT_CV_PRED_COLS <- c(
   ".row", "sample_id", ".fold", "config_id", ".pred", ".pred_trans", "truth"
@@ -92,8 +84,9 @@ describe("fit() - preflight validation", {
     ids     <- obj$evaluation$results$config_id
     outcome <- obj$evaluation$results$outcome[1]
 
-    obj$evaluation[EVALUATION_TABLES] <- bind_slices(lapply(ids, failed_slice, outcome = outcome,
-                                                            message = "Grid search failed: mocked"))
+    obj$evaluation[RESULTS_TABLES] <- bind_slices(lapply(ids, failed_slice, outcome = outcome,
+                                                            message = "Grid search failed: mocked",
+                                                            slot = "evaluation"), "evaluation")
 
     expect_error(
       fit(obj),
@@ -392,6 +385,39 @@ describe("fit() - its control", {
 })
 
 
+describe("fit() - test_predictions", {
+
+  it("holds every member that succeeded on every test row of the split, once each, and its rows give the stored test metrics", {
+
+    result <- fit60()$fit
+    stored <- result$models$test_predictions
+    test   <- rsample::testing(rebuild_split(result)$split)
+
+    successes <- result$models$results$config_id[result$models$results$status == "success"]
+
+    expect_named(stored, c("sample_id", "config_id", "truth", ".pred", ".pred_unbounded"))
+    expect_identical(unique(stored$config_id), successes)
+    expect_identical(anyDuplicated(as.data.frame(stored[c("config_id", "sample_id")])), 0L)
+
+    for (id in successes) {
+
+      own <- stored[stored$config_id == id, ]
+      expect_identical(own$sample_id, test$sample_id, label = id)
+      expect_identical(own$truth, test$SOC, label = id)
+
+      scored <- compute_original_scale_metrics(own$truth, own$.pred)
+      expect_identical(scored$.estimate,
+                       vapply(scored$.metric, function(m) metric_of(result$models, m, "test", id), numeric(1),
+                              USE.NAMES = FALSE),
+                       label = id)
+
+    }
+
+  })
+
+})
+
+
 describe("fit() - cv_predictions", {
 
   it("is a tibble with every expected column and the predictions of every successful config", {
@@ -403,9 +429,7 @@ describe("fit() - cv_predictions", {
     expect_true(all(EXPECTED_FIT_CV_PRED_COLS %in% names(cv_preds)))
     expect_true(is.integer(cv_preds$.row) || is.numeric(cv_preds$.row))
 
-    successful <- result$models$results %>%
-      dplyr::filter(status == "success") %>%
-      dplyr::pull(config_id)
+    successful <- result$models$results$config_id[result$models$results$status == "success"]
     pred_configs <- unique(cv_preds$config_id)
     expect_true(all(successful %in% pred_configs))
 
@@ -418,29 +442,44 @@ describe("fit() - cv_predictions", {
 ## Results tibble
 ## =========================================================================
 
-describe("fit() - models$results", {
+describe("fit() - the members' results tables", {
 
-  it("is a tibble with every expected column and one row per member, and records each success's metrics", {
+  it("holds the six tables, one results row per member in rank order, and each success's metrics", {
 
     shared <- fit60()
     obj    <- shared$obj
-    res    <- shared$fit$models$results
+    models <- shared$fit$models
+    res    <- models$results
 
-    expect_s3_class(res, "tbl_df")
-    expect_true(all(EXPECTED_FIT_RESULT_COLS %in% names(res)))
+    expect_identical(lapply(models[RESULTS_TABLES], function(x) vapply(x, typeof, character(1))),
+                     lapply(empty_tables("models"), function(x) vapply(x, typeof, character(1))))
+    expect_identical(table_findings(models, obj$config$configs$config_id, "SOC", slot = "models"), character(0))
     expect_equal(nrow(res), min(2L, sum(obj$evaluation$results$status == "success")))
-    expect_true(is.list(res$best_params))
 
-    successes <- dplyr::filter(res, status == "success")
+    ## In rank order, the order fit() took them from the evaluation, and the
+    ## first that succeeded is best_config
+    ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(obj$evaluation, models$metric))$rows,
+                                 models$metric)
+    expect_identical(res$config_id, ranked$config_id[seq_len(nrow(res))])
+    expect_identical(models$best_config, res$config_id[res$status == "success"][1])
 
-    expect_gt(nrow(successes), 0)
+    successes <- res$config_id[res$status == "success"]
+
+    expect_gt(length(successes), 0)
 
     ## Test metrics, the CV estimates and the CV-above-test flag
-    expect_true(all(is.finite(successes$rmse)))
-    expect_true(all(is.finite(successes$rpd)))
-    expect_true(all(!is.na(successes$cv_above_test)))
-    expect_true(all(is.finite(successes$cv_rmse_mean)))
-    expect_true(all(is.finite(successes$cv_rpd_mean)))
+    for (id in successes) {
+      expect_true(is.finite(metric_of(models, "rmse", "test", id)))
+      expect_true(is.finite(metric_of(models, "rpd", "test", id)))
+      expect_true(is.finite(metric_of(models, "rmse", "cv", id)))
+      expect_true(is.finite(metric_of(models, "rpd", "cv", id)))
+    }
+    expect_true(all(!is.na(res$cv_above_test[res$status == "success"])))
+
+    ## fit60()'s re-tune runs: each member's search, its candidates and the
+    ## one it kept
+    expect_setequal(unique(models$candidates$config_id), successes)
+    expect_false(anyNA(models$search$start_grid_size))
 
   })
 
@@ -659,12 +698,7 @@ describe("fit() - final_bayesian_iter", {
     testthat::with_mocked_bindings(
       fit_single_config = function(...) {
         captured <<- list(...)$final_bayesian_iter
-        list(config_id = list(...)$config_row$config_id, status = "failed",
-             cv_above_test = NA, cv_above_test_reason = NA_character_,
-             fitted_workflow = NULL, best_params = NULL,
-             cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL,
-             uq = NULL, ad = NULL, warnings = NULL,
-             error_message = "mocked", runtime_secs = 0)
+        mock_member(list(...)$config_row$config_id, status = "failed", runtime_secs = 0)
       },
       tryCatch(
         fit(obj, n_best = 1L, compute_uq = FALSE, compute_ad = FALSE),
@@ -704,12 +738,7 @@ describe("fit() - recipe settings", {
     testthat::with_mocked_bindings(
       fit_single_config = function(...) {
         seen <<- list(...)[c("sg_window", "pca_threshold")]
-        list(config_id = list(...)$config_row$config_id, status = "failed",
-             cv_above_test = NA, cv_above_test_reason = NA_character_,
-             fitted_workflow = NULL, best_params = NULL,
-             cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL,
-             uq = NULL, ad = NULL, warnings = NULL,
-             error_message = "mocked", runtime_secs = 0)
+        mock_member(list(...)$config_row$config_id, status = "failed", runtime_secs = 0)
       },
       tryCatch(
         suppressWarnings(
@@ -834,8 +863,7 @@ describe("evaluate(), fit() and predict() - masked columns are never read", {
 
     expect_identical(wild$ev$evaluation$metrics, clean$ev$evaluation$metrics)
     expect_identical(wild$ft$models$cv_predictions, clean$ft$models$cv_predictions)
-    expect_identical(wild$ft$models$results[, c("config_id", "rmse", "rpd", "cv_rmse_mean")],
-                     clean$ft$models$results[, c("config_id", "rmse", "rpd", "cv_rmse_mean")])
+    expect_identical(wild$ft$models$metrics, clean$ft$models$metrics)
 
     ## New data, with and without its masked values poisoned, through the
     ## intervals and the applicability domain
@@ -1082,8 +1110,7 @@ describe("fit() - member ranking (#50)", {
       fit_single_config = function(...) {
         cfg  <- list(...)$config_row
         seen <<- c(seen, cfg$config_id)
-        list(config_id = cfg$config_id, status = "failed", error_message = "mocked",
-             runtime_secs = 0)
+        mock_member(cfg$config_id, status = "failed", runtime_secs = 0)
       },
       .package = "horizons"
     )
@@ -1136,7 +1163,7 @@ describe("fit() - a PCA member stores only the components it uses", {
     ## them, and every count from 2 on holds that one component (#278)
     cut <- fit_pca_cut()
 
-    expect_identical(cut$models$results$best_params[[1]]$num_comp, 1L)
+    expect_identical(chosen_params(cut$models)$num_comp, 1)
     expect_false(cut$models$results$cv_above_test)
     expect_identical(workflows::extract_fit_engine(cut$models$workflows[[1]])$horizons_ncomp, 1L)
 
@@ -1171,8 +1198,7 @@ describe("fit() - a PCA member stores only the components it uses", {
     expect_identical(predict(cut, new_rows, interval = TRUE),
                      predict(full, new_rows, interval = TRUE))
 
-    metrics <- c("rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae", "cv_rmse_mean", "cv_rpd_mean")
-    expect_identical(cut$models$results[metrics], full$models$results[metrics])
+    expect_identical(cut$models$metrics, full$models$metrics)
     expect_identical(cut$models$cv_predictions, full$models$cv_predictions)
     expect_identical(cut$models$ad, full$models$ad)
 
@@ -1302,12 +1328,7 @@ describe("fit() - on two daemons", {
     ## daemons than the one each that the check at the door spends
     expect_gt(mirai::info()[["completed"]], 2L)
 
-    cols <- c("config_id", "status", "rmse", "rrmse", "rsq_trad", "ccc", "rpd", "mae",
-              "cv_rmse_mean", "cv_rmse_se", "cv_rpd_mean", "cv_rpd_se")
-
-    expect_equal(par_fit$models$results[cols], seq_fit$models$results[cols])
-    expect_equal(par_fit$models$results$best_params,
-                 seq_fit$models$results$best_params)
+    expect_equal(scored_tables(par_fit, "models"), scored_tables(seq_fit, "models"))
     expect_equal(par_fit$models$cv_predictions, seq_fit$models$cv_predictions)
 
   })
@@ -1411,8 +1432,7 @@ fit_header <- function(obj, ...) {
         horizons_error_all_members_failed = function(e) NULL
       ),
       fit_single_config = function(...) {
-        list(config_id = "cfg_001", status = "failed", error_message = "mocked",
-             runtime_secs = 0)
+        mock_member("cfg_001", status = "failed", runtime_secs = 0)
       },
       .package = "horizons"
     )
@@ -1426,17 +1446,9 @@ fit_header <- function(obj, ...) {
 ## The members are mocked to succeed (the fitted workflow is a stand-in, which
 ## the validator does not read), so each test pays only for fit()'s own draws.
 
-fake_member <- function(config_row, ...) {
+fake_member <- function(config_row, ..., split_F) {
 
-  list(
-    config_id = config_row$config_id, status = "success", cv_above_test = FALSE,
-    cv_above_test_reason = NA_character_, fitted_workflow = "fitted workflow",
-    best_params = tibble::tibble(mtry = 2L), warm_start = TRUE, start_grid_size = 2L,
-    cv_predictions = NULL,
-    test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
-    cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 1.6), std_err = c(0.03, 0.1)),
-    uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_, runtime_secs = 1
-  )
+  mock_member(config_row$config_id, search = list(start_grid_size = 2L), split_F = split_F)
 
 }
 
@@ -1577,7 +1589,8 @@ describe("fit() - what it reports at its end", {
 
     expect_identical(res$cv_above_test, c(NA, NA))
     expect_identical(res$cv_above_test_reason, c(NA_character_, NA_character_))
-    expect_true(all(vapply(res$warnings, function(x) any(startsWith(x, why)), logical(1))))
+    expect_true(all(vapply(res$config_id, function(id) any(startsWith(warnings_of(got$value$models, id), why)),
+                           logical(1))))
 
     expect_length(w, 1L)
     expect_match(conditionMessage(w[[1]]), why, fixed = TRUE)
@@ -1813,23 +1826,17 @@ describe("fit() - the progress tree", {
     ## and warned, and one that failed. The fitted workflow is a stand-in;
     ## nothing past the validator, which does not check its class, reads it.
     members <- list(
-      cfg_001 = list(
-        config_id = "cfg_001", status = "success", cv_above_test = TRUE,
+      cfg_001 = mock_member(
+        "cfg_001", cv_above_test = TRUE,
         cv_above_test_reason = "test RPD 1.100 (95% bootstrap interval [0.900, 1.300], 12 test rows) is below the CV mean RPD 2.000",
-        fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
-        warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61,
-                                      ccc = 0.72, rpd = 1.1, mae = 0.41),
-        cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.4567, 2.0),
-                                    std_err = c(0.0321, 0.1234)),
-        uq = NULL, ad = NULL, warnings = "The final fit warned",
-        error_message = NA_character_, runtime_secs = 12.34
+        params = list(mtry = 2L, min_n = 5L), search = list(start_grid_size = 2L),
+        test = c(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
+        cv = c(rmse = 0.4567, rpd = 2.0), cv_se = c(rmse = 0.0321, rpd = 0.1234),
+        warnings = "The final fit warned", runtime_secs = 12.34, split_F = obj$evaluation$split
       ),
-      cfg_002 = list(
-        config_id = "cfg_002", status = "failed", cv_above_test = NA, cv_above_test_reason = NA_character_,
-        fitted_workflow = NULL, best_params = NULL, warm_start = TRUE, start_grid_size = 2L,
-        cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL, uq = NULL, ad = NULL,
-        warnings = NULL, error_message = "Warm-start tuning failed: mocked", runtime_secs = 3.4
+      cfg_002 = mock_member(
+        "cfg_002", status = "failed", search = list(start_grid_size = 2L),
+        error = "Warm-start tuning failed: mocked", runtime_secs = 3.4
       )
     )
 
@@ -1864,19 +1871,15 @@ describe("fit() - the progress tree", {
     obj <- rank_configs_as(mfo(), c("cfg_001", "cfg_002"))
 
     members <- list(
-      cfg_001 = list(
-        config_id = "cfg_001", status = "success", cv_above_test = FALSE, cv_above_test_reason = NA_character_,
-        fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
-        warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-        test_metrics = tibble::tibble(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
-        cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.4567, 2.0), std_err = c(0.0321, 0.1234)),
-        uq = NULL, ad = NULL, warnings = "The final fit warned", error_message = NA_character_, runtime_secs = 12.34
+      cfg_001 = mock_member(
+        "cfg_001", params = list(mtry = 2L, min_n = 5L), search = list(start_grid_size = 2L),
+        test = c(rmse = 0.512, rrmse = 20.4, rsq_trad = 0.61, ccc = 0.72, rpd = 1.1, mae = 0.41),
+        cv = c(rmse = 0.4567, rpd = 2.0), cv_se = c(rmse = 0.0321, rpd = 0.1234),
+        warnings = "The final fit warned", runtime_secs = 12.34, split_F = obj$evaluation$split
       ),
-      cfg_002 = list(
-        config_id = "cfg_002", status = "failed", cv_above_test = NA, cv_above_test_reason = NA_character_,
-        fitted_workflow = NULL, best_params = NULL, warm_start = TRUE, start_grid_size = 2L,
-        cv_predictions = NULL, test_metrics = NULL, cv_metrics = NULL, uq = NULL, ad = NULL,
-        warnings = NULL, error_message = "Warm-start tuning failed: mocked", runtime_secs = 3.4
+      cfg_002 = mock_member(
+        "cfg_002", status = "failed", search = list(start_grid_size = 2L),
+        error = "Warm-start tuning failed: mocked", runtime_secs = 3.4
       )
     )
 
@@ -1928,21 +1931,16 @@ describe("fit() - its door on daemons", {
     ## Read the fixture before anything is mocked (helper-memo.R)
     obj <- mfo()
 
-    member <- function(id) list(
-      config_id = id, status = "success", cv_above_test = FALSE, cv_above_test_reason = NA_character_,
-      fitted_workflow = "fitted workflow", best_params = tibble::tibble(mtry = 2L, min_n = 5L),
-      warm_start = TRUE, start_grid_size = 2L, cv_predictions = NULL,
-      test_metrics = tibble::tibble(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
-      cv_metrics = tibble::tibble(.metric = c("rmse", "rpd"), mean = c(0.45, 2.0), std_err = c(0.03, 0.1)),
-      uq = NULL, ad = NULL, warnings = NULL, error_message = NA_character_, runtime_secs = 1
-    )
+    member <- function(id, split_F) mock_member(id, params = list(mtry = 2L, min_n = 5L),
+                                                search = list(start_grid_size = 2L), cv = c(rmse = 0.45, rpd = 2.0),
+                                                split_F = split_F)
 
     local_mocked_bindings(
       running_under_load_all = function() FALSE,
       daemon_reports         = matching_daemons,
       check_parallel_backend = function(...) TRUE,
       connected_daemons      = function() 2L,
-      fit_single_config      = function(config_row, ...) member(config_row$config_id)
+      fit_single_config      = function(config_row, ..., split_F) member(config_row$config_id, split_F)
     )
 
     run <- function(...) {
@@ -2253,13 +2251,13 @@ describe("fit() - each fold's prep built once for the call", {
 
     ## Each member, fitted on its own on the same folds, preps its own with
     ## fit()'s code and fits the same
-    fields <- c("status", "best_params", "cv_predictions", "test_metrics", "cv_metrics", "warnings",
-                "error_message", "warm_start", "start_grid_size")
     built  <- character(0)
 
     for (id in names(args)) {
       alone <- do.call(real, utils::modifyList(args[[id]], list(fold_entries = NULL)))
-      expect_identical(alone[fields], kept[[id]][fields], label = id)
+      expect_identical(scored_slice(alone$slice), scored_slice(kept[[id]]$slice), label = id)
+      expect_identical(alone$slice$notes, kept[[id]]$slice$notes, label = id)
+      expect_identical(alone$cv_predictions, kept[[id]]$cv_predictions, label = id)
     }
 
     expect_length(built, 7L)
@@ -2316,7 +2314,10 @@ describe("fit() - its fold preparations on the daemons", {
     )
 
     expect_s3_class(err, "horizons_error_systemic")
-    expect_identical(nrow(err$results), 0L)
+
+    ## The members' tables, every one present, and no member finished
+    expect_named(err$results, RESULTS_TABLES)
+    expect_identical(nrow(err$results$results), 0L)
 
     msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(msg, "No mirai daemon is connected, so `fit()` stopped with 2 members still to fit.", fixed = TRUE)
@@ -2358,7 +2359,7 @@ describe("the weight budget through evaluate() and fit()", {
                                    control = control_horizons(verbose = FALSE)))
 
     expect_identical(fitted$models$results$status, "success")
-    expect_lte(fitted$models$results$best_params[[1]]$hidden_units, 4L)
+    expect_lte(chosen_params(fitted$models)$hidden_units, 4)
     expect_true(any(fitted$log$verb == "fit" & fitted$log$type == "note" &
                       grepl(note, fitted$log$message, fixed = TRUE)))
 
