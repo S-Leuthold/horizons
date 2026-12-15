@@ -48,7 +48,10 @@ tune::show_best
 #'
 #' On a fitted or ensembled object each returns the members' tables, which
 #' `fit()` wrote, and `from = "evaluate"` returns the tables of the
-#' evaluation it was fitted from. `show_best()` then ranks the members by
+#' evaluation it was fitted from. An evaluated object takes
+#' `from = "evaluate"` too, its default, so code reading evaluated and
+#' fitted objects alike can ask each for the evaluation's tables; it
+#' refuses `from = "fit"`, since it has not been fitted. `show_best()` then ranks the members by
 #' their own cross-validated values, those `fit()` took at each member's
 #' chosen point, by the same rule, the members that failed left out, and by
 #' `models$metric` when `metric` is `NULL`. Its first row can differ from
@@ -76,10 +79,10 @@ tune::show_best
 #'   verb ranked by when `NULL`. Metrics to maximize sort downward.
 #' @param n The number of configurations to return, at most; a whole
 #'   number of at least 1.
-#' @param from For a fitted or ensembled object, the verb whose tables to
-#'   read: `"fit"` (the default), the members' tables on `x$models`, or
-#'   `"evaluate"`, the evaluation's on `x$evaluation`. An evaluated object
-#'   that is not fitted holds only the evaluation's, and does not take it.
+#' @param from The verb whose tables to read: `"fit"`, the members' tables
+#'   on `x$models`, the default on a fitted or ensembled object, or
+#'   `"evaluate"`, the evaluation's on `x$evaluation`, the default on an
+#'   evaluated object, which holds only those and refuses `"fit"`.
 #'
 #' @return A tibble.
 #'
@@ -121,12 +124,13 @@ NULL
 
 #' @rdname evaluation_accessors
 #' @export
-collect_metrics.horizons_eval <- function(x, ..., type = c("long", "wide"), set = c("cv", "test", "train")) {
+collect_metrics.horizons_eval <- function(x, ..., type = c("long", "wide"), set = c("cv", "test", "train"),
+                                          from = "evaluate") {
 
   x <- validate_horizons_eval(x)
   check_accessor_dots()
 
-  table_metrics(x$evaluation, x$config$configs, type, set)
+  table_metrics(accessor_tables(x, from), x$config$configs, type, set)
 
 }
 
@@ -144,12 +148,12 @@ collect_metrics.horizons_fit <- function(x, ..., type = c("long", "wide"), set =
 
 #' @rdname evaluation_accessors
 #' @export
-collect_notes.horizons_eval <- function(x, ..., type = c("error", "warning", "note")) {
+collect_notes.horizons_eval <- function(x, ..., type = c("error", "warning", "note"), from = "evaluate") {
 
   x <- validate_horizons_eval(x)
   check_accessor_dots()
 
-  table_notes(x$evaluation, x$config$configs, type)
+  table_notes(accessor_tables(x, from), x$config$configs, type)
 
 }
 
@@ -166,12 +170,12 @@ collect_notes.horizons_fit <- function(x, ..., type = c("error", "warning", "not
 
 #' @rdname evaluation_accessors
 #' @export
-show_best.horizons_eval <- function(x, ..., metric = NULL, n = 5) {
+show_best.horizons_eval <- function(x, ..., metric = NULL, n = 5, from = "evaluate") {
 
   x <- validate_horizons_eval(x)
   check_accessor_dots()
 
-  table_best(x$evaluation, x$config$configs, metric, n)
+  table_best(accessor_tables(x, from), x$config$configs, metric, n)
 
 }
 
@@ -190,21 +194,37 @@ show_best.horizons_fit <- function(x, ..., metric = NULL, n = 5, from = c("fit",
 ## The accessors' work, on either slot's tables
 ## ---------------------------------------------------------------------------
 
-#' The tables a fitted object's accessor reads
+#' The tables an accessor reads
 #'
-#' @param x A validated `horizons_fit`.
+#' @description
+#' `from` takes the same values on every object: an evaluated object takes
+#' `"evaluate"` as a fitted one does, and refuses `"fit"`, the members'
+#' tables, which only [fit()] writes.
+#'
+#' @param x A validated `horizons_eval` or `horizons_fit`.
 #' @param from The accessor's `from`.
 #' @param call The frame a refusal reports: the accessor's.
 #' @return The `models` slot for `"fit"`, the `evaluation` slot for
 #'   `"evaluate"`; aborts with class `horizons_error_input` for anything
-#'   else.
+#'   else, and for `"fit"` on an object that has not been fitted.
 #' @keywords internal
 #' @noRd
 accessor_tables <- function(x, from, call = rlang::caller_env()) {
 
   from <- check_accessor_choices(from, c("fit", "evaluate"), call = call)
 
-  if (identical(from, "fit")) x$models else x$evaluation
+  if (identical(from, "evaluate")) return(x$evaluation)
+
+  if (!inherits(x, "horizons_fit")) {
+
+    abort_horizons(c(
+      "{.code from = \"fit\"} reads the members' tables, which {.fn fit} writes, and this object has not been fitted.",
+      "i" = "Its evaluation's tables are {.code from = \"evaluate\"}, the default on an evaluated object."
+    ), kind = "input", call = call)
+
+  }
+
+  x$models
 
 }
 

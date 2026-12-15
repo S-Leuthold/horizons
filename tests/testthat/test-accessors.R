@@ -283,7 +283,7 @@ describe("the accessors on a fitted object", {
 
   })
 
-  it("refuse a from outside its values, and on an evaluated object, as input errors", {
+  it("refuse a from outside its values, and from = \"fit\" on an evaluated object, as input errors", {
 
     f <- hand_fit()
 
@@ -293,8 +293,20 @@ describe("the accessors on a fitted object", {
     expect_error(collect_metrics(f, foo = 1), class = "horizons_error_input")
     expect_error(show_best(f, foo = 1), class = "horizons_error_input")
 
-    ## An evaluated object holds only the evaluation's tables
-    expect_error(collect_metrics(hand_eval(), from = "evaluate"), class = "horizons_error_input")
+    ## An evaluated object holds only the evaluation's tables: it takes
+    ## from = "evaluate", its default, as a fitted object does, and refuses
+    ## the members' tables
+    e <- hand_eval()
+    expect_identical(collect_metrics(e, from = "evaluate"), collect_metrics(e))
+    expect_identical(collect_notes(e, from = "evaluate"), collect_notes(e))
+    expect_identical(show_best(e, from = "evaluate"), show_best(e))
+    expect_error(collect_notes(e, from = "evaluation"), "must be one of", class = "horizons_error_input")
+
+    for (accessor in list(collect_metrics, collect_notes, show_best)) {
+      err <- tryCatch(accessor(e, from = "fit"), error = function(cnd) cnd)
+      expect_s3_class(err, "horizons_error_input")
+      expect_match(conditionMessage(err), "this object has not been fitted", fixed = TRUE)
+    }
 
   })
 

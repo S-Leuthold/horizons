@@ -14,7 +14,8 @@
   x,
   ...,
   type = c("long", "wide"),
-  set = c("cv", "test", "train")
+  set = c("cv", "test", "train"),
+  from = "evaluate"
 )
 
 \method{collect_metrics}{horizons_fit}(
@@ -25,7 +26,7 @@
   from = c("fit", "evaluate")
 )
 
-\method{collect_notes}{horizons_eval}(x, ..., type = c("error", "warning", "note"))
+\method{collect_notes}{horizons_eval}(x, ..., type = c("error", "warning", "note"), from = "evaluate")
 
 \method{collect_notes}{horizons_fit}(
   x,
@@ -34,7 +35,7 @@
   from = c("fit", "evaluate")
 )
 
-\method{show_best}{horizons_eval}(x, ..., metric = NULL, n = 5)
+\method{show_best}{horizons_eval}(x, ..., metric = NULL, n = 5, from = "evaluate")
 
 \method{show_best}{horizons_fit}(x, ..., metric = NULL, n = 5, from = c("fit", "evaluate"))
 }
@@ -52,10 +53,10 @@ For \code{collect_notes()}, the note types to return, any of \code{"error"},
 \code{"test"} (the test set) and \code{"train"} (the training rows the final
 model was fitted on); all three by default.}
 
-\item{from}{For a fitted or ensembled object, the verb whose tables to
-read: \code{"fit"} (the default), the members' tables on \code{x$models}, or
-\code{"evaluate"}, the evaluation's on \code{x$evaluation}. An evaluated object
-that is not fitted holds only the evaluation's, and does not take it.}
+\item{from}{The verb whose tables to read: \code{"fit"}, the members' tables
+on \code{x$models}, the default on a fitted or ensembled object, or
+\code{"evaluate"}, the evaluation's on \code{x$evaluation}, the default on an
+evaluated object, which holds only those and refuses \code{"fit"}.}
 
 \item{metric}{The metric to rank by, one of \code{"rmse"}, \code{"rrmse"},
 \code{"rsq_trad"}, \code{"ccc"}, \code{"rpd"} and \code{"mae"}; the metric the tables'
@@ -111,7 +112,10 @@ rows are the configurations \code{fit(n_best = )} takes.
 
 On a fitted or ensembled object each returns the members' tables, which
 \code{fit()} wrote, and \code{from = "evaluate"} returns the tables of the
-evaluation it was fitted from. \code{show_best()} then ranks the members by
+evaluation it was fitted from. An evaluated object takes
+\code{from = "evaluate"} too, its default, so code reading evaluated and
+fitted objects alike can ask each for the evaluation's tables; it
+refuses \code{from = "fit"}, since it has not been fitted. \code{show_best()} then ranks the members by
 their own cross-validated values, those \code{fit()} took at each member's
 chosen point, by the same rule, the members that failed left out, and by
 \code{models$metric} when \code{metric} is \code{NULL}. Its first row can differ from
