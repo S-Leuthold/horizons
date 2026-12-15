@@ -1279,6 +1279,7 @@ expect_same_member <- function(got, want, test_rows, notes = TRUE) {
   expect_identical(scored_slice(got$slice), scored_slice(want$slice))
   if (notes) expect_identical(got$slice$notes, want$slice$notes)
   expect_identical(got$cv_predictions, want$cv_predictions)
+  expect_identical(got$test_predictions, want$test_predictions)
   expect_identical(got$retune_gain, want$retune_gain)
   expect_equal(got$uq, want$uq)
   expect_equal(got$ad, want$ad)
@@ -1448,6 +1449,7 @@ expect_same_members <- function(got, want) {
   expect_identical(got$models$notes, want$models$notes)
   expect_identical(got$models$best_config, want$models$best_config)
   expect_identical(got$models$cv_predictions, want$models$cv_predictions)
+  expect_identical(got$models$test_predictions, want$models$test_predictions)
   expect_equal(got$models$uq, want$models$uq)
   expect_equal(got$models$ad, want$models$ad)
 

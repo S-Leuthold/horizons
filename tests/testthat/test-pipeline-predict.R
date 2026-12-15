@@ -149,6 +149,7 @@ add_member_copy <- function(fit, config_id = "cfg_002") {
   members <- fit$models$results$config_id
   fit$models[RESULTS_TABLES] <- relabel_configs(fit$models[RESULTS_TABLES], c(members, from),
                                                 c(members, config_id))
+  fit$models$test_predictions <- copy_row(fit$models$test_predictions)
 
   validate_horizons_fit(fit)
 

@@ -673,11 +673,12 @@ compare_to_reference <- function(a, A = sprintf("A%d", a$w)) {
   same_members <- all(vapply(horizons:::RESULTS_TABLES, function(t) {
     identical(untime(a$fit$models[[t]]), untime(ref$fit$models[[t]]))
   }, logical(1)))
-  check(sprintf("%s: fit() chose the sequential run's members, with identical results tables and out-of-fold predictions", A),
+  check(sprintf("%s: fit() chose the sequential run's members, with identical results tables, out-of-fold and test predictions", A),
         identical(a$fit$models$best_config, ref$fit$models$best_config) &&
           identical(a$fit$models$results$config_id, ref$fit$models$results$config_id) &&
           same_members &&
-          identical(a$fit$models$cv_predictions, ref$fit$models$cv_predictions),
+          identical(a$fit$models$cv_predictions, ref$fit$models$cv_predictions) &&
+          identical(a$fit$models$test_predictions, ref$fit$models$test_predictions),
         paste(a$fit$models$results$config_id, collapse = ", "))
   check(sprintf("%s: predict() identical to the sequential run's", A), identical(a$pred, ref$pred), paste(nrow(a$pred), "rows"))
 }

@@ -1624,7 +1624,10 @@ make_valid_fit <- function() {
     metric            = "rpd",
     predictor_schema  = c("4000", "3999", "3998"),
     response_bound    = 45.2,
-    cv_predictions    = tibble::tibble()
+    cv_predictions    = tibble::tibble(),
+    test_predictions  = tibble::tibble(sample_id = rep(c("S1", "S2"), 2), config_id = rep(c("cfg_a", "cfg_b"), each = 2),
+                                       truth = rep(c(1, 2), 2), .pred = c(1.1, 2.1, 0.9, 2.3),
+                                       .pred_unbounded = c(1.1, 2.1, 0.9, 2.3))
   ), bind_slices(lapply(members, `[[`, "slice"), "models"), list(
     uq                = list(cfg_a = list(quantile_model = 1, scores = seq(-1, 1, length.out = 10),
                                           level_default = 0.9)),
@@ -2475,6 +2478,30 @@ test_that("validate_horizons_fit refuses a broken members table through table_fi
                    "workflows holds a member without status \"success\" in results: \"cfg_b\"")
 
   ## The tables fit() writes pass
+  obj <- make_valid_fit()
+  expect_identical(validate_horizons_fit(obj), obj)
+
+})
+
+test_that("validate_horizons_fit refuses test predictions without their columns, with a member's sample twice, or of a member with no workflow", {
+
+  rule <- "test_predictions must be a data frame of exactly"
+
+  obj <- make_valid_fit()
+  obj$models$test_predictions$.pred_unbounded <- NULL
+  err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
+  expect_true(any(startsWith(err$findings, rule)))
+
+  obj <- make_valid_fit()
+  obj$models$test_predictions <- obj$models$test_predictions[c(1, 1:4), ]
+  err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
+  expect_identical(err$findings, "test_predictions holds a member's prediction of a sample more than once")
+
+  obj <- make_valid_fit()
+  obj$models$test_predictions$config_id[1:2] <- "cfg_z"
+  err <- expect_error(suppressMessages(validate_horizons_fit(obj)), class = "horizons_error_validation")
+  expect_identical(err$findings, "test_predictions holds a member with no fitted workflow: \"cfg_z\"")
+
   obj <- make_valid_fit()
   expect_identical(validate_horizons_fit(obj), obj)
 

@@ -137,7 +137,10 @@
 #'
 #' @return List: `slice`, the member's slice of the members' results tables
 #'   (`empty_tables("models")`); `workflow`, its fitted workflow, slimmed;
-#'   `cv_predictions`, its out-of-fold predictions; `uq` and `ad`, its
+#'   `cv_predictions`, its out-of-fold predictions; `test_predictions`, its
+#'   predictions of the test rows (`sample_id`, `config_id`, `truth`, `.pred`,
+#'   the prediction the test metrics were scored on, and `.pred_unbounded`,
+#'   the value before the response bound); `uq` and `ad`, its
 #'   intervals' and applicability domain's bundles, or `NULL`; and
 #'   `retune_gain`, the best candidate's lead over `evaluate()`'s
 #'   hyperparameters in its own standard errors (`choose_member_params()`),
@@ -632,6 +635,17 @@ fit_single_config <- function(config_row,
 
     if (!is.null(na_reason)) pin(na_reason)
 
+    ## The test rows' predictions, kept beside the out-of-fold ones: .pred,
+    ## what the test metrics were scored on and predict() delivers, and the
+    ## value before the response bound
+    test_predictions <- tibble::tibble(
+      sample_id       = test_data[[id_column(role_map)]],
+      config_id       = config_id,
+      truth           = as.double(test_truth),
+      .pred           = as.double(scored$pred),
+      .pred_unbounded = as.double(scored$pred_unbounded)
+    )
+
     ## -----------------------------------------------------------------------
     ## Step 8b: The fit rows, scored as the test rows are
     ## -----------------------------------------------------------------------
@@ -769,9 +783,10 @@ fit_single_config <- function(config_row,
     }
 
     list(
-      workflow       = fitted_workflow,
-      cv_predictions = cv_predictions,
-      uq             = uq_result,
+      workflow         = fitted_workflow,
+      cv_predictions   = cv_predictions,
+      test_predictions = test_predictions,
+      uq               = uq_result,
       ad             = ad_result,
       cv             = cv_rows,
       test           = scored,
@@ -810,11 +825,12 @@ fit_single_config <- function(config_row,
                                     notes        = notes,
                                     runtime_secs = runtime,
                                     slot         = "models"),
-      workflow       = NULL,
-      cv_predictions = NULL,
-      uq             = NULL,
-      ad             = NULL,
-      retune_gain    = retune_gain
+      workflow         = NULL,
+      cv_predictions   = NULL,
+      test_predictions = NULL,
+      uq               = NULL,
+      ad               = NULL,
+      retune_gain      = retune_gain
     )
 
   } else {
@@ -834,11 +850,12 @@ fit_single_config <- function(config_row,
                                  notes        = notes,
                                  runtime_secs = runtime,
                                  slot         = "models"),
-      workflow       = value$workflow,
-      cv_predictions = value$cv_predictions,
-      uq             = value$uq,
-      ad             = value$ad,
-      retune_gain    = retune_gain
+      workflow         = value$workflow,
+      cv_predictions   = value$cv_predictions,
+      test_predictions = value$test_predictions,
+      uq               = value$uq,
+      ad               = value$ad,
+      retune_gain      = retune_gain
     )
 
   }

@@ -77,7 +77,7 @@ make_fit_best_params <- function(mtry = 5L, trees = 200L, min_n = 5L) {
 
 ## Expected fields in the output list: the member's slice of the members'
 ## results tables, and its fitted parts
-EXPECTED_FIT_FIELDS <- c("slice", "workflow", "cv_predictions", "uq", "ad", "retune_gain")
+EXPECTED_FIT_FIELDS <- c("slice", "workflow", "cv_predictions", "test_predictions", "uq", "ad", "retune_gain")
 
 ## A member's cross-validated rows of `metrics`: .metric, .estimate, std_err
 cv_rows_of <- function(slice) {
@@ -378,6 +378,24 @@ describe("fit_single_config() - the test-set metrics rows", {
     expect_true(all(is.na(test_met$std_err)))
     expect_true(is.finite(metric_of(slice, "rmse")))
     expect_true(metric_of(slice, "rmse") > 0)
+
+  })
+
+  it("are the metrics of the member's stored test predictions, one row per test row, its stored workflow's back-transformed predictions", {
+
+    shared    <- fsc()
+    test_rows <- rsample::testing(shared$setup$split_F)
+    preds     <- back_transform_predictions(stats::predict(shared$result$workflow, new_data = test_rows)$.pred, "none")
+    stored    <- shared$result$test_predictions
+
+    expect_named(stored, c("sample_id", "config_id", "truth", ".pred", ".pred_unbounded"))
+    expect_identical(stored$sample_id, test_rows$sample_id)
+    expect_identical(stored$truth, test_rows$SOC)
+    expect_identical(unique(stored$config_id), "fit_test_001")
+    expect_identical(stored$.pred, preds)
+    expect_identical(stored$.pred_unbounded, stored$.pred)
+    expect_identical(compute_original_scale_metrics(stored$truth, stored$.pred)$.estimate,
+                     test_rows_of(shared$result$slice)$.estimate)
 
   })
 

@@ -304,6 +304,14 @@ member, as in \code{evaluation}. The progress tree shows each of a member's
 notes and horizons' own warnings, and other packages' warnings capped at
 the five most frequent; \code{notes} holds every one.
 }
+
+Beside the members' out-of-fold predictions (\code{models$cv_predictions}),
+\code{models$test_predictions} holds each member's predictions of the test
+rows, one row per member that succeeded and test row: \code{sample_id},
+\code{config_id}, \code{truth}, \code{.pred}, the prediction its test-set metrics were
+scored on and \code{\link[=predict]{predict()}} delivers, and \code{.pred_unbounded}, the value
+before the response bound (see Value), which equals \code{.pred} wherever the
+bound did not change it.
 }
 
 \section{Members that fail}{

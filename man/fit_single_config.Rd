@@ -169,7 +169,10 @@ built them, shaped as \code{\link[=evaluate_single_config]{evaluate_single_confi
 \value{
 List: \code{slice}, the member's slice of the members' results tables
 (\code{empty_tables("models")}); \code{workflow}, its fitted workflow, slimmed;
-\code{cv_predictions}, its out-of-fold predictions; \code{uq} and \code{ad}, its
+\code{cv_predictions}, its out-of-fold predictions; \code{test_predictions}, its
+predictions of the test rows (\code{sample_id}, \code{config_id}, \code{truth}, \code{.pred},
+the prediction the test metrics were scored on, and \code{.pred_unbounded},
+the value before the response bound); \code{uq} and \code{ad}, its
 intervals' and applicability domain's bundles, or \code{NULL}; and
 \code{retune_gain}, the best candidate's lead over \code{evaluate()}'s
 hyperparameters in its own standard errors (\code{choose_member_params()}),

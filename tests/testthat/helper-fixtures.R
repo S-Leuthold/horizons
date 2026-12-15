@@ -523,6 +523,8 @@ hand_scored_slice <- function(config_id, outcome, test, cv, params = list(mtry =
 #' the point kept and `candidates` nothing; a `start_grid_size` that is not
 #' `NA` gives it one candidate, chosen. `warnings` are its warnings' lines.
 #' A failed member has its `error`, `class` and `trace`, and no fitted parts.
+#' A member's test predictions are `test_predictions`, by default none (a
+#' typed table with no rows).
 mock_member <- function(config_id, status = "success", outcome = "SOC",
                         test = c(rmse = 0.5, rrmse = 20, rsq_trad = 0.6, ccc = 0.7, rpd = 1.5, mae = 0.4),
                         train = test, cv = c(rmse = 0.45, rpd = 1.6), cv_se = c(rmse = 0.03, rpd = 0.1),
@@ -530,8 +532,8 @@ mock_member <- function(config_id, status = "success", outcome = "SOC",
                         params = list(mtry = 2L), search = list(), cv_above_test = FALSE,
                         cv_above_test_reason = NA_character_, warnings = NULL, error = "mocked",
                         class = NA_character_, trace = NULL, workflow = "fitted workflow",
-                        cv_predictions = NULL, uq = NULL, ad = NULL, retune_gain = NA_real_,
-                        runtime_secs = 1) {
+                        cv_predictions = NULL, test_predictions = NULL, uq = NULL, ad = NULL,
+                        retune_gain = NA_real_, runtime_secs = 1) {
 
   search <- utils::modifyList(list(warm_start = TRUE, start_grid_size = NA_integer_, bayes_iter = NA_integer_,
                                    bayes_stop = NA_character_, retune_moved = FALSE), search)
@@ -542,7 +544,8 @@ mock_member <- function(config_id, status = "success", outcome = "SOC",
     return(list(
       slice = failed_slice(config_id, outcome, error, class = class, trace = trace, search = search,
                            notes = notes, runtime_secs = runtime_secs, slot = "models"),
-      workflow = NULL, cv_predictions = NULL, uq = NULL, ad = NULL, retune_gain = retune_gain
+      workflow = NULL, cv_predictions = NULL, test_predictions = NULL, uq = NULL, ad = NULL,
+      retune_gain = retune_gain
     ))
 
   }
@@ -577,7 +580,11 @@ mock_member <- function(config_id, status = "success", outcome = "SOC",
                       notes        = notes,
                       runtime_secs = runtime_secs,
                       slot         = "models"),
-    workflow = workflow, cv_predictions = cv_predictions, uq = uq, ad = ad, retune_gain = retune_gain
+    workflow = workflow, cv_predictions = cv_predictions,
+    test_predictions = test_predictions %||% tibble::tibble(sample_id = character(0), config_id = character(0),
+                                                            truth = double(0), .pred = double(0),
+                                                            .pred_unbounded = double(0)),
+    uq = uq, ad = ad, retune_gain = retune_gain
   )
 
 }

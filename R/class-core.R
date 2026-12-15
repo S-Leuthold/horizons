@@ -206,6 +206,7 @@ new_horizons_data <- function(analysis = NULL,
                   predictor_schema  = NULL,  ## character: training-axis predictor columns
                   response_bound    = NULL,  ## numeric: deploy-time winsorization bound (compute_response_bound(): max + 0.5 * (max - anchor), capped at a finite upper bound of outcome_range)
                   cv_predictions    = NULL,  ## tibble: .row, sample_id, .fold, config_id, .pred_trans, truth, .pred
+                  test_predictions  = NULL,  ## tibble: sample_id, config_id, truth, .pred (as scored and served), .pred_unbounded
                   results           = NULL,  ## tibble: one row per member: status, the CV-above-test check, runtime_secs
                   metrics           = NULL,  ## tibble: cv (out-of-fold) and test value of each metric, twelve rows per member that succeeded
                   params            = NULL,  ## tibble: every candidate's tuned parameters, the kept one marked; with the re-tune off the point kept
@@ -2625,9 +2626,10 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #' Accumulated checks (reported together, in one condition):
 #'
 #' 1. **Slot completeness**: every key [new_horizons_data()] declares for
-#'    the `models` slot is present (see [contract_keys()]), 23 in all:
+#'    the `models` slot is present (see [contract_keys()]), 24 in all:
 #'    `workflows`, `n_models`, `best_config`, `metric`,
-#'    `predictor_schema`, `response_bound`, `cv_predictions`, the six
+#'    `predictor_schema`, `response_bound`, `cv_predictions`,
+#'    `test_predictions`, the six
 #'    results tables (`results`, `metrics`, `params`, `search`, `notes`,
 #'    `candidates`), `uq`, `ad`, `selection_present`, `seed`, `seed_rule`,
 #'    `workers`, `layout`, `control`, `timestamp`, `runtime_secs`. [fit()]
@@ -2674,6 +2676,10 @@ validate_horizons_eval <- function(x, call = rlang::caller_env()) {
 #'    checked against its candidates (*not enforced*).
 #' 14. **workflows are successes**: every workflow's member has status
 #'    `"success"` in `results`.
+#' 15. **test_predictions**: a data frame of exactly `sample_id`,
+#'    `config_id` (character), `truth`, `.pred` and `.pred_unbounded`
+#'    (doubles), one row per member and test row, every member a fitted
+#'    workflow's.
 #'
 #' @param x `horizons_fit`. The object to validate.
 #' @param call The frame the error reports: the verb that validated.
@@ -3002,6 +3008,40 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
       errors <- c(errors, cli::format_inline(
         "{.field cv_predictions} for {cli::qty(length(repeated))}member{?s} {.val {repeated}} {?has/have} a {.field .row} more than once"
       ))
+
+    }
+
+  }
+
+  ## The members' test predictions ------------------------------------------------
+  ## ensemble()'s diagnostics read them by member and sample, so each pair
+  ## is one row, and a member is one fitted workflow's. A missing key is the
+  ## completeness check's finding.
+
+  tp <- md$test_predictions
+
+  if ("test_predictions" %in% names(md)) {
+
+    tp_cols <- c("sample_id", "config_id", "truth", ".pred", ".pred_unbounded")
+
+    if (!is.data.frame(tp) || !identical(names(tp), tp_cols) || !is.character(tp$config_id) ||
+        !is.atomic(tp$sample_id) || !all(vapply(tp[c("truth", ".pred", ".pred_unbounded")], is.double, logical(1)))) {
+
+      errors <- c(errors, cli::format_inline(
+        "{.field test_predictions} must be a data frame of exactly {.field {tp_cols}}: {.field config_id} character and {.field truth}, {.field .pred} and {.field .pred_unbounded} doubles"
+      ))
+
+    } else {
+
+      if (anyDuplicated(as.data.frame(tp[c("config_id", "sample_id")])) > 0) {
+        errors <- c(errors, cli::format_inline("{.field test_predictions} holds a member's prediction of a sample more than once"))
+      }
+
+      stray <- setdiff(tp$config_id, wf_keys)
+
+      if (wf_valid && length(stray) > 0) {
+        errors <- c(errors, cli::format_inline("{.field test_predictions} holds {cli::qty(length(stray))}{?a member/members} with no fitted workflow: {.val {stray}}"))
+      }
 
     }
 

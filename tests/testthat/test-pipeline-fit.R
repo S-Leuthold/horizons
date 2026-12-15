@@ -385,6 +385,39 @@ describe("fit() - its control", {
 })
 
 
+describe("fit() - test_predictions", {
+
+  it("holds every member that succeeded on every test row of the split, once each, and its rows give the stored test metrics", {
+
+    result <- fit60()$fit
+    stored <- result$models$test_predictions
+    test   <- rsample::testing(rebuild_split(result)$split)
+
+    successes <- result$models$results$config_id[result$models$results$status == "success"]
+
+    expect_named(stored, c("sample_id", "config_id", "truth", ".pred", ".pred_unbounded"))
+    expect_identical(unique(stored$config_id), successes)
+    expect_identical(anyDuplicated(as.data.frame(stored[c("config_id", "sample_id")])), 0L)
+
+    for (id in successes) {
+
+      own <- stored[stored$config_id == id, ]
+      expect_identical(own$sample_id, test$sample_id, label = id)
+      expect_identical(own$truth, test$SOC, label = id)
+
+      scored <- compute_original_scale_metrics(own$truth, own$.pred)
+      expect_identical(scored$.estimate,
+                       vapply(scored$.metric, function(m) metric_of(result$models, m, "test", id), numeric(1),
+                              USE.NAMES = FALSE),
+                       label = id)
+
+    }
+
+  })
+
+})
+
+
 describe("fit() - cv_predictions", {
 
   it("is a tibble with every expected column and the predictions of every successful config", {

@@ -187,6 +187,14 @@
 #'   notes and horizons' own warnings, and other packages' warnings capped at
 #'   the five most frequent; `notes` holds every one.
 #'
+#' Beside the members' out-of-fold predictions (`models$cv_predictions`),
+#' `models$test_predictions` holds each member's predictions of the test
+#' rows, one row per member that succeeded and test row: `sample_id`,
+#' `config_id`, `truth`, `.pred`, the prediction its test-set metrics were
+#' scored on and [predict()] delivers, and `.pred_unbounded`, the value
+#' before the response bound (see Value), which equals `.pred` wherever the
+#' bound did not change it.
+#'
 #' @section Members that fail:
 #' Each member is one unit: a failure in any step of its re-tune, its
 #' out-of-fold predictions, its final fit or its test scoring fails that
@@ -1392,6 +1400,9 @@ fit <- function(x,
 
   }
 
+  ## The members' predictions of the test rows, the successes' in rank order
+  test_predictions <- dplyr::bind_rows(lapply(results_list[succeeded], `[[`, "test_predictions"))
+
   ## Every member failed. Abort here with the members' errors; carrying on
   ## reached validate_horizons_fit(), which refused the empty workflows slot
   ## with a structural message that said nothing about why.
@@ -1500,7 +1511,8 @@ fit <- function(x,
     metric            = rank_metric,
     predictor_schema  = predictor_schema,
     response_bound    = response_bound,
-    cv_predictions    = all_cv_predictions
+    cv_predictions    = all_cv_predictions,
+    test_predictions  = test_predictions
   ), tables, list(
     uq                = uq_list,
     ad                = ad_list,
