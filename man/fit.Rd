@@ -319,6 +319,11 @@ rows, one row per member that succeeded and test row: \code{sample_id},
 scored on and \code{\link[=predict]{predict()}} delivers, and \code{.pred_unbounded}, the value
 before the response bound (see Value), which equals \code{.pred} wherever the
 bound did not change it.
+
+\link[=evaluation_accessors]{collect_metrics()},
+\link[=evaluation_accessors]{collect_notes()} and
+\link[=evaluation_accessors]{show_best()} read the members' tables on a fitted
+object, and the evaluation's with \code{from = "evaluate"}.
 }
 
 \section{Members that fail}{

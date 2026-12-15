@@ -18,12 +18,13 @@ tune::collect_notes
 #' @export
 tune::show_best
 
-#' Read an evaluation's results tables
+#' Read the results tables of an evaluation or a fit
 #'
 #' @description
 #' Methods for tune's [tune::collect_metrics()], [tune::collect_notes()] and
 #' [tune::show_best()] that read the results tables [evaluate()] stores on
-#' `x$evaluation` (see "The results tables" in [evaluate()]), with each
+#' `x$evaluation` (see "The results tables" in [evaluate()]) and [fit()]
+#' stores on `x$models` (see "The results tables" in [fit()]), with each
 #' configuration's `model`, `transformation`, `preprocessing` and
 #' `feature_selection` joined from `x$config$configs` after `config_id`. They
 #' reshape and sort what is stored and compute nothing.
@@ -41,20 +42,25 @@ tune::show_best
 #'   wide layout. It ranks by the rule `evaluate()` picks `best_config` by
 #'   and `fit()` picks its members by: the configurations that succeeded,
 #'   or, when none did, those whose Bayesian search was skipped, with ties
-#'   going to the first `config_id`. So, with `metric` left `NULL`, its first
-#'   row is `best_config`, and its first `n_best` rows are the configurations
-#'   `fit(n_best = )` takes.
+#'   going to the first `config_id`. So, on an evaluation and with `metric`
+#'   left `NULL`, its first row is `best_config`, and its first `n_best`
+#'   rows are the configurations `fit(n_best = )` takes.
 #'
-#' Each checks `x` as [fit()] does, so an object whose evaluation is not
-#' in this version's tables (one saved by an earlier version, say) is refused
-#' with a validation error rather than read as holding no rows.
+#' On a fitted or ensembled object each returns the members' tables, which
+#' `fit()` wrote, and `from = "evaluate"` returns the tables of the
+#' evaluation it was fitted from. `show_best()` then ranks the members by
+#' their own cross-validated values, those `fit()` took at each member's
+#' chosen point, by the same rule, the members that failed left out, and by
+#' `models$metric` when `metric` is `NULL`. Its first row can differ from
+#' `models$best_config`, which is `evaluate()`'s first choice among the
+#' members.
 #'
-#' A fitted or ensembled object holds the evaluation it was fitted from, and
-#' these methods return that evaluation's tables; a later version will
-#' return the members' tables for a fitted object. A configuration that was
-#' not scored (one that failed) has no `metrics` rows, so it has no row in
-#' `collect_metrics()` either. On an object [fit()] started cold, nothing
-#' was evaluated, and each returns no rows.
+#' Each checks `x` as [fit()] does, so an object whose tables are not this
+#' version's (one saved by an earlier version, say) is refused with a
+#' validation error rather than read as holding no rows. A configuration or
+#' member that was not scored (one that failed) has no `metrics` rows, so it
+#' has no row in `collect_metrics()` either. On an object [fit()] started
+#' cold, nothing was evaluated, so `from = "evaluate"` returns no rows.
 #'
 #' @param x A `horizons_eval` object, from [evaluate()], or an object fitted
 #'   or ensembled from one.
@@ -66,10 +72,14 @@ tune::show_best
 #'   `"test"` (the test set) and `"train"` (the training rows the final
 #'   model was fitted on); all three by default.
 #' @param metric The metric to rank by, one of `"rmse"`, `"rrmse"`,
-#'   `"rsq_trad"`, `"ccc"`, `"rpd"` and `"mae"`; the metric the evaluation
-#'   was ranked by when `NULL`. Metrics to maximize sort downward.
+#'   `"rsq_trad"`, `"ccc"`, `"rpd"` and `"mae"`; the metric the tables'
+#'   verb ranked by when `NULL`. Metrics to maximize sort downward.
 #' @param n The number of configurations to return, at most; a whole
 #'   number of at least 1.
+#' @param from For a fitted or ensembled object, the verb whose tables to
+#'   read: `"fit"` (the default), the members' tables on `x$models`, or
+#'   `"evaluate"`, the evaluation's on `x$evaluation`. An evaluated object
+#'   that is not fitted holds only the evaluation's, and does not take it.
 #'
 #' @return A tibble.
 #'
@@ -88,8 +98,8 @@ tune::show_best
 #' many times it was raised) and `trace` (an error's backtrace, kept under
 #' `control_horizons(keep_traces = TRUE)`).
 #'
-#' @seealso [evaluate()], whose "The results tables" section describes each
-#'   table and every value its columns take.
+#' @seealso [evaluate()] and [fit()], whose "The results tables" sections
+#'   describe each table and every value its columns take.
 #'
 #' @examples
 #' \dontrun{
@@ -99,6 +109,11 @@ tune::show_best
 #' collect_metrics(e, type = "wide")
 #' collect_notes(e, type = "error")
 #' show_best(e, metric = "rpd", n = 3)
+#'
+#' f <- fit(e, n_best = 3)
+#'
+#' collect_metrics(f, set = "test")
+#' collect_metrics(f, from = "evaluate")
 #' }
 #'
 #' @name evaluation_accessors
@@ -110,15 +125,20 @@ collect_metrics.horizons_eval <- function(x, ..., type = c("long", "wide"), set 
 
   x <- validate_horizons_eval(x)
   check_accessor_dots()
-  type <- check_accessor_choices(type, c("long", "wide"))
-  set  <- check_accessor_choices(set, METRIC_SETS, several = TRUE)
 
-  metrics <- x$evaluation$metrics
-  rows    <- metrics[metrics$set %in% set, , drop = FALSE]
+  table_metrics(x$evaluation, x$config$configs, type, set)
 
-  if (identical(type, "wide")) rows <- wide_metrics(rows, set)
+}
 
-  with_descriptors(rows, x$config$configs)
+#' @rdname evaluation_accessors
+#' @export
+collect_metrics.horizons_fit <- function(x, ..., type = c("long", "wide"), set = c("cv", "test", "train"),
+                                         from = c("fit", "evaluate")) {
+
+  x <- validate_horizons_fit(x)
+  check_accessor_dots()
+
+  table_metrics(accessor_tables(x, from), x$config$configs, type, set)
 
 }
 
@@ -128,11 +148,19 @@ collect_notes.horizons_eval <- function(x, ..., type = c("error", "warning", "no
 
   x <- validate_horizons_eval(x)
   check_accessor_dots()
-  type <- check_accessor_choices(type, NOTE_TYPES, several = TRUE)
 
-  notes <- x$evaluation$notes
+  table_notes(x$evaluation, x$config$configs, type)
 
-  with_descriptors(notes[notes$type %in% type, , drop = FALSE], x$config$configs)
+}
+
+#' @rdname evaluation_accessors
+#' @export
+collect_notes.horizons_fit <- function(x, ..., type = c("error", "warning", "note"), from = c("fit", "evaluate")) {
+
+  x <- validate_horizons_fit(x)
+  check_accessor_dots()
+
+  table_notes(accessor_tables(x, from), x$config$configs, type)
 
 }
 
@@ -142,15 +170,100 @@ show_best.horizons_eval <- function(x, ..., metric = NULL, n = 5) {
 
   x <- validate_horizons_eval(x)
   check_accessor_dots()
-  metric <- metric %||% x$evaluation[["metric"]]
-  check_rank_metric_arg(metric)
-  check_arg(rlang::check_number_whole, n, min = 1, allow_infinite = TRUE)
 
-  ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(x$evaluation, metric))$rows, metric)
+  table_best(x$evaluation, x$config$configs, metric, n)
+
+}
+
+#' @rdname evaluation_accessors
+#' @export
+show_best.horizons_fit <- function(x, ..., metric = NULL, n = 5, from = c("fit", "evaluate")) {
+
+  x <- validate_horizons_fit(x)
+  check_accessor_dots()
+
+  table_best(accessor_tables(x, from), x$config$configs, metric, n)
+
+}
+
+## ---------------------------------------------------------------------------
+## The accessors' work, on either slot's tables
+## ---------------------------------------------------------------------------
+
+#' The tables a fitted object's accessor reads
+#'
+#' @param x A validated `horizons_fit`.
+#' @param from The accessor's `from`.
+#' @param call The frame a refusal reports: the accessor's.
+#' @return The `models` slot for `"fit"`, the `evaluation` slot for
+#'   `"evaluate"`; aborts with class `horizons_error_input` for anything
+#'   else.
+#' @keywords internal
+#' @noRd
+accessor_tables <- function(x, from, call = rlang::caller_env()) {
+
+  from <- check_accessor_choices(from, c("fit", "evaluate"), call = call)
+
+  if (identical(from, "fit")) x$models else x$evaluation
+
+}
+
+#' collect_metrics() on one slot's tables
+#'
+#' @param tables The slot: `x$evaluation` or `x$models`.
+#' @param configs `x$config$configs`.
+#' @param type,set The accessor's arguments.
+#' @param call The frame a refusal reports: the accessor's.
+#' @return As [collect_metrics()][evaluation_accessors].
+#' @keywords internal
+#' @noRd
+table_metrics <- function(tables, configs, type, set, call = rlang::caller_env()) {
+
+  type <- check_accessor_choices(type, c("long", "wide"), call = call)
+  set  <- check_accessor_choices(set, METRIC_SETS, several = TRUE, call = call)
+
+  rows <- tables$metrics[tables$metrics$set %in% set, , drop = FALSE]
+
+  if (identical(type, "wide")) rows <- wide_metrics(rows, set)
+
+  with_descriptors(rows, configs)
+
+}
+
+#' collect_notes() on one slot's tables
+#'
+#' @inheritParams table_metrics
+#' @param type The accessor's argument.
+#' @return As [collect_notes()][evaluation_accessors].
+#' @keywords internal
+#' @noRd
+table_notes <- function(tables, configs, type, call = rlang::caller_env()) {
+
+  type <- check_accessor_choices(type, NOTE_TYPES, several = TRUE, call = call)
+
+  with_descriptors(tables$notes[tables$notes$type %in% type, , drop = FALSE], configs)
+
+}
+
+#' show_best() on one slot's tables
+#'
+#' @inheritParams table_metrics
+#' @param metric,n The accessor's arguments; `metric` defaults to the slot's
+#'   own (`metric`).
+#' @return As [show_best()][evaluation_accessors].
+#' @keywords internal
+#' @noRd
+table_best <- function(tables, configs, metric, n, call = rlang::caller_env()) {
+
+  metric <- metric %||% tables[["metric"]]
+  check_rank_metric_arg(metric, call = call)
+  check_arg(rlang::check_number_whole, n, min = 1, allow_infinite = TRUE, call = call)
+
+  ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(tables, metric))$rows, metric)
   ids    <- utils::head(ranked$config_id, n)
 
   ## The pooled row of each configuration, in the ranking's order
-  wide <- collect_metrics(x, type = "wide")
+  wide <- table_metrics(tables, configs, "wide", METRIC_SETS)
   wide <- wide[is.na(wide$group), , drop = FALSE]
 
   wide[match(ids, wide$config_id), , drop = FALSE]

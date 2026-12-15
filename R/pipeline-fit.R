@@ -198,6 +198,11 @@
 #' before the response bound (see Value), which equals `.pred` wherever the
 #' bound did not change it.
 #'
+#' [collect_metrics()][evaluation_accessors],
+#' [collect_notes()][evaluation_accessors] and
+#' [show_best()][evaluation_accessors] read the members' tables on a fitted
+#' object, and the evaluation's with `from = "evaluate"`.
+#'
 #' @section Members that fail:
 #' Each member is one unit: a failure in any step of its re-tune, its
 #' out-of-fold predictions, its final fit or its test scoring fails that

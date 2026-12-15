@@ -87,18 +87,24 @@ describe("fit() - cold start from one configuration (#45)", {
 
   })
 
-  it("gives no rows from the accessors on a cold start, and evaluate()'s tables on a fitted object", {
+  it("gives the member's tables from the accessors, and no rows of evaluate()'s on a cold start", {
 
-    expect_identical(nrow(collect_metrics(cold)), 0L)
-    expect_identical(nrow(collect_notes(cold)), 0L)
-    expect_identical(nrow(show_best(cold)), 0L)
+    ## The member's own readings, by default
+    expect_identical(collect_metrics(cold)[names(cold$models$metrics)], cold$models$metrics)
+    expect_identical(unique(collect_metrics(cold)$config_id), "cfg_001")
+    expect_identical(show_best(cold)$config_id, "cfg_001")
 
-    ## A fitted object returns the evaluation it was fitted from, until the
-    ## members have tables of their own
+    ## Nothing was evaluated
+    expect_identical(nrow(collect_metrics(cold, from = "evaluate")), 0L)
+    expect_identical(nrow(collect_notes(cold, from = "evaluate")), 0L)
+    expect_identical(nrow(show_best(cold, from = "evaluate")), 0L)
+
+    ## A fitted object returns the evaluation it was fitted from on request
     expect_gt(nrow(collect_metrics(ev)), 0L)
-    expect_identical(collect_metrics(warm), collect_metrics(ev))
-    expect_identical(collect_notes(warm), collect_notes(ev))
-    expect_identical(show_best(warm), show_best(ev))
+    expect_identical(collect_metrics(warm, from = "evaluate"), collect_metrics(ev))
+    expect_identical(collect_notes(warm, from = "evaluate"), collect_notes(ev))
+    expect_identical(show_best(warm, from = "evaluate"), show_best(ev))
+    expect_identical(collect_metrics(warm)[names(warm$models$metrics)], warm$models$metrics)
 
   })
 
