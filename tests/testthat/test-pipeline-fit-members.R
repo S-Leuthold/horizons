@@ -1271,13 +1271,18 @@ build_member_task <- function() {
 member_task <- function() memo_fixture("member_task", build_member_task)
 
 ## Two fits of one member that must be the same wherever they ran: the
-## member's tables less its run time, and with `notes` its notes, its
-## out-of-fold predictions, its re-tune's lead, its intervals and its domain,
-## and what its workflow predicts
+## member's tables less its run time, its notes among them only with
+## `notes`, its out-of-fold predictions, its re-tune's lead, its intervals
+## and its domain, and what its workflow predicts
 expect_same_member <- function(got, want, test_rows, notes = TRUE) {
 
-  expect_identical(scored_slice(got$slice), scored_slice(want$slice))
-  if (notes) expect_identical(got$slice$notes, want$slice$notes)
+  scored <- function(member) {
+    slice <- scored_slice(member$slice)
+    if (!notes) slice$notes <- NULL
+    slice
+  }
+
+  expect_identical(scored(got), scored(want))
   expect_identical(got$cv_predictions, want$cv_predictions)
   expect_identical(got$test_predictions, want$test_predictions)
   expect_identical(got$retune_gain, want$retune_gain)

@@ -2313,7 +2313,10 @@ describe("fit() - its fold preparations on the daemons", {
     )
 
     expect_s3_class(err, "horizons_error_systemic")
-    expect_identical(nrow(err$results), 0L)
+
+    ## The members' tables, every one present, and no member finished
+    expect_named(err$results, RESULTS_TABLES)
+    expect_identical(nrow(err$results$results), 0L)
 
     msg <- gsub("\\s+", " ", conditionMessage(err))
     expect_match(msg, "No mirai daemon is connected, so `fit()` stopped with 2 members still to fit.", fixed = TRUE)
