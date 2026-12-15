@@ -88,6 +88,32 @@ describe("fit() - NA-outcome rows with UQ on (#67)", {
 
   })
 
+  it("takes the response bound over the fit rows alone, never the calibration rows (#68)", {
+
+    ## The largest calibration outcome raised above every other, in the
+    ## table and in evaluate()'s split, which keeps it in the top quartile's
+    ## stratum, so every partition is drawn as it was
+    top    <- calib_ids[which.max(analysis$SOC[match(calib_ids, analysis$sample_id)])]
+    higher <- max(analysis$SOC, na.rm = TRUE) + 1
+    raised <- obj
+    raised$data$analysis$SOC[analysis$sample_id %in% top] <- higher
+    raised$evaluation$split$data$SOC[raised$evaluation$split$data$sample_id %in% top] <- higher
+
+    rr <- suppressWarnings(fit(raised, n_best = 1L, compute_uq = TRUE, compute_ad = FALSE, seed = 42L))
+
+    outcome_of <- function(ids) raised$data$analysis$SOC[match(ids, raised$data$analysis$sample_id)]
+    fit_rows   <- unique(rr$models$cv_predictions$sample_id)
+    calib_rows <- setdiff(rsample::training(rr$evaluation$split)$sample_id, fit_rows)
+
+    ## Precondition: the partitions held, and a calibration row's outcome
+    ## lies above every fit row's, so a bound that read it would differ
+    expect_setequal(calib_rows, calib_ids)
+    expect_gt(max(outcome_of(calib_rows)), max(outcome_of(fit_rows)))
+
+    expect_identical(rr$models$response_bound, compute_response_bound(outcome_of(fit_rows), outcome_range_setting(raised)))
+
+  })
+
 })
 
 
@@ -636,6 +662,11 @@ describe("fit() - the response bound in the stored metrics", {
       expect_true(all(is.finite(stored$.estimate[stored$.metric != "ccc"])), label = id)
       expect_identical(stored$n_bounded, rep(1L, length(METRICS)), label = id)
 
+      ## The training rows are scored under the same bound, which none of
+      ## them passes
+      train <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "train", ]
+      expect_identical(train$n_bounded, rep(0L, length(METRICS)), label = id)
+
       ## The blown row: bounded in .pred, its size kept in .pred_unbounded
       row <- ft$models$test_predictions[ft$models$test_predictions$config_id == id &
                                           ft$models$test_predictions$sample_id == blown, ]
@@ -673,6 +704,10 @@ describe("fit() - the response bound in the stored metrics", {
       stored <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "test", ]
       expect_false(is.finite(stored$.estimate[stored$.metric == "rmse"]), label = id)
       expect_true(all(is.na(stored$n_bounded)), label = id)
+
+      ## Nor are the training rows counted
+      train <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "train", ]
+      expect_identical(train$n_bounded, rep(NA_integer_, length(METRICS)), label = id)
       expect_true("The test-set metrics are not finite: a back-transformed prediction overflowed." %in%
                     warnings_of(ft$models, id), label = id)
 

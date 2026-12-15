@@ -1741,8 +1741,9 @@ describe("fit() - the members axis (#60)", {
     ## success, while the fifth waits: the success is read first, so the
     ## failures are ordinary ones and the fit returns. Read failures first,
     ## they would trip it with the fifth still to fit.
-    fitted <- run(4L)
+    fitted <- tryCatch(run(4L), horizons_error_systemic = function(e) e)
 
+    expect_s3_class(fitted, "horizons_fit")
     expect_identical(fitted$models$results$status, c("failed", "failed", "failed", "success", "success"))
     expect_identical(fitted$models$best_config, "cfg_004")
 

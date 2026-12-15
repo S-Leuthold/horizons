@@ -1459,6 +1459,9 @@ describe("evaluate() - the response bound in the stored metrics", {
 
     for (id in ev$evaluation$results$config_id) {
       expect_identical(m$n_bounded[m$config_id == id & m$set == "test"], rep(1L, length(METRICS)), label = id)
+      ## The training rows are scored under the same bound, which none of
+      ## them passes
+      expect_identical(m$n_bounded[m$config_id == id & m$set == "train"], rep(0L, length(METRICS)), label = id)
       expect_true(all(is.finite(m$.estimate[m$config_id == id & m$set == "test" & m$.metric != "ccc"])), label = id)
       expect_true(any(startsWith(warnings_of(ev$evaluation, id),
                                  "1 test prediction was above the response upper bound")), label = id)
@@ -1477,6 +1480,31 @@ describe("evaluate() - the response bound in the stored metrics", {
                                        control = control_horizons(output_dir = dir, verbose = FALSE)))
     expect_identical(again$value$evaluation$metrics, m)
     expect_length(said(again$warnings), 1L)
+
+  })
+
+  it("scores without the bound under response_bound = FALSE: nothing counted, an overflow's metrics not finite and why, no warning, the bound still recorded", {
+
+    got <- collect_warnings(evaluate(make_blowup_object(4000), prune = FALSE, seed = 307L,
+                                     control = control_horizons(response_bound = FALSE, verbose = FALSE)))
+    ev  <- got$value
+    m   <- ev$evaluation$metrics
+
+    ## Neither the test nor the training rows are counted
+    expect_true(all(is.na(m$n_bounded)))
+
+    for (id in ev$evaluation$results$config_id) {
+      expect_false(is.finite(m$.estimate[m$config_id == id & m$set == "test" & m$.metric == "rmse"]), label = id)
+      expect_true("The test-set metrics are not finite: a back-transformed prediction overflowed." %in%
+                    warnings_of(ev$evaluation, id), label = id)
+    }
+
+    expect_length(Filter(function(w) inherits(w, "horizons_warning_applicability"), got$warnings), 0L)
+
+    ## The bound is recorded whether or not it was applied, and the setting
+    ## with the scoring record
+    expect_true(is.finite(ev$evaluation$response_bound))
+    expect_false(ev$evaluation$scoring$settings$response_bound)
 
   })
 
@@ -1917,15 +1945,18 @@ describe("evaluate() - checkpointing", {
       template_slice(template, config_row$config_id)
     })
 
-    out <- utils::capture.output(again <- suppressWarnings(
+    ## A run that read the file as current would stop at its validator on
+    ## the file's twelve rows, so a stop is read as a failure here
+    out <- utils::capture.output(again <- tryCatch(suppressWarnings(
       evaluate(ck$value$obj, prune = FALSE, seed = 42L, control = control_horizons(output_dir = ck$dir, verbose = TRUE))
-    ))
+    ), horizons_error = function(e) e))
 
+    expect_s3_class(again, "horizons_eval")
     expect_identical(ran, "cfg_001")
     expect_true(paste("\u2502  Dropped 1 checkpoint written in an earlier checkpoint format, by an earlier version",
                       "of horizons (will be re-evaluated)") %in% out)
-    expect_identical(again$evaluation$metrics[again$evaluation$metrics$config_id == "cfg_002", ],
-                     template$metrics[template$metrics$config_id == "cfg_002", ])
+    kept <- if (inherits(again, "horizons_eval")) again$evaluation$metrics[again$evaluation$metrics$config_id == "cfg_002", ]
+    expect_identical(kept, template$metrics[template$metrics$config_id == "cfg_002", ])
     expect_identical(readRDS(file.path(ckpt, "cfg_001.rds"))$format, CHECKPOINT_FORMAT)
 
   })
