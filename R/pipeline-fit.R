@@ -1578,8 +1578,9 @@ fit <- function(x,
 
   ## How many of the members' stored test and training predictions the
   ## response bound changed: one warning, and a line below
-  log_bounded(collector, tables, response_bound, "fit", "member")
-  bound_line <- bounded_tree_line(tables, response_bound)
+  counts     <- bounded_counts(tables)
+  log_bounded(collector, counts, response_bound, "fit", "member")
+  bound_line <- bounded_tree_line(sum(counts$n), response_bound)
 
   ## What the run reported goes on the object's log before it is certified
   x$log <- log_close(collector, x$log)

@@ -131,7 +131,10 @@ fit_ensemble_weighted <- function(object,
     runtime_secs  = as.numeric(difftime(Sys.time(), started, units = "secs")),
     oof_pred      = oof_pred,
     optimize      = optimize,
-    seed          = seed
+    seed          = seed,
+    ## Scored on what predict() delivers, under the setting fit() ran with;
+    ## the members' predictions combined above stay unbounded
+    response_bound = served_response_bound(object)
   ))
 
   with_run_records(contract, member_pred)

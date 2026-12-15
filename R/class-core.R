@@ -233,9 +233,9 @@ new_horizons_data <- function(analysis = NULL,
     ensemble = list(method          = NULL,
                     model           = NULL,   ## weights tibble (weighted) or trained workflow (penalized/xgb)
                     weights         = NULL,
-                    predictions     = NULL,
-                    metrics         = NULL,
-                    member_metrics  = NULL,
+                    predictions     = NULL,   ## tibble: sample_id, .pred (as scored and served), .pred_unbounded, truth
+                    metrics         = NULL,   ## tibble: .metric, .estimator, .estimate, n_bounded
+                    member_metrics  = NULL,   ## tibble: .metric, .estimator, .estimate, config_id, n_bounded
                     improvement     = NULL,
                     oof_predictions = NULL,
                     optimize        = NULL,   ## build-time optimize flag (for UQ fold re-derivation)
@@ -1904,11 +1904,13 @@ seed_record_findings <- function(record, where) {
 #' 4. **model, per method**: `weighted` carries the weights tibble
 #'    (`member` + `coef` columns); `penalized`/`xgb` carry a trained
 #'    `workflow`.
-#' 5. **predictions**: data frame with `sample_id`, numeric `.pred`, numeric
-#'    `truth`.
-#' 6. **metrics**: data frame with `.metric`, `.estimator`, `.estimate`.
+#' 5. **predictions**: data frame with `sample_id`, numeric `.pred`,
+#'    numeric `.pred_unbounded`, numeric `truth`.
+#' 6. **metrics**: data frame with `.metric`, `.estimator`, `.estimate` and
+#'    an integer `n_bounded`.
 #' 7. **member_metrics**: data frame with `.metric`, `.estimate`,
-#'    `config_id`; every `config_id` must be a known member.
+#'    `config_id` and an integer `n_bounded`; every `config_id` must be a
+#'    known member.
 #' 8. **improvement**: single numeric; `NA` when the ensemble or every
 #'    member has no value of the rank metric.
 #' 9. **oof_predictions**: NULL, or data frame with `.row`, `.pred`, `truth`.
@@ -2060,27 +2062,34 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
 
   ## predictions -------------------------------------------------------------------
 
+  ## The combined test predictions as scored and served (.pred) and before
+  ## the response bound (.pred_unbounded)
   p <- ens$predictions
 
   if (!is.data.frame(p) ||
-      !all(c("sample_id", ".pred", "truth") %in% names(p))) {
+      !all(c("sample_id", ".pred", ".pred_unbounded", "truth") %in% names(p))) {
 
-    errors <- c(errors, cli::format_inline("{.field predictions} must be a data frame with {.field sample_id}, {.field .pred}, {.field truth}"))
+    errors <- c(errors, cli::format_inline("{.field predictions} must be a data frame with {.field sample_id}, {.field .pred}, {.field .pred_unbounded}, {.field truth}"))
 
-  } else if (!is.numeric(p$.pred) || !is.numeric(p$truth)) {
+  } else if (!is.numeric(p$.pred) || !is.numeric(p$.pred_unbounded) || !is.numeric(p$truth)) {
 
-    errors <- c(errors, cli::format_inline("{.field predictions} columns {.field .pred} and {.field truth} must be numeric"))
+    errors <- c(errors, cli::format_inline("{.field predictions} columns {.field .pred}, {.field .pred_unbounded} and {.field truth} must be numeric"))
 
   }
 
   ## metrics -------------------------------------------------------------------------
 
+  ## Each reading with the count of the predictions the bound changed
   m <- ens$metrics
 
   if (!is.data.frame(m) ||
-      !all(c(".metric", ".estimator", ".estimate") %in% names(m))) {
+      !all(c(".metric", ".estimator", ".estimate", "n_bounded") %in% names(m))) {
 
-    errors <- c(errors, cli::format_inline("{.field metrics} must be a data frame with {.field .metric}, {.field .estimator}, {.field .estimate}"))
+    errors <- c(errors, cli::format_inline("{.field metrics} must be a data frame with {.field .metric}, {.field .estimator}, {.field .estimate}, {.field n_bounded}"))
+
+  } else if (!is.integer(m$n_bounded)) {
+
+    errors <- c(errors, cli::format_inline("{.field metrics$n_bounded} must be integer"))
 
   }
 
@@ -2089,9 +2098,13 @@ validate_horizons_ensemble <- function(x, call = rlang::caller_env()) {
   mm <- ens$member_metrics
 
   if (!is.data.frame(mm) ||
-      !all(c(".metric", ".estimate", "config_id") %in% names(mm))) {
+      !all(c(".metric", ".estimate", "config_id", "n_bounded") %in% names(mm))) {
 
-    errors <- c(errors, cli::format_inline("{.field member_metrics} must be a data frame with {.field .metric}, {.field .estimate}, {.field config_id}"))
+    errors <- c(errors, cli::format_inline("{.field member_metrics} must be a data frame with {.field .metric}, {.field .estimate}, {.field config_id}, {.field n_bounded}"))
+
+  } else if (!is.integer(mm$n_bounded)) {
+
+    errors <- c(errors, cli::format_inline("{.field member_metrics$n_bounded} must be integer"))
 
   } else if (w_valid) {
 

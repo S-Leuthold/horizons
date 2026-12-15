@@ -455,6 +455,24 @@ make_blowup_object <- function(height = 4, n = 80, seed = 307L) {
 
 }
 
+#' fit() of make_blowup_object(height) after evaluate(), at seed 307, two
+#' members (plsr and elastic_net), no UQ or AD, run under
+#' `control_horizons(response_bound = )`, built once per process.
+#'
+#' @return List: `obj` (the object, with `attr(, "blown")`), `fit` and
+#'   `warnings` (every warning fit() raised).
+blowup_fit <- function(height, response_bound = TRUE) {
+  memo_fixture("blowup_fit", build_blowup_fit, height = height, response_bound = response_bound)
+}
+
+build_blowup_fit <- function(height, response_bound) {
+  obj <- make_blowup_object(height)
+  ev  <- suppressWarnings(evaluate(obj, seed = 307L, prune = FALSE, control = control_horizons(verbose = FALSE)))
+  got <- collect_warnings(fit(ev, n_best = 2L, seed = 307L, compute_uq = FALSE, compute_ad = FALSE,
+                              control = control_horizons(response_bound = response_bound, verbose = FALSE)), ".")
+  list(obj = obj, fit = got$value, warnings = got$warnings)
+}
+
 ## ---------------------------------------------------------------------------
 ## An evaluation ranked by hand
 ## ---------------------------------------------------------------------------

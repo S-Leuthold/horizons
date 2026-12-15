@@ -33,6 +33,25 @@
 #' metrics, as `predict()` leaves such a row out of what it combines, while
 #' `fit()`'s test metrics for the members that could use it still count it.
 #'
+#' The stored test metrics are those of the predictions `predict()` delivers.
+#' The ensemble's (`metrics`) are scored on its combined prediction bounded
+#' once by the fit's response upper bound (`models$response_bound`), as
+#' `predict()` on the ensemble serves it, and each member's
+#' (`member_metrics`) on its predictions bounded as `predict()` serves that
+#' member's, so they equal its test metrics in `models$metrics`; the members'
+#' predictions the meta-learner combines are not bounded. Each reading
+#' records how many predictions the bound changed, `n_bounded`, the same on
+#' its six rows, and `predictions` holds the combined test predictions as
+#' scored and served (`.pred`) and before the bound (`.pred_unbounded`).
+#' When any count is above zero, `ensemble()` says so in one
+#' `horizons_warning_applicability`, a line in its summary, and a line in
+#' `ensemble$warnings` for the ensemble and each member, giving the largest
+#' value the bound replaced. `ensemble()` follows the setting [fit()] ran
+#' with: under `control_horizons(response_bound = FALSE)` the metrics are
+#' scored without the bound, every `n_bounded` is `NA`, the two prediction
+#' columns are equal, and a metric that is not finite because a
+#' back-transformed prediction overflowed says so in `ensemble$warnings`.
+#'
 #' Combined predictions are clamped to `configure()`'s `outcome_range`, as
 #' every scored and served prediction is, and `ensemble()` aborts with class
 #' `horizons_error_input` before fitting anything when an observed outcome
@@ -58,7 +77,8 @@
 #' tune's for the chosen candidate, a member's while predicting the test
 #' rows) are kept in `ensemble$warnings`, as a member's are in
 #' `models$notes`, with the package's own lines about the
-#' ensemble: the meta-learner's candidates left out for a missing fold, the
+#' ensemble: the predictions the response bound changed and metrics that are
+#' not finite, the meta-learner's candidates left out for a missing fold, the
 #' CV+ intervals not computed, and their measured test coverage not
 #' computed. horizons' own warnings are written to the
 #' log and raised once at the end. Among them, as in [evaluate()] and
@@ -99,7 +119,7 @@
 #' @param control A [control_horizons()] object: how the run goes, not what
 #'   it computes. `ensemble()` reads `allow_par`, `verbose`, `debug`,
 #'   `keep_traces` and `min_calib_rows`, and refuses any other field that is
-#'   set. With `debug = TRUE` the meta-learner runs in this session and its
+#'   set, `response_bound` among them: it follows the fit's. With `debug = TRUE` the meta-learner runs in this session and its
 #'   first failure, inside tuning included, stops the call with its
 #'   backtrace; with `keep_traces = TRUE` a failure's backtrace is kept as
 #'   text in the abort's `results`. With `allow_par = TRUE`, the meta-learner's CV tuning and its
@@ -428,15 +448,28 @@ ensemble <- function(x,
 
   ## The ensemble's own warnings, as a member's are kept: another package's
   ## (an engine's, tune's notes for the chosen candidate) and the package's
-  ## own lines, pinned (the candidates left out, the CV+ intervals not
-  ## computed, their measured coverage not computed). horizons' topic
-  ## warnings go to the log as well, once.
-  warning_log <- dplyr::bind_rows(unit_warning_records(records), warning_log)
+  ## own lines, pinned (the scoring's: the predictions the response bound
+  ## changed and metrics not finite, for the ensemble and each member; the
+  ## candidates left out, the CV+ intervals not computed, their measured
+  ## coverage not computed). horizons' topic warnings go to the log as well,
+  ## once.
+  score_lines <- contract$warnings
+  warning_log <- dplyr::bind_rows(unit_warning_records(records),
+                                  if (length(score_lines) > 0) text_records(score_lines, pinned = TRUE),
+                                  warning_log)
   x$ensemble["warnings"] <- list(render_warning_log(warning_log))
 
   log_unit_records(collector, records)
   log_flagged(collector, flagged,
               consequence = "so {?it is/they are} left out of the ensemble's test predictions and metrics")
+
+  ## How many of the stored test predictions, the ensemble's and its
+  ## members', the response bound changed: one warning, and a line in the
+  ## summary. The bound is the fit's, under the setting fit() ran with.
+  bound      <- served_response_bound(x)
+  counts     <- ensemble_bounded_counts(x$ensemble)
+  log_bounded(collector, counts$members, bound, "ensemble", "member", combined = counts$combined)
+  bound_line <- bounded_tree_line(sum(counts$members$n) + counts$combined, bound)
 
   ## What the run reported goes on the object's log before it is certified
   x$log <- log_close(collector, x$log)
@@ -452,7 +485,7 @@ ensemble <- function(x,
 
   if (verbose) {
 
-    render_ensemble_summary(x$ensemble, rank_metric, strata_lines)
+    render_ensemble_summary(x$ensemble, rank_metric, strata_lines, bound_line)
 
   }
 
@@ -481,9 +514,11 @@ ensemble <- function(x,
 #' @param strata_lines List with `meta` and `cv_plus`: the tree's line for
 #'   the meta-learner's folds and for the CV+ folds when either did not
 #'   stratify as asked (`strata_tree_line()`), or `NULL`.
+#' @param bound_line The line on the stored test predictions the response
+#'   bound changed (`bounded_tree_line()`), or `NULL` when it changed none.
 #' @return Invisibly NULL; called for its console output.
 #' @keywords internal
-render_ensemble_summary <- function(contract, rank_metric, strata_lines = list()) {
+render_ensemble_summary <- function(contract, rank_metric, strata_lines = list(), bound_line = NULL) {
 
   ## Top contributing members (by absolute weight) --------------------------
 
@@ -538,6 +573,10 @@ render_ensemble_summary <- function(contract, rank_metric, strata_lines = list()
     if (isTRUE(imp > 0)) imp_line else cli::col_yellow(imp_line),
     "\n"
   ))
+
+  ## The stored test predictions the response bound changed, as evaluate()'s
+  ## and fit()'s footers say it
+  if (!is.null(bound_line)) cat(paste0("\u2502  \u251c\u2500 ", cli::col_yellow(bound_line), "\n"))
 
   ## UQ status ---------------------------------------------------------------
 

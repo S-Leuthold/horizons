@@ -1670,15 +1670,18 @@ make_valid_ensemble <- function() {
     method          = "weighted",
     model           = weights,
     weights         = weights,
-    predictions     = tibble::tibble(sample_id = c("S1", "S2"),
-                                     .pred     = c(1.1, 2.2),
-                                     truth     = c(1.0, 2.0)),
+    predictions     = tibble::tibble(sample_id       = c("S1", "S2"),
+                                     .pred           = c(1.1, 2.2),
+                                     .pred_unbounded = c(1.1, 2.2),
+                                     truth           = c(1.0, 2.0)),
     metrics         = tibble::tibble(.metric    = "rmse",
                                      .estimator = "standard",
-                                     .estimate  = 0.15),
+                                     .estimate  = 0.15,
+                                     n_bounded  = 0L),
     member_metrics  = tibble::tibble(.metric   = c("rmse", "rmse"),
                                      .estimate = c(0.2, 0.3),
-                                     config_id = c("cfg_a", "cfg_b")),
+                                     config_id = c("cfg_a", "cfg_b"),
+                                     n_bounded = c(0L, 0L)),
     improvement     = 0.05,
     oof_predictions = tibble::tibble(.row  = 1:2,
                                      .pred = c(1.2, 2.1),
@@ -1722,6 +1725,36 @@ test_that("validate_horizons_ensemble passes a well-formed weighted contract", {
 
   ## Act & Assert
   expect_identical(validate_horizons_ensemble(obj), obj)
+
+})
+
+test_that("validate_horizons_ensemble refuses predictions without the value before the bound, and readings without their count", {
+
+  obj <- make_valid_ensemble()
+
+  no_unbounded <- obj
+  no_unbounded$ensemble$predictions$.pred_unbounded <- NULL
+  err <- expect_error(validate_horizons_ensemble(no_unbounded), class = "horizons_error_validation")
+  expect_true(any(grepl("predictions must be a data frame with sample_id, .pred, .pred_unbounded, truth",
+                        err$findings, fixed = TRUE)))
+
+  no_count <- obj
+  no_count$ensemble$metrics$n_bounded <- NULL
+  err <- expect_error(validate_horizons_ensemble(no_count), class = "horizons_error_validation")
+  expect_true(any(grepl("metrics must be a data frame with .metric, .estimator, .estimate, n_bounded",
+                        err$findings, fixed = TRUE)))
+
+  no_member_count <- obj
+  no_member_count$ensemble$member_metrics$n_bounded <- NULL
+  err <- expect_error(validate_horizons_ensemble(no_member_count), class = "horizons_error_validation")
+  expect_true(any(grepl("member_metrics must be a data frame with .metric, .estimate, config_id, n_bounded",
+                        err$findings, fixed = TRUE)))
+
+  ## A count that is not a whole number
+  double_count <- obj
+  double_count$ensemble$metrics$n_bounded <- 0.5
+  err <- expect_error(validate_horizons_ensemble(double_count), class = "horizons_error_validation")
+  expect_true(any(grepl("metrics$n_bounded must be integer", err$findings, fixed = TRUE)))
 
 })
 
@@ -1999,7 +2032,7 @@ test_that("validate_horizons_ensemble rejects malformed data-frame slots", {
   no_truth <- make_valid_ensemble()
   no_truth$ensemble$predictions <- tibble::tibble(sample_id = "S1", .pred = 1)
   expect_error(validate_horizons_ensemble(no_truth),
-               "predictions must be a data frame with sample_id, .pred, truth",
+               "predictions must be a data frame with sample_id, .pred, .pred_unbounded, truth",
                fixed = TRUE, class = "horizons_error_validation")
 
   ## predictions carrying the out-of-fold column in place of .pred, as a
@@ -2007,14 +2040,14 @@ test_that("validate_horizons_ensemble rejects malformed data-frame slots", {
   no_pred <- make_valid_ensemble()
   no_pred$ensemble$predictions <- data.frame(sample_id = "S1", .pred_oof = 1, truth = 1)
   expect_error(validate_horizons_ensemble(no_pred),
-               "predictions must be a data frame with sample_id, .pred, truth",
+               "predictions must be a data frame with sample_id, .pred, .pred_unbounded, truth",
                fixed = TRUE, class = "horizons_error_validation")
 
   ## predictions with every column, one of them not numeric
   char_pred <- make_valid_ensemble()
   char_pred$ensemble$predictions$.pred <- as.character(char_pred$ensemble$predictions$.pred)
   expect_error(validate_horizons_ensemble(char_pred),
-               "predictions columns .pred and truth must be numeric",
+               "predictions columns .pred, .pred_unbounded and truth must be numeric",
                fixed = TRUE, class = "horizons_error_validation")
 
   ## oof_predictions missing .row

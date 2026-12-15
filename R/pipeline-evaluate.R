@@ -1747,8 +1747,9 @@ evaluate <- function(x,
   ## How many stored test and training predictions the response bound
   ## changed, resumed configurations' included: one warning, and a line in
   ## the footer
-  log_bounded(collector, tables, response_bound, "evaluate", "configuration")
-  bound_line <- bounded_tree_line(tables, response_bound)
+  counts     <- bounded_counts(tables)
+  log_bounded(collector, counts, response_bound, "evaluate", "configuration")
+  bound_line <- bounded_tree_line(sum(counts$n), response_bound)
 
   ## -----------------------------------------------------------------------
   ## Step 10: Determine best config

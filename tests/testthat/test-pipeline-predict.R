@@ -1233,7 +1233,7 @@ describe("predict.horizons_fit() - response bound guardrail", {
     ## A control recorded before the field existed applies the bound
     old <- low
     old$models$control$response_bound <- NULL
-    expect_true(response_bound_on(old))
+    expect_identical(served_response_bound(old), bound)
     expect_warning(p_old <- predict(old, new_df, interval = FALSE), "winsorized",
                    class = "horizons_warning_applicability")
     expect_true(all(p_old$.pred <= bound))
@@ -1241,7 +1241,7 @@ describe("predict.horizons_fit() - response bound guardrail", {
     ## Off: the predictions as the members made them, and no warning
     off <- low
     off$models$control$response_bound <- FALSE
-    expect_false(response_bound_on(off))
+    expect_null(served_response_bound(off))
     expect_no_warning(p_off <- predict(off, new_df, interval = FALSE), class = "horizons_warning_applicability")
     expect_identical(p_off$.pred, p_raw$.pred)
 

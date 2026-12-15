@@ -229,12 +229,13 @@ predict_members_on_test <- function(object, members, call = rlang::caller_env())
   ##
   ## The members predict through the same helper predict() uses, without the
   ## response bound (still clamped to outcome_range, as their out-of-fold
-  ## predictions were): these predictions feed the ensemble's own test_F
-  ## scoring (metrics, member_metrics, improvement) and the meta-combine, so
-  ## ranking and comparison must see each member as it predicts — a blow-up
-  ## member must score terribly, not be laundered by the deploy guardrail. A
-  ## member that cannot predict the test rows stops the build with the same
-  ## error.
+  ## predictions were): these predictions are the meta-learner's inputs, and
+  ## must match the out-of-fold predictions it trained on, which the bound
+  ## never touched. The stored test metrics (metrics, member_metrics,
+  ## improvement) are scored on what predict() delivers, the bound applied
+  ## in build_ensemble_contract(), so a member's blow-up stays visible as its
+  ## count, n_bounded, and its line in the ensemble's warnings. A member that
+  ## cannot predict the test rows stops the build with the same error.
   member_pred <- predict_members(
     object, members, test_data,
     header = "The ensemble could not be built: {n_failed} of its {n_total} member{?s} could not predict the test rows.",
@@ -692,7 +693,10 @@ fit_tuned_meta_learner <- function(object,
     runtime_secs  = as.numeric(difftime(Sys.time(), started, units = "secs")),
     oof_pred      = oof_pred,
     optimize      = optimize,
-    seed          = seed
+    seed          = seed,
+    ## Scored on what predict() delivers, under the setting fit() ran with;
+    ## the members' predictions combined above stay unbounded
+    response_bound = served_response_bound(object)
   ))
 
   with_run_records(contract, member_pred, warning_log,
@@ -714,9 +718,14 @@ fit_tuned_meta_learner <- function(object,
 #' performance scoring happens here so that metrics, member metrics, and the
 #' improvement comparison are computed the same way for every method.
 #'
-#' Scoring reuses [compute_original_scale_metrics()] — the same six-metric
-#' computer the single-model path uses — so an ensemble's metrics are directly
-#' comparable to its members' metrics.
+#' Scoring goes through [score_set()], the scorer of every stored test-set
+#' reading in `evaluate()` and `fit()`, so an ensemble's metrics are directly
+#' comparable to its members' metrics. Each reading is of what `predict()`
+#' delivers: the combined point bounded once by the response bound, as
+#' `predict()` on the ensemble bounds it, and each member's predictions
+#' bounded as `predict()` bounds that member's alone, each with the count the
+#' bound changed (`n_bounded`). The members' predictions the combination was
+#' made from are not bounded: they are the meta-learner's inputs.
 #'
 #' @param method Character. The meta-learner method (`"penalized"`,
 #'   `"weighted"`, `"xgb"`).
@@ -747,11 +756,20 @@ fit_tuned_meta_learner <- function(object,
 #' @param seed Integer. The run's seed, recorded so ensemble UQ can draw its
 #'   calibration partition in its own unit, `ensemble/cvplus`, with the
 #'   seeding rule's version (`seed_rule`).
+#' @param response_bound Single numeric, the bound the fitted object serves
+#'   under ([served_response_bound()]), or `NULL` when `fit()` ran with
+#'   `control_horizons(response_bound = FALSE)`.
 #'
 #' @return A list matching the `ensemble` slot contract: `method`, `model`,
-#'   `weights`, `predictions`, `metrics`, `member_metrics`, `improvement`,
+#'   `weights`, `predictions` (the combined test predictions: `.pred` as
+#'   scored and served, `.pred_unbounded` before the bound), `metrics` and
+#'   `member_metrics` (each with `n_bounded`), `improvement`,
 #'   `oof_predictions`, `optimize`, `seed`, `seed_rule`, `uq` (populated by
-#'   [fit_ensemble_uq()]), `control` and `warnings` (filled by [ensemble()]),
+#'   [fit_ensemble_uq()]), `control` (filled by [ensemble()]), `warnings`
+#'   (the scoring's own lines, for the ensemble and each member: the
+#'   predictions the bound changed, with the largest value it replaced, and
+#'   metrics that are not finite because a back-transformed prediction
+#'   overflowed; `NULL` when there are none; [ensemble()] adds the run's),
 #'   `timestamp`, `runtime_secs`.
 #'
 #' @details
@@ -777,30 +795,47 @@ build_ensemble_contract <- function(method,
                                     runtime_secs,
                                     oof_pred = NULL,
                                     optimize,
-                                    seed) {
+                                    seed,
+                                    response_bound) {
 
-  ## Ensemble performance on test_F (original scale, shared metric computer) --
+  ## Ensemble performance on test_F, as predict() delivers it ----------------
 
-  ## The pair count each set was scored on is not stored with the metrics.
-  metrics   <- compute_original_scale_metrics(
-    ensemble_pred$truth,
-    ensemble_pred$.pred
-  )
-  metrics$n <- NULL
+  ## The combined point bounded once, as predict() on the ensemble bounds it;
+  ## the stored predictions keep the value before the bound beside it. The
+  ## pair count each set was scored on is not stored with the metrics.
+  scored  <- score_set(ensemble_pred$truth, ensemble_pred$.pred, response_bound)
+  metrics <- stored_readings(scored)
+
+  predictions                 <- ensemble_pred
+  predictions$.pred           <- scored$pred
+  predictions$.pred_unbounded <- scored$pred_unbounded
+  predictions                 <- dplyr::relocate(predictions, ".pred_unbounded", .after = ".pred")
 
   ## Per-member performance on the same test_F set --------------------------
 
-  member_metrics <- dplyr::bind_rows(lapply(
-    split(member_pred, member_pred$config_id),
-    function(mp) {
+  ## Each member's predictions bounded as predict() bounds that member's
+  ## alone, so a member's reading here is its test reading in models$metrics
+  member_scores <- lapply(split(member_pred, member_pred$config_id),
+                          function(mp) score_set(mp$truth, mp$.pred, response_bound))
 
-      m <- compute_original_scale_metrics(mp$truth, mp$.pred)
-      m$n <- NULL
-      m$config_id <- mp$config_id[1]
-      m
+  member_metrics <- dplyr::bind_rows(lapply(names(member_scores), function(id) {
 
-    }
-  ))
+    m <- stored_readings(member_scores[[id]])
+    m <- tibble::add_column(m, config_id = id, .before = "n_bounded")
+    m
+
+  }))
+
+  ## The scoring's own lines: the predictions the bound changed, with the
+  ## largest value it replaced, and metrics an overflowed back-transform left
+  ## not finite, for the ensemble and each member, named apart
+  lines <- score_lines(scored, response_bound, "the ensemble's")
+
+  for (id in names(member_scores)) {
+
+    lines <- c(lines, score_lines(member_scores[[id]], response_bound, paste0("member \"", id, "\"'s")))
+
+  }
 
   ## Improvement = ensemble vs best member on the rank metric, sign-aware ----
   ## (negative is a real outcome — xgb can degrade; we report it, not hide it.)
@@ -830,7 +865,7 @@ build_ensemble_contract <- function(method,
     method          = method,
     model           = model,
     weights         = weights,
-    predictions     = ensemble_pred,
+    predictions     = predictions,
     metrics         = metrics,
     member_metrics  = member_metrics,
     improvement     = improvement,
@@ -840,10 +875,40 @@ build_ensemble_contract <- function(method,
     seed_rule       = SEED_RULE,
     uq              = NULL,
     control         = NULL,
-    warnings        = NULL,
+    warnings        = lines,
     timestamp       = Sys.time(),
     runtime_secs    = runtime_secs
   )
+
+}
+
+#' A scored set's metrics as the ensemble stores them
+#'
+#' @param score From [score_set()].
+#' @return Tibble: `.metric`, `.estimator`, `.estimate` and `n_bounded`, the
+#'   count on each row.
+#' @keywords internal
+#' @noRd
+stored_readings <- function(score) {
+
+  m           <- score$metrics
+  m$n         <- NULL
+  m$n_bounded <- rep(as.integer(score$n_bounded), nrow(m))
+  m
+
+}
+
+#' The ensemble's lines about a scored set of test predictions
+#'
+#' @param score From [score_set()].
+#' @param bound Single numeric, or `NULL` when the bound was not applied.
+#' @param whose Character(1). Whose predictions, in the possessive.
+#' @return Character, or `NULL` when there is nothing to say.
+#' @keywords internal
+#' @noRd
+score_lines <- function(score, bound, whose) {
+
+  c(bounded_note(score, "test", bound, whose), metrics_not_finite_reason(score, "test", whose))
 
 }
 
@@ -907,6 +972,15 @@ build_ensemble_contract <- function(method,
 #' `horizons_warning_flagged`. CV+ intervals that cannot be computed leave
 #' their columns `NA`, with one `horizons_warning_skipped`. The predictions
 #' come back one row per row of `new_data`, in its order.
+#'
+#' **Response upper bound.** The combined point is winsorized once to the
+#' fitted object's response upper bound (`models$response_bound`), with one
+#' `horizons_warning_applicability` when any value is, as
+#' [predict.horizons_fit()] winsorizes a configuration's; the members'
+#' predictions it combines are not. The ensemble's stored test metrics were
+#' scored on the predictions bounded this way. An ensemble of a fit made with
+#' `control_horizons(response_bound = FALSE)` predicts without the bound,
+#' raising no warning.
 #'
 #' **Interval semantics.** Bounds are genuine CV+ aggregates (Barber et al.
 #' 2021) over the retained fold models and signed calibration residuals — not
@@ -1071,16 +1145,18 @@ predict.horizons_ensemble <- function(object,
     point <- combined$value
 
     ## Deploy-time response-bound guardrail, applied ONCE at the combined
-    ## output. Members predict above without it (clamped to outcome_range
-    ## only: their predictions are meta-learner features and must match the
-    ## member OOF the meta-learner trained and the UQ fold models calibrated
-    ## on, which the bound never touched); the physically-impossible-blow-up
+    ## output, as the ensemble's stored metrics were scored, and not at all
+    ## when fit() ran with control_horizons(response_bound = FALSE). Members
+    ## predict above without it (clamped to outcome_range only: their
+    ## predictions are meta-learner features and must match the member OOF
+    ## the meta-learner trained and the UQ fold models calibrated on, which
+    ## the bound never touched); the physically-impossible-blow-up
     ## protection lands here, on the value a user actually receives. The 257
     ## g/kg escape this guards against was an ensemble output. Interval bounds
     ## are deliberately not bounded (uncertainty must not be truncated), so a
     ## point the bound clamped can sit below an upper bound it left alone —
     ## coherent, and documented.
-    bound      <- object$models$response_bound
+    bound      <- served_response_bound(object)
     bounded    <- apply_response_bound(point$.pred, bound)
     winsorized <- winsorized_report(point$sample_id, point$.pred, bounded, bound)
 

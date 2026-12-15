@@ -814,16 +814,17 @@ describe("build_ensemble_contract() - improvement", {
         rank_metric   = rank_metric,
         runtime_secs  = 1,
         optimize      = FALSE,
-        seed          = 1L
+        seed          = 1L,
+        response_bound = NULL
       )
     }
 
     expect_equal(contract("rmse")$improvement, sqrt(2.5) - 0.5)
     expect_equal(contract("rpd")$improvement, stats::sd(truth) / 0.5 - stats::sd(truth) / sqrt(2.5))
 
-    ## The stored metrics keep their three columns
-    expect_named(contract("rmse")$metrics, c(".metric", ".estimator", ".estimate"))
-    expect_named(contract("rmse")$member_metrics, c(".metric", ".estimator", ".estimate", "config_id"))
+    ## The stored metrics keep their columns, and the count
+    expect_named(contract("rmse")$metrics, c(".metric", ".estimator", ".estimate", "n_bounded"))
+    expect_named(contract("rmse")$member_metrics, c(".metric", ".estimator", ".estimate", "config_id", "n_bounded"))
 
   })
 
@@ -835,7 +836,7 @@ describe("build_ensemble_contract() - improvement", {
         method = "weighted", model = NULL,
         weights = tibble::tibble(member = c("a", "b"), coef = c(0.5, 0.5)),
         ensemble_pred = ensemble_pred, member_pred = member_pred,
-        rank_metric = "rpd", runtime_secs = 1, optimize = FALSE, seed = 1L
+        rank_metric = "rpd", runtime_secs = 1, optimize = FALSE, seed = 1L, response_bound = NULL
       )
     }
     members  <- tibble::tibble(config_id = rep(c("a", "b"), each = 4),
@@ -860,6 +861,93 @@ describe("build_ensemble_contract() - improvement", {
     unscored <- ensemble
     unscored$.pred[1:3] <- NA
     expect_identical(contract(members, unscored)$improvement, NA_real_)
+
+  })
+
+})
+
+describe("build_ensemble_contract() - the response bound", {
+
+  ## Truth 1 to 4; member a predicts one row at 9 and b one at 12, and the
+  ## combination one at 10.5, all above a bound of 5
+  truth       <- c(1, 2, 3, 4)
+  member_pred <- tibble::tibble(config_id = rep(c("a", "b"), each = 4),
+                                sample_id = rep(paste0("s", 1:4), 2),
+                                .pred     = c(1, 2, 3, 9, 1.5, 2, 12, 4),
+                                truth     = rep(truth, 2))
+  ensemble_pred <- tibble::tibble(sample_id = paste0("s", 1:4),
+                                  .pred     = c(1.25, 2, 7.5, 6.5),
+                                  truth     = truth)
+
+  contract <- function(response_bound) {
+    build_ensemble_contract(
+      method = "weighted", model = NULL,
+      weights = tibble::tibble(member = c("a", "b"), coef = c(0.5, 0.5)),
+      ensemble_pred = ensemble_pred, member_pred = member_pred,
+      rank_metric = "rmse", runtime_secs = 1, optimize = FALSE, seed = 1L,
+      response_bound = response_bound
+    )
+  }
+
+  it("scores the combined point bounded once and each member's predictions bounded, each with its count, and keeps the combined point before the bound", {
+
+    got <- contract(5)
+
+    ## The combined predictions: bounded, and before the bound
+    expect_named(got$predictions, c("sample_id", ".pred", ".pred_unbounded", "truth"))
+    expect_identical(got$predictions$.pred, c(1.25, 2, 5, 5))
+    expect_identical(got$predictions$.pred_unbounded, ensemble_pred$.pred)
+
+    ## Each reading is of the bounded values, with its count on every row
+    expect_identical(got$metrics$.estimate, compute_original_scale_metrics(truth, c(1.25, 2, 5, 5))$.estimate)
+    expect_identical(got$metrics$n_bounded, rep(2L, length(METRICS)))
+
+    a <- got$member_metrics[got$member_metrics$config_id == "a", ]
+    b <- got$member_metrics[got$member_metrics$config_id == "b", ]
+    expect_identical(a$.estimate, compute_original_scale_metrics(truth, c(1, 2, 3, 5))$.estimate)
+    expect_identical(b$.estimate, compute_original_scale_metrics(truth, c(1.5, 2, 5, 4))$.estimate)
+    expect_identical(a$n_bounded, rep(1L, length(METRICS)))
+    expect_identical(b$n_bounded, rep(1L, length(METRICS)))
+
+    ## The improvement is read from the bounded readings
+    expect_identical(got$improvement,
+                     min(a$.estimate[a$.metric == "rmse"], b$.estimate[b$.metric == "rmse"]) -
+                       got$metrics$.estimate[got$metrics$.metric == "rmse"])
+
+    ## A line for the ensemble and for each member, naming whose
+    expect_identical(got$warnings, c(
+      "2 of the ensemble's test predictions were above the response upper bound (5) and scored at it; the largest was 7.5.",
+      "1 of member \"a\"'s test predictions was above the response upper bound (5) and scored at it; the largest was 9.",
+      "1 of member \"b\"'s test predictions was above the response upper bound (5) and scored at it; the largest was 12."
+    ))
+
+  })
+
+  it("with no bound, scores the predictions as they are, counts nothing and says nothing", {
+
+    got <- contract(NULL)
+
+    expect_identical(got$predictions$.pred, got$predictions$.pred_unbounded)
+    expect_identical(got$metrics$.estimate, compute_original_scale_metrics(truth, ensemble_pred$.pred)$.estimate)
+    expect_true(all(is.na(got$metrics$n_bounded)))
+    expect_type(got$metrics$n_bounded, "integer")
+    expect_true(all(is.na(got$member_metrics$n_bounded)))
+    expect_null(got$warnings)
+
+    ## An overflowed prediction: the metrics are not finite, and say so for
+    ## the ensemble and the member
+    member_pred$.pred[4]   <- Inf
+    ensemble_pred$.pred[4] <- Inf
+    over <- build_ensemble_contract(
+      method = "weighted", model = NULL,
+      weights = tibble::tibble(member = c("a", "b"), coef = c(0.5, 0.5)),
+      ensemble_pred = ensemble_pred, member_pred = member_pred,
+      rank_metric = "rmse", runtime_secs = 1, optimize = FALSE, seed = 1L, response_bound = NULL
+    )
+    expect_identical(over$warnings, c(
+      "The ensemble's test-set metrics are not finite: a back-transformed prediction overflowed.",
+      "Member \"a\"'s test-set metrics are not finite: a back-transformed prediction overflowed."
+    ))
 
   })
 

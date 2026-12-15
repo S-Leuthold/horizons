@@ -1873,9 +1873,10 @@ describe("ensemble() - a test row a member could not use", {
 ## =========================================================================
 ## Members predict UNCLAMPED (their predictions are meta-learner features and
 ## must match the raw member OOF the meta trained/calibrated on); the
-## guardrail applies exactly once, to the combined ensemble output. Build-time
-## test_F scoring (metrics/member_metrics/improvement) is also unclamped, so
-## ranking sees raw model behavior.
+## guardrail applies exactly once, to the combined ensemble output. The
+## stored test metrics (metrics/member_metrics/improvement) are scored on
+## what predict() delivers: the combined point bounded once, each member's
+## predictions bounded as predict() serves that member.
 
 describe("predict.horizons_ensemble() - response bound guardrail", {
 
@@ -1907,24 +1908,160 @@ describe("predict.horizons_ensemble() - response bound guardrail", {
 
   })
 
-  it("member features and build-time scoring stay unclamped", {
+  it("bounds the stored test predictions once and the members' combined inputs not at all, and warns once", {
 
-    fitted <- ens_fitted()
+    plain <- ens_built("weighted", compute_uq = FALSE)$ensemble
 
-    ## Inject a bound BEFORE building the ensemble: build-time member scoring
-    ## must not warn (raw path), and the stored member_metrics must equal the
-    ## metrics of raw member predictions.
-    low_fit <- fitted
-    low_fit$models$response_bound <- 1e-3   # would clamp everything if applied
+    ## A bound BEFORE building the ensemble, inside the fixture's combined
+    ## test predictions
+    bound   <- stats::median(plain$predictions$.pred)
+    low_fit <- ens_fitted()
+    low_fit$models$response_bound <- bound
 
-    expect_no_warning(
-      ens <- ensemble(low_fit, method = "weighted", optimize = FALSE,
-                      compute_uq = FALSE)
-    )
+    got <- collect_warnings(ensemble(low_fit, method = "weighted", optimize = FALSE, compute_uq = FALSE,
+                                     control = control_horizons(verbose = FALSE)), ".")
+    ens <- got$value$ensemble
 
-    ## Stored test_F predictions are raw combine output (values far above the
-    ## injected bound prove no member was clamped during the build).
-    expect_true(any(ens$ensemble$predictions$.pred > 1e-3))
+    ## The members the meta-learner combines are not bounded: the weights,
+    ## and the combination before the bound, are the unbounded build's
+    expect_identical(ens$weights, plain$weights)
+    expect_identical(ens$predictions$.pred_unbounded, plain$predictions$.pred)
+
+    ## The combination is bounded once, and scored and counted as bounded
+    expect_identical(ens$predictions$.pred, pmin(plain$predictions$.pred, bound))
+    expect_identical(ens$metrics$.estimate,
+                     compute_original_scale_metrics(ens$predictions$truth, ens$predictions$.pred)$.estimate)
+    expect_identical(ens$metrics$n_bounded,
+                     rep(sum(plain$predictions$.pred > bound), length(METRICS)))
+    expect_true(all(ens$member_metrics$n_bounded > 0L))
+
+    ## One applicability warning for the call
+    bounded <- Filter(function(w) inherits(w, "horizons_warning_applicability"), got$warnings)
+    expect_length(bounded, 1L)
+    expect_match(conditionMessage(bounded[[1]]), "scored by `ensemble()`", fixed = TRUE)
+
+  })
+
+})
+
+
+## =========================================================================
+## ensemble() - the stored metrics are scored on what predict() delivers
+## =========================================================================
+## The blow-up fit (blowup_fit(), helper-fixtures.R): a log-scale outcome and
+## one test row far outside the training spectra, whose two members'
+## predictions pass the response bound at a finite overshoot (height 4) and
+## overflow the back-transform at a large one (4000). Each ensemble is built
+## once per process, with every warning ensemble() raised.
+
+blowup_ensemble <- function(height, response_bound, method) {
+  memo_fixture("blowup_ensemble", build_blowup_ensemble,
+               height = height, response_bound = response_bound, method = method)
+}
+
+build_blowup_ensemble <- function(height, response_bound, method) {
+  ft <- blowup_fit(height, response_bound)$fit
+  collect_warnings(ensemble(ft, method = method, optimize = FALSE, compute_uq = FALSE,
+                            control = control_horizons(verbose = FALSE)), ".")
+}
+
+describe("ensemble() - the response bound in the stored metrics", {
+
+  it("scores the combination and each member on the bounded predictions predict() delivers, and combines the members unbounded, for each method", {
+
+    ft    <- blowup_fit(4)$fit
+    bound <- ft$models$response_bound
+    test  <- rsample::testing(rebuild_split(ft)$split)
+
+    for (method in c("weighted", "penalized", "xgb")) {
+
+      got <- blowup_ensemble(4, TRUE, method)
+      ens <- got$value$ensemble
+      off <- blowup_ensemble(4, FALSE, method)$value$ensemble
+
+      ## The ensemble's stored readings are those of what predict() serves
+      served <- suppressWarnings(predict(got$value, test, interval = FALSE))
+      truth  <- test$SOC[match(served$sample_id, test$sample_id)]
+      expect_equal(ens$metrics$.estimate, compute_original_scale_metrics(truth, served$.pred)$.estimate,
+                   label = method)
+      expect_identical(ens$predictions$.pred, pmin(ens$predictions$.pred_unbounded, bound), label = method)
+      expect_identical(ens$metrics$n_bounded,
+                       rep(sum(ens$predictions$.pred_unbounded > bound), length(METRICS)), label = method)
+
+      ## Each member's are its test readings in models$metrics, count and all
+      for (id in names(ft$models$workflows)) {
+
+        mine   <- ens$member_metrics[ens$member_metrics$config_id == id, ]
+        stored <- ft$models$metrics[ft$models$metrics$config_id == id & ft$models$metrics$set == "test", ]
+        expect_equal(mine$.estimate, stored$.estimate, label = paste(method, id))
+        expect_identical(mine$n_bounded, rep(1L, length(METRICS)), label = paste(method, id))
+        expect_true(any(startsWith(ens$warnings, paste0("1 of member \"", id, "\"'s test predictions was above"))),
+                    label = paste(method, id))
+
+      }
+
+      ## The members the meta-learner combines are not bounded: its weights
+      ## and the combination before the bound are those of the fit made
+      ## without it
+      expect_identical(ens$weights, off$weights, label = method)
+      expect_identical(ens$predictions$.pred_unbounded, off$predictions$.pred, label = method)
+
+      ## One applicability warning for the call, naming the members
+      bounded <- Filter(function(w) inherits(w, "horizons_warning_applicability"), got$warnings)
+      expect_length(bounded, 1L)
+      expect_match(conditionMessage(bounded[[1]]), "\"elastic_net_cfg\" 1, \"plsr_cfg\" 1", fixed = TRUE)
+
+    }
+
+  })
+
+  it("follows a fit made with the bound off: scores and predicts without it, counts nothing, and refuses the setting itself", {
+
+    ft   <- blowup_fit(4, response_bound = FALSE)$fit
+    test <- rsample::testing(rebuild_split(ft)$split)
+
+    for (method in c("weighted", "penalized", "xgb")) {
+
+      got <- blowup_ensemble(4, FALSE, method)
+      ens <- got$value$ensemble
+
+      expect_true(all(is.na(ens$metrics$n_bounded)), label = method)
+      expect_true(all(is.na(ens$member_metrics$n_bounded)), label = method)
+      expect_identical(ens$predictions$.pred, ens$predictions$.pred_unbounded, label = method)
+      expect_length(Filter(function(w) inherits(w, "horizons_warning_applicability"), got$warnings), 0L)
+
+      ## predict() serves the combination unbounded, silently
+      expect_no_warning(served <- predict(got$value, test, interval = FALSE),
+                        class = "horizons_warning_applicability")
+      expect_equal(served$.pred[match(ens$predictions$sample_id, served$sample_id)], ens$predictions$.pred,
+                   label = method)
+
+    }
+
+    ## The weighted combination of the blown row passes the bound, unbounded
+    weighted <- blowup_ensemble(4, FALSE, "weighted")$value$ensemble
+    expect_gt(max(weighted$predictions$.pred), ft$models$response_bound)
+
+    ## The setting is the fit's
+    expect_error(ensemble(ft, method = "weighted", control = control_horizons(response_bound = FALSE)),
+                 "response_bound", class = "horizons_error_input")
+
+  })
+
+  it("says why the stored metrics are not finite when a back-transformed prediction overflowed, with the bound off", {
+
+    ens <- blowup_ensemble(4000, FALSE, "weighted")$value$ensemble
+
+    expect_false(is.finite(ens$metrics$.estimate[ens$metrics$.metric == "rmse"]))
+    expect_true("The ensemble's test-set metrics are not finite: a back-transformed prediction overflowed." %in%
+                  ens$warnings)
+
+    for (id in unique(ens$member_metrics$config_id)) {
+
+      expect_true(paste0("Member \"", id, "\"'s test-set metrics are not finite: a back-transformed prediction overflowed.") %in%
+                    ens$warnings, label = id)
+
+    }
 
   })
 
@@ -2397,7 +2534,8 @@ describe("the weighted meta-learner", {
 
     contract <- build_ensemble_contract("weighted", weights, weights, ensemble_pred,
                                         member_pred, rank_metric = "rmse",
-                                        runtime_secs = 0, optimize = TRUE, seed = 1L)
+                                        runtime_secs = 0, optimize = TRUE, seed = 1L,
+                                        response_bound = NULL)
 
     expect_gt(contract$improvement, 0)
 

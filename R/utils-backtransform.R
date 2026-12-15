@@ -130,22 +130,23 @@ apply_response_bound <- function(values, upper_bound) {
 
 }
 
-#' Whether a fitted object applies its response bound
+#' The response bound a fitted object serves and scores under
 #'
 #' @description
 #' The one reader of the setting `fit()` was run with
 #' (`control_horizons(response_bound = )`), which `predict()` and the
-#' ensemble follow: the stored metrics were scored as `predict()` serves.
-#' A fit whose recorded control lacks the field (one made before it
+#' ensemble follow, so the stored metrics are scored as `predict()` serves:
+#' `models$response_bound` when the setting is on, `NULL` (no bound) when it
+#' is off. A fit whose recorded control lacks the field (one made before it
 #' existed) applies the bound.
 #'
 #' @param object A `horizons_fit`.
-#' @return Logical(1).
+#' @return Single numeric, or `NULL`.
 #' @keywords internal
 #' @noRd
-response_bound_on <- function(object) {
+served_response_bound <- function(object) {
 
-  !isFALSE(object$models$control$response_bound)
+  if (!isFALSE(object$models$control$response_bound)) object$models$response_bound
 
 }
 
@@ -339,24 +340,33 @@ set_words <- function(set) {
 #' A unit writes it where a count is above zero, so the tree shows it under
 #' the configuration or member, and it says the largest value the bound
 #' replaced, which only the unit holds (`evaluate()` stores no
-#' predictions).
+#' predictions). The ensemble, which keeps its own and its members' lines
+#' in one list, names whose predictions they were.
 #'
 #' @param score From [score_set()].
 #' @param set Character(1). `"test"` or `"train"`.
 #' @param bound Single numeric. The bound applied.
+#' @param whose `NULL`, or Character(1) naming whose predictions they were,
+#'   in the possessive (`"the ensemble's"`).
 #' @return Character(1), or `NULL` when the bound changed nothing or was not
 #'   applied.
 #' @keywords internal
 #' @noRd
-bounded_note <- function(score, set, bound) {
+bounded_note <- function(score, set, bound, whose = NULL) {
 
   n <- score$n_bounded
 
   if (is.na(n) || n == 0L) return(NULL)
 
   largest <- max(score$pred_unbounded[score$pred_unbounded > bound], na.rm = TRUE)
+  noun    <- set_words(set)$noun
+  counted <- if (is.null(whose)) {
+    paste0(n, " ", noun, " prediction", if (n != 1L) "s")
+  } else {
+    paste0(n, " of ", whose, " ", noun, " predictions")
+  }
 
-  paste0(n, " ", set_words(set)$noun, " prediction", if (n != 1L) "s", " ", if (n == 1L) "was" else "were",
+  paste0(counted, " ", if (n == 1L) "was" else "were",
          " above the response upper bound (", round(bound, 2), ") and scored at it; the largest was ",
          round(largest, 2), ".")
 
@@ -380,6 +390,25 @@ bounded_counts <- function(tables) {
 
 }
 
+#' The ensemble's stored test readings the response bound changed
+#'
+#' @param ensemble The `ensemble` slot, from [build_ensemble_contract()].
+#' @return List: `combined`, the count on the ensemble's own readings (0 when
+#'   the bound was not applied), and `members`, shaped as [bounded_counts()]'s
+#'   return, one row per member whose count is above zero.
+#' @keywords internal
+#' @noRd
+ensemble_bounded_counts <- function(ensemble) {
+
+  combined <- ensemble$metrics$n_bounded[1]
+  mm       <- ensemble$member_metrics
+  mm       <- mm[mm$.metric == names(METRICS)[1] & !is.na(mm$n_bounded) & mm$n_bounded > 0L, , drop = FALSE]
+
+  list(combined = if (is.na(combined)) 0L else combined,
+       members  = tibble::tibble(config_id = mm$config_id, set = rep("test", nrow(mm)), n = mm$n_bounded))
+
+}
+
 #' Say once how many stored predictions the response bound changed
 #'
 #' @description
@@ -388,23 +417,27 @@ bounded_counts <- function(tables) {
 #' unit for each set, and the setting that turns the bound off. The log
 #' writes one warning per topic a call, so in a call that raises another
 #' applicability warning these lines join it. The largest value the bound
-#' replaced is in each unit's note ([bounded_note()]).
+#' replaced is in each unit's note ([bounded_note()]). An ensemble's
+#' combined predictions are counted apart from its members', and its setting
+#' is the fit's, which `ensemble()` follows.
 #'
 #' @param collector The verb's collector.
-#' @param tables The verb's results tables, resumed units' included.
+#' @param counts From [bounded_counts()] (resumed units' included), or the
+#'   ensemble's members' ([ensemble_bounded_counts()]).
 #' @param bound Single numeric, the bound recorded.
-#' @param verb Character(1). `"evaluate"` or `"fit"`.
+#' @param verb Character(1). `"evaluate"`, `"fit"` or `"ensemble"`.
 #' @param unit Character(1). `"configuration"` or `"member"`.
+#' @param combined Integer(1). The ensemble's combined test predictions the
+#'   bound changed; 0 for the other verbs.
 #' @return `collector`, invisibly.
 #' @keywords internal
 #' @noRd
-log_bounded <- function(collector, tables, bound, verb, unit) {
+log_bounded <- function(collector, counts, bound, verb, unit, combined = 0L) {
 
-  counts <- bounded_counts(tables)
+  total <- sum(counts$n) + combined
 
-  if (nrow(counts) == 0) return(invisible(collector))
+  if (total == 0) return(invisible(collector))
 
-  total <- sum(counts$n)
   by    <- function(set) {
     rows <- counts[counts$set == set, , drop = FALSE]
     if (nrow(rows) > 0) paste0('"', rows$config_id, '" ', rows$n, collapse = ", ")
@@ -412,25 +445,30 @@ log_bounded <- function(collector, tables, bound, verb, unit) {
   test  <- by("test")
   train <- by("train")
 
+  setting <- if (verb == "ensemble") {
+    "{.fn fit} run with {.code control_horizons(response_bound = FALSE)} scores and predicts without the bound, and the ensemble follows it."
+  } else {
+    "{.code control_horizons(response_bound = FALSE)} scores and predicts without the bound."
+  }
+
   log_warning(collector, "applicability", c(
     "{total} prediction{?s} scored by {.fn {verb}} {cli::qty(total)}{?was/were} above the response upper bound ({round(bound, 2)}) and scored at it.",
+    "i" = if (combined > 0) "The ensemble's combined test predictions: {combined}.",
     "i" = if (!is.null(test)) "Test predictions, by {unit}: {test}.",
     "i" = if (!is.null(train)) "Training predictions, by {unit}: {train}.",
-    "i" = "{.code control_horizons(response_bound = FALSE)} scores and predicts without the bound."
+    "i" = setting
   ), ids = unique(counts$config_id), n = total)
 
 }
 
-#' The tree's footer line on the predictions the response bound changed
+#' The tree's line on the predictions the response bound changed
 #'
-#' @param tables The verb's results tables.
+#' @param total Integer(1). The stored predictions the bound changed.
 #' @param bound Single numeric, the bound recorded.
 #' @return Character(1), or `NULL` when it changed none.
 #' @keywords internal
 #' @noRd
-bounded_tree_line <- function(tables, bound) {
-
-  total <- sum(bounded_counts(tables)$n)
+bounded_tree_line <- function(total, bound) {
 
   if (total == 0) return(NULL)
 
@@ -451,14 +489,18 @@ bounded_tree_line <- function(tables, bound) {
 #'
 #' @param score From [score_set()].
 #' @param set Character(1). `"test"` or `"train"`.
+#' @param whose `NULL`, or Character(1) naming whose metrics they are, in
+#'   the possessive (`"the ensemble's"`), as [bounded_note()] takes it.
 #' @return Character(1), or `NULL` when no scored prediction is infinite.
 #' @keywords internal
 #' @noRd
-metrics_not_finite_reason <- function(score, set) {
+metrics_not_finite_reason <- function(score, set, whose = NULL) {
 
   if (!any(is.infinite(score$pred))) return(NULL)
 
-  paste0("The ", set_words(set)$metrics, " metrics are not finite: a back-transformed prediction overflowed.")
+  subject <- if (is.null(whose)) "The" else paste0(toupper(substr(whose, 1, 1)), substring(whose, 2))
+
+  paste0(subject, " ", set_words(set)$metrics, " metrics are not finite: a back-transformed prediction overflowed.")
 
 }
 

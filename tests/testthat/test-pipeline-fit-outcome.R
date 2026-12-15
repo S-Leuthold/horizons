@@ -608,20 +608,9 @@ describe("fit() - calibration after a response trim (#77)", {
 ## The stored metrics are scored on the predictions predict() delivers
 ## =========================================================================
 ## A log-scale outcome and one test row far outside the training spectra
-## (make_blowup_object()): at a finite overshoot its prediction passes the
-## response bound, and at a large one the back-transform overflows.
-
-build_blowup_fit <- function(height, response_bound) {
-  obj <- make_blowup_object(height)
-  ev  <- suppressWarnings(evaluate(obj, seed = 307L, prune = FALSE, control = control_horizons(verbose = FALSE)))
-  got <- collect_warnings(fit(ev, n_best = 2L, seed = 307L, compute_uq = FALSE, compute_ad = FALSE,
-                              control = control_horizons(response_bound = response_bound, verbose = FALSE)), ".")
-  list(obj = obj, fit = got$value, warnings = got$warnings)
-}
-
-blowup_fit <- function(height, response_bound = TRUE) {
-  memo_fixture("blowup_fit", build_blowup_fit, height = height, response_bound = response_bound)
-}
+## (make_blowup_object(), fitted by blowup_fit()): at a finite overshoot its
+## prediction passes the response bound, and at a large one the
+## back-transform overflows.
 
 describe("fit() - the response bound in the stored metrics", {
 

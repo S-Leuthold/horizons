@@ -962,7 +962,7 @@ predict_one_config <- function(object, config_id, new_spectra, interval,
   cfg_row        <- object$config$configs[object$config$configs$config_id == config_id, ]
   transformation <- tolower(as.character(cfg_row$transformation))
   outcome_range  <- outcome_range_setting(object)
-  bound          <- if (clamp && response_bound_on(object)) object$models$response_bound
+  bound          <- if (clamp) served_response_bound(object)
 
   ## The add-ons asked for, and so the block's columns, are fixed before
   ## anything runs

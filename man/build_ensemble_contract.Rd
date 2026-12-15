@@ -14,7 +14,8 @@ build_ensemble_contract(
   runtime_secs,
   oof_pred = NULL,
   optimize,
-  seed
+  seed,
+  response_bound
 )
 }
 \arguments{
@@ -56,12 +57,22 @@ rule.}
 \item{seed}{Integer. The run's seed, recorded so ensemble UQ can draw its
 calibration partition in its own unit, \code{ensemble/cvplus}, with the
 seeding rule's version (\code{seed_rule}).}
+
+\item{response_bound}{Single numeric, the bound the fitted object serves
+under (\code{\link[=served_response_bound]{served_response_bound()}}), or \code{NULL} when \code{fit()} ran with
+\code{control_horizons(response_bound = FALSE)}.}
 }
 \value{
 A list matching the \code{ensemble} slot contract: \code{method}, \code{model},
-\code{weights}, \code{predictions}, \code{metrics}, \code{member_metrics}, \code{improvement},
+\code{weights}, \code{predictions} (the combined test predictions: \code{.pred} as
+scored and served, \code{.pred_unbounded} before the bound), \code{metrics} and
+\code{member_metrics} (each with \code{n_bounded}), \code{improvement},
 \code{oof_predictions}, \code{optimize}, \code{seed}, \code{seed_rule}, \code{uq} (populated by
-\code{\link[=fit_ensemble_uq]{fit_ensemble_uq()}}), \code{control} and \code{warnings} (filled by \code{\link[=ensemble]{ensemble()}}),
+\code{\link[=fit_ensemble_uq]{fit_ensemble_uq()}}), \code{control} (filled by \code{\link[=ensemble]{ensemble()}}), \code{warnings}
+(the scoring's own lines, for the ensemble and each member: the
+predictions the bound changed, with the largest value it replaced, and
+metrics that are not finite because a back-transformed prediction
+overflowed; \code{NULL} when there are none; \code{\link[=ensemble]{ensemble()}} adds the run's),
 \code{timestamp}, \code{runtime_secs}.
 }
 \description{
@@ -72,9 +83,14 @@ back the fitted model, the member weights, and \code{test_F} predictions; all
 performance scoring happens here so that metrics, member metrics, and the
 improvement comparison are computed the same way for every method.
 
-Scoring reuses \code{\link[=compute_original_scale_metrics]{compute_original_scale_metrics()}} — the same six-metric
-computer the single-model path uses — so an ensemble's metrics are directly
-comparable to its members' metrics.
+Scoring goes through \code{\link[=score_set]{score_set()}}, the scorer of every stored test-set
+reading in \code{evaluate()} and \code{fit()}, so an ensemble's metrics are directly
+comparable to its members' metrics. Each reading is of what \code{predict()}
+delivers: the combined point bounded once by the response bound, as
+\code{predict()} on the ensemble bounds it, and each member's predictions
+bounded as \code{predict()} bounds that member's alone, each with the count the
+bound changed (\code{n_bounded}). The members' predictions the combination was
+made from are not bounded: they are the meta-learner's inputs.
 }
 \details{
 \strong{The \code{model} slot is typed per method:}\tabular{ll}{
