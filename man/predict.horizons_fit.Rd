@@ -33,22 +33,22 @@ members' own cross-validated value of the metric they were ranked by
 \link[=evaluation_accessors]{show_best()} on the object: rank 1. It can
 differ from \code{evaluate()}'s first choice among the members (see "The
 results tables" in \code{\link[=fit]{fit()}}).
-\item a \code{config_id} string: that member.
+\item one or more \code{config_id}s: those members, in the order given.
 \item one or more ranks, whole numbers, as \code{show_best(object, n = Inf)}
 and \code{print()} number the members: \code{config = 2} is the second,
-\code{config = c(1, 4)} the first and the fourth, in the order given. Each
-rank is taken once. A member without a cross-validated value of the
-metric has no rank (\code{show_best()} leaves it out); its \code{config_id}
-reaches it. A rank past the ranked members, or a number that is not a
-whole number of at least 1, is refused with an error of class
-\code{horizons_error_input}.
-\item \code{"all"}: every fitted member, in the order \code{fit()} holds them
-(\code{names(object$models$workflows)}).
+\code{config = c(1, 4)} the first and the fourth, in the order given. A
+member without a cross-validated value of the metric has no rank
+(\code{show_best()} leaves it out); its \code{config_id} reaches it. A rank past
+the ranked members, or a number that is not a whole number of at
+least 1, is refused with an error of class \code{horizons_error_input}.
+\item \code{"all"}: every fitted member, the ranked ones first in rank order,
+then any without a rank, in the order \code{fit()} holds them.
 }
 
-One member gives one block of predictions; more than one rank, or
-\code{"all"}, gives the long output, one block per member with a
-\code{config_id} column. An ensemble predicts as a whole and takes no
+\code{"best"} and \code{"all"} stand alone. A member named twice, by id or by
+rank, is predicted once. One member gives one block of predictions;
+more than one, or \code{"all"}, gives the long output, one block per member
+with a \code{config_id} column. An ensemble predicts as a whole and takes no
 \code{config} (see \code{\link[=predict.horizons_ensemble]{predict.horizons_ensemble()}}).}
 
 \item{interval}{Conformal prediction intervals. \code{NULL} (the default):
@@ -81,12 +81,12 @@ an error.}
 }
 \value{
 A tibble in long format, one row per row of \code{new_data} (per
-member when \code{config} is \code{"all"} or more than one rank), in its order;
+member when \code{config} is \code{"all"} or names more than one), in its order;
 zero rows of \code{new_data} give zero rows with the same columns:
 \describe{
 \item{sample_id}{Sample identifier from \code{new_data}.}
 \item{config_id}{The member used (present when \code{config} is \code{"all"}
-or more than one rank).}
+or names more than one member).}
 \item{.pred}{Point prediction, original response scale.}
 \item{.pred_lower}{Lower interval bound, original scale: present when
 \code{interval = TRUE}, or \code{NULL} and a configuration predicted has a UQ

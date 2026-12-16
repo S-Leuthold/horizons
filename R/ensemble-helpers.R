@@ -938,11 +938,11 @@ stored_readings <- function(score) {
 #' @param ... Not used; present for S3 method consistency. A `level` passed
 #'   here is ignored with a warning (see Details), and any other argument is
 #'   an error. An ensemble predicts as a whole, every member combined by its
-#'   meta-learner, so it takes no `config`: one passed, a rank, an id,
-#'   `"best"` or `"all"`, is refused with an error of class
-#'   `horizons_error_input`. One member's predictions come from the fitted
-#'   object the ensemble was built from, through
-#'   [predict.horizons_fit()]'s `config`.
+#'   meta-learner, so it takes neither of the arguments only a fitted object
+#'   takes, `config` and `abstain_ood`: either passed is refused, in those
+#'   words, with an error of class `horizons_error_input`. One member's
+#'   predictions come from the fitted object the ensemble was built from,
+#'   through [predict.horizons_fit()]'s `config`.
 #'
 #' @return A tibble, one row per row of `new_data`, in its order (zero rows
 #'   give zero rows with the same columns):
@@ -1019,20 +1019,10 @@ predict.horizons_ensemble <- function(object,
 
   check_arg(rlang::check_bool, interval, allow_null = TRUE)
 
-  ## The fit's config chooses members; an ensemble predicts as a whole, so
-  ## one passed here is refused in those words rather than as an unknown
-  ## argument
-  if ("config" %in% names(rlang::enquos(...))) {
-
-    abort_horizons(c(
-      "An ensemble predicts as a whole, from all {length(object$ensemble$weights$member)} of its members, so it takes no {.arg config}.",
-      "i" = "To predict from one member, use the fitted object the ensemble was built from, with {.arg config} there."
-    ), kind = "input")
-
-  }
-
   ## Nothing in `...` is used. A `level` warns, naming the level the CV+
-  ## bundle was calibrated at; anything else aborts (#141).
+  ## bundle was calibrated at; an argument only a fitted object takes
+  ## (`config`, `abstain_ood`) is refused as such, since an ensemble
+  ## predicts as a whole; anything else aborts (#141).
   check_predict_dots(..., .level_default = object$ensemble$uq$level_default,
                      .collector = collector)
 
