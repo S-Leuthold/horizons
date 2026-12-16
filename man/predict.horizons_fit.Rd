@@ -25,18 +25,31 @@ alignment is the caller's responsibility (see Details). The columns the
 models read must hold plain numbers, as \code{spectra()} requires of a data
 frame: a list column, or numbers carrying a class, is refused.}
 
-\item{config}{Which fitted model to use. One of:
+\item{config}{Which fitted members to use. One of:
 \itemize{
 \item \code{"best"} (default): \code{models$best_config}, the member first by the
 members' own cross-validated value of the metric they were ranked by
 (\code{models$metric}), the first row of
-\link[=evaluation_accessors]{show_best()} on the object. It can differ from
-\code{evaluate()}'s first choice among the members (see "The results
-tables" in \code{\link[=fit]{fit()}}).
-\item a \code{config_id} string: a specific fitted model.
-\item \code{"all"}: every successfully fitted model (long output, one block per
-config, with a \code{config_id} column).
-}}
+\link[=evaluation_accessors]{show_best()} on the object: rank 1. It can
+differ from \code{evaluate()}'s first choice among the members (see "The
+results tables" in \code{\link[=fit]{fit()}}).
+\item a \code{config_id} string: that member.
+\item one or more ranks, whole numbers, as \code{show_best(object, n = Inf)}
+and \code{print()} number the members: \code{config = 2} is the second,
+\code{config = c(1, 4)} the first and the fourth, in the order given. Each
+rank is taken once. A member without a cross-validated value of the
+metric has no rank (\code{show_best()} leaves it out); its \code{config_id}
+reaches it. A rank past the ranked members, or a number that is not a
+whole number of at least 1, is refused with an error of class
+\code{horizons_error_input}.
+\item \code{"all"}: every fitted member, in the order \code{fit()} holds them
+(\code{names(object$models$workflows)}).
+}
+
+One member gives one block of predictions; more than one rank, or
+\code{"all"}, gives the long output, one block per member with a
+\code{config_id} column. An ensemble predicts as a whole and takes no
+\code{config} (see \code{\link[=predict.horizons_ensemble]{predict.horizons_ensemble()}}).}
 
 \item{interval}{Conformal prediction intervals. \code{NULL} (the default):
 intervals for each configuration that has a UQ bundle (\code{fit(compute_uq = TRUE)}), and none, silently, for one that has none; the interval columns
@@ -67,12 +80,13 @@ here is ignored with a warning (see Details), and any other argument is
 an error.}
 }
 \value{
-A tibble in long format, one row per row of \code{new_data} (per config
-when \code{config = "all"}), in its order; zero rows of \code{new_data} give zero
-rows with the same columns:
+A tibble in long format, one row per row of \code{new_data} (per
+member when \code{config} is \code{"all"} or more than one rank), in its order;
+zero rows of \code{new_data} give zero rows with the same columns:
 \describe{
 \item{sample_id}{Sample identifier from \code{new_data}.}
-\item{config_id}{Config used (present when \code{config = "all"}).}
+\item{config_id}{The member used (present when \code{config} is \code{"all"}
+or more than one rank).}
 \item{.pred}{Point prediction, original response scale.}
 \item{.pred_lower}{Lower interval bound, original scale: present when
 \code{interval = TRUE}, or \code{NULL} and a configuration predicted has a UQ
@@ -93,8 +107,9 @@ increasing distance) or \code{OOD} (out-of-domain); present and \code{NA} as
 Generates predictions for new spectra using the model(s) trained by
 \code{\link[=fit]{fit()}}. By default it uses the member ranked first by the members' own
 cross-validated metric, the first row of
-\link[=evaluation_accessors]{show_best()}; pass \code{config} to select another
-member or to return predictions from every fitted member. When uncertainty quantification was computed during \code{fit()}
+\link[=evaluation_accessors]{show_best()}; pass \code{config} to select other
+members, by id or by rank, or to return predictions from every fitted
+member. When uncertainty quantification was computed during \code{fit()}
 (\code{compute_uq = TRUE}), prediction intervals are returned by default.
 }
 \details{
@@ -179,6 +194,10 @@ predict(fitted, new_spectra)
 
 # A specific config, point predictions only
 predict(fitted, new_spectra, config = "cubist_log_snv_cars", interval = FALSE)
+
+# The second member as show_best(fitted) ranks them, then the first and third
+predict(fitted, new_spectra, config = 2)
+predict(fitted, new_spectra, config = c(1, 3))
 
 # Every fitted model
 predict(fitted, new_spectra, config = "all")

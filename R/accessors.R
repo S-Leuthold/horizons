@@ -56,7 +56,7 @@ tune::show_best
 #' chosen point, by the same rule, the members that failed left out, and by
 #' `models$metric` when `metric` is `NULL`. With `metric` left `NULL`, its
 #' first row is `models$best_config`, the member [predict()] uses by
-#' default.
+#' default, and its row k the member `predict(config = k)` uses.
 #'
 #' Each checks `x` as [fit()] does, so an object whose tables are not this
 #' version's (one saved by an earlier version, say) is refused with a

@@ -304,15 +304,22 @@ describe("predict.horizons_fit() - config selection", {
 
   })
 
-  it("refuses a config that is not a single string, as predict()", {
+  it("refuses a config that is neither a single string nor ranks, as predict()", {
 
     err <- expect_error(predict(fitted_fixture, new_df, config = c("best", "all")),
                         class = "horizons_error_input")
     expect_match(conditionMessage(err), "`config` must be a single string", fixed = TRUE)
     expect_identical(rlang::call_name(err$call), "predict")
 
-    expect_error(predict(fitted_fixture, new_df, config = 1L),
-                 class = "horizons_error_input")
+    ## Ranks are whole numbers of at least 1; anything else that is not a
+    ## string says what config takes
+    for (bad in list(TRUE, 1.5, 0, -1, NA_real_, Inf, numeric(0), NULL)) {
+      err <- expect_error(predict(fitted_fixture, new_df, config = bad), class = "horizons_error_input",
+                          label = deparse1(bad))
+      expect_match(gsub("\\s+", " ", conditionMessage(err)), "or ranks, whole numbers of at least 1", fixed = TRUE,
+                   label = deparse1(bad))
+      expect_identical(rlang::call_name(err$call), "predict", label = deparse1(bad))
+    }
 
   })
 
@@ -322,6 +329,119 @@ describe("predict.horizons_fit() - config selection", {
       predict(fitted_fixture, new_df, config = "nonsense"),
       "not among the fitted models", class = "horizons_error_input"
     )
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## Members by rank
+## ---------------------------------------------------------------------------
+## config takes ranks, the members' places as show_best() lists them, by
+## their own cross-validated metric. The stored fixture has three members
+## with distinct predictions, so a rank that reached the wrong member would
+## show.
+
+describe("predict.horizons_fit() - members by rank", {
+
+  it("predicts a rank's member, numbered as show_best() lists the members, in one block", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+
+    expect_length(ranked, 3L)
+
+    for (k in seq_along(ranked)) {
+
+      by_rank <- predict(fx, new, config = k, interval = FALSE)
+
+      expect_identical(by_rank, predict(fx, new, config = ranked[k], interval = FALSE), label = k)
+      expect_false("config_id" %in% names(by_rank), label = k)
+
+    }
+
+    ## A rank given as an integer is the same rank
+    expect_identical(predict(fx, new, config = 2L, interval = FALSE),
+                     predict(fx, new, config = 2, interval = FALSE))
+
+  })
+
+  it("predicts several ranks as the long output, one block per member in the order given", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+    all    <- predict(fx, new, config = "all", interval = FALSE)
+
+    two <- predict(fx, new, config = c(3, 1), interval = FALSE)
+
+    expect_identical(names(two), names(all))
+    expect_identical(two$config_id, rep(ranked[c(3, 1)], each = nrow(new)))
+    expect_identical(two, dplyr::bind_rows(all[all$config_id == ranked[3], ], all[all$config_id == ranked[1], ]))
+
+  })
+
+  it("refuses a rank past the ranked members, naming how many there are, and a rank given twice", {
+
+    fx  <- ens_fitted()
+    new <- ens_test_set()
+
+    err <- expect_error(predict(fx, new, config = 4), class = "horizons_error_input")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+    expect_match(msg, "`config` asks for rank 4, but the fit has 3 ranked members.", fixed = TRUE)
+    expect_match(msg, "Ranks number the members 1 to 3, as `show_best()` lists them, by their own cross-validated RMSE.",
+                 fixed = TRUE)
+    expect_identical(rlang::call_name(err$call), "predict")
+
+    err <- expect_error(predict(fx, new, config = c(1, 4, 5)), class = "horizons_error_input")
+    expect_match(gsub("\\s+", " ", conditionMessage(err)), "asks for ranks 4 and 5, but the fit has 3 ranked members",
+                 fixed = TRUE)
+
+    err <- expect_error(predict(fx, new, config = c(2, 1, 2)), class = "horizons_error_input")
+    expect_match(conditionMessage(err), "`config` takes each rank once.", fixed = TRUE)
+    expect_match(conditionMessage(err), "Repeated: 2.", fixed = TRUE)
+
+  })
+
+  it("gives a member without a cross-validated value of the metric no rank, and names it when a rank runs past", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+
+    ## The second has no cross-validated RMSE, so the third moves up to 2
+    fx$models <- set_cv_value(fx$models, "rmse", NA_real_, ranked[2])
+    fx        <- validate_horizons_fit(fx)
+
+    expect_identical(show_best(fx, n = Inf)$config_id, ranked[c(1, 3)])
+    expect_identical(predict(fx, new, config = 2, interval = FALSE),
+                     predict(fx, new, config = ranked[3], interval = FALSE))
+
+    err <- expect_error(predict(fx, new, config = 3), class = "horizons_error_input")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+    expect_match(msg, "asks for rank 3, but the fit has 2 ranked members.", fixed = TRUE)
+    expect_match(msg, paste0("A member without a cross-validated RMSE has no rank; `config` takes its id: \"",
+                             ranked[2], "\"."), fixed = TRUE)
+
+  })
+
+  it("refuses config on an ensemble, which predicts as a whole", {
+
+    ens <- ens_built("weighted", compute_uq = FALSE)
+    new <- ens_test_set()
+
+    for (config in list(2, c(1, 2), "best", "all", ens$ensemble$weights$member[1])) {
+
+      err <- expect_error(predict(ens, new, config = config), class = "horizons_error_input",
+                          label = deparse1(config))
+      expect_match(gsub("\\s+", " ", conditionMessage(err)),
+                   "An ensemble predicts as a whole, from all 3 of its members, so it takes no `config`.",
+                   fixed = TRUE, label = deparse1(config))
+      expect_identical(rlang::call_name(err$call), "predict", label = deparse1(config))
+
+    }
 
   })
 

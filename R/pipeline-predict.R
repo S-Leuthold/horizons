@@ -20,8 +20,9 @@ NULL
 #' Generates predictions for new spectra using the model(s) trained by
 #' [fit()]. By default it uses the member ranked first by the members' own
 #' cross-validated metric, the first row of
-#' [show_best()][evaluation_accessors]; pass `config` to select another
-#' member or to return predictions from every fitted member. When uncertainty quantification was computed during `fit()`
+#' [show_best()][evaluation_accessors]; pass `config` to select other
+#' members, by id or by rank, or to return predictions from every fitted
+#' member. When uncertainty quantification was computed during `fit()`
 #' (`compute_uq = TRUE`), prediction intervals are returned by default.
 #'
 #' @param object A `horizons_fit` object (the output of [fit()]).
@@ -33,16 +34,29 @@ NULL
 #'   alignment is the caller's responsibility (see Details). The columns the
 #'   models read must hold plain numbers, as `spectra()` requires of a data
 #'   frame: a list column, or numbers carrying a class, is refused.
-#' @param config Which fitted model to use. One of:
+#' @param config Which fitted members to use. One of:
 #'   - `"best"` (default): `models$best_config`, the member first by the
 #'     members' own cross-validated value of the metric they were ranked by
 #'     (`models$metric`), the first row of
-#'     [show_best()][evaluation_accessors] on the object. It can differ from
-#'     `evaluate()`'s first choice among the members (see "The results
-#'     tables" in [fit()]).
-#'   - a `config_id` string: a specific fitted model.
-#'   - `"all"`: every successfully fitted model (long output, one block per
-#'     config, with a `config_id` column).
+#'     [show_best()][evaluation_accessors] on the object: rank 1. It can
+#'     differ from `evaluate()`'s first choice among the members (see "The
+#'     results tables" in [fit()]).
+#'   - a `config_id` string: that member.
+#'   - one or more ranks, whole numbers, as `show_best(object, n = Inf)`
+#'     and `print()` number the members: `config = 2` is the second,
+#'     `config = c(1, 4)` the first and the fourth, in the order given. Each
+#'     rank is taken once. A member without a cross-validated value of the
+#'     metric has no rank (`show_best()` leaves it out); its `config_id`
+#'     reaches it. A rank past the ranked members, or a number that is not a
+#'     whole number of at least 1, is refused with an error of class
+#'     `horizons_error_input`.
+#'   - `"all"`: every fitted member, in the order `fit()` holds them
+#'     (`names(object$models$workflows)`).
+#'
+#'   One member gives one block of predictions; more than one rank, or
+#'   `"all"`, gives the long output, one block per member with a
+#'   `config_id` column. An ensemble predicts as a whole and takes no
+#'   `config` (see [predict.horizons_ensemble()]).
 #' @param interval Conformal prediction intervals. `NULL` (the default):
 #'   intervals for each configuration that has a UQ bundle (`fit(compute_uq =
 #'   TRUE)`), and none, silently, for one that has none; the interval columns
@@ -70,12 +84,13 @@ NULL
 #'   here is ignored with a warning (see Details), and any other argument is
 #'   an error.
 #'
-#' @return A tibble in long format, one row per row of `new_data` (per config
-#'   when `config = "all"`), in its order; zero rows of `new_data` give zero
-#'   rows with the same columns:
+#' @return A tibble in long format, one row per row of `new_data` (per
+#'   member when `config` is `"all"` or more than one rank), in its order;
+#'   zero rows of `new_data` give zero rows with the same columns:
 #'   \describe{
 #'     \item{sample_id}{Sample identifier from `new_data`.}
-#'     \item{config_id}{Config used (present when `config = "all"`).}
+#'     \item{config_id}{The member used (present when `config` is `"all"`
+#'       or more than one rank).}
 #'     \item{.pred}{Point prediction, original response scale.}
 #'     \item{.pred_lower}{Lower interval bound, original scale: present when
 #'       `interval = TRUE`, or `NULL` and a configuration predicted has a UQ
@@ -178,6 +193,10 @@ NULL
 #' # A specific config, point predictions only
 #' predict(fitted, new_spectra, config = "cubist_log_snv_cars", interval = FALSE)
 #'
+#' # The second member as show_best(fitted) ranks them, then the first and third
+#' predict(fitted, new_spectra, config = 2)
+#' predict(fitted, new_spectra, config = c(1, 3))
+#'
 #' # Every fitted model
 #' predict(fitted, new_spectra, config = "all")
 #' }
@@ -211,7 +230,7 @@ predict.horizons_fit <- function(object,
 
   check_arg(rlang::check_bool, interval, allow_null = TRUE)
   check_arg(rlang::check_bool, abstain_ood)
-  check_arg(rlang::check_string, config)
+  check_config(config)
 
   ## -------------------------------------------------------------------------
   ## Step 0b: Resolve new_data, then validate it carries the training axis
@@ -302,7 +321,7 @@ predict.horizons_fit <- function(object,
 
   preds <- lapply(preds, drop_block_reports)
 
-  out <- if (identical(config, "all")) {
+  out <- if (identical(config, "all") || length(config) > 1) {
 
     ## Keep the config_id column for disambiguation
     dplyr::bind_rows(preds)
@@ -824,17 +843,54 @@ check_predictor_schema <- function(object, new_spectra, new_data, call = rlang::
 
 #' Resolve the `config` argument to one or more config_ids
 #'
+#' @description
+#' A rank is a member's place in the members' own ranking, the order
+#' [show_best()][evaluation_accessors] lists them in ([ranked_ids()]), so
+#' rank 1 is `models$best_config` whenever a member has a value of the
+#' metric. A member without one has no rank and is reached by its id.
+#'
 #' @param object A `horizons_fit`.
-#' @param config `"best"`, a specific config_id, or `"all"`: a single string,
-#'   which `predict()` has checked.
+#' @param config `"best"`, a specific config_id, or `"all"`, a single string;
+#'   or ranks, whole numbers of at least 1, each once; as [check_config()]
+#'   has checked.
 #' @param call The frame a refusal reports: the verb's.
-#' @return Character vector of config_ids present in `models$workflows`.
-#'   Aborts with class `horizons_error_input` when `config` names none.
+#' @return Character vector of config_ids present in `models$workflows`, a
+#'   rank's in the order given. Aborts with class `horizons_error_input`
+#'   when `config` names none, or asks for a rank past the ranked members.
 #' @keywords internal
 #' @noRd
 resolve_config_ids <- function(object, config, call = rlang::caller_env()) {
 
   available <- names(object$models$workflows)
+
+  if (is.numeric(config)) {
+
+    metric <- object$models[["metric"]]
+    ranked <- intersect(ranked_ids(object$models, metric), available)
+    beyond <- config[config > length(ranked)]
+
+    if (length(beyond) > 0) {
+
+      n        <- length(ranked)
+      label    <- metric_label(metric)
+      unranked <- setdiff(available, ranked)
+      k        <- length(unranked)
+
+      abort_horizons(c(
+        "{.arg config} asks for {cli::qty(length(beyond))}rank{?s} {beyond}, but the fit has {n} ranked member{?s}.",
+        "i" = if (n > 1) {
+          "Ranks number the members 1 to {n}, as {.fn show_best} lists them, by their own cross-validated {label}."
+        } else if (n == 1) {
+          "Rank 1 is the one member with a cross-validated {label}."
+        },
+        "i" = if (k > 0) "{cli::qty(k)}{?A member/Members} without a cross-validated {label} {cli::qty(k)}{?has/have} no rank; {.arg config} takes {cli::qty(k)}{?its id/their ids}: {.val {unranked}}."
+      ), kind = "input", call = call)
+
+    }
+
+    return(ranked[config])
+
+  }
 
   if (identical(config, "all")) {
 
@@ -856,12 +912,63 @@ resolve_config_ids <- function(object, config, call = rlang::caller_env()) {
 
     abort_horizons(c(
       "Config {.val {config}} is not among the fitted models.",
-      "i" = "Available: {.val {available}}, or {.val best} or {.val all}."
+      "i" = "Available: {.val {available}}, {.val best}, {.val all}, or ranks as {.fn show_best} numbers the members."
     ), kind = "input", call = call)
 
   }
 
   config
+
+}
+
+## ---------------------------------------------------------------------------
+## check_config() — predict()'s `config`, at its door
+## ---------------------------------------------------------------------------
+
+#' Check predict()'s `config`
+#'
+#' @description
+#' A single string (`"best"`, `"all"` or a member's `config_id`), or ranks:
+#' one or more whole numbers of at least 1, each once. Whether a string or
+#' a rank names a member is [resolve_config_ids()]'s to say, since that
+#' reads the object.
+#'
+#' @param config The argument.
+#' @param call The frame a refusal reports: the verb's.
+#' @return `NULL`, invisibly; aborts with class `horizons_error_input`.
+#' @keywords internal
+#' @noRd
+check_config <- function(config, call = rlang::caller_env()) {
+
+  if (is.character(config)) {
+
+    check_arg(rlang::check_string, config, call = call)
+    return(invisible(NULL))
+
+  }
+
+  ranks <- is.numeric(config) && length(config) >= 1 && all(is.finite(config)) &&
+    all(config == trunc(config)) && all(config >= 1)
+
+  if (!ranks) {
+
+    abort_horizons(c(
+      "{.arg config} must be a single string ({.val best}, {.val all} or a member's {.code config_id}) or ranks, whole numbers of at least 1.",
+      "x" = "Got {.code {deparse1(config)}}."
+    ), kind = "input", call = call)
+
+  }
+
+  if (anyDuplicated(config) > 0) {
+
+    abort_horizons(c(
+      "{.arg config} takes each rank once.",
+      "x" = "Repeated: {unique(config[duplicated(config)])}."
+    ), kind = "input", call = call)
+
+  }
+
+  invisible(NULL)
 
 }
 

@@ -120,7 +120,7 @@ their own cross-validated values, those \code{fit()} took at each member's
 chosen point, by the same rule, the members that failed left out, and by
 \code{models$metric} when \code{metric} is \code{NULL}. With \code{metric} left \code{NULL}, its
 first row is \code{models$best_config}, the member \code{\link[=predict]{predict()}} uses by
-default.
+default, and its row k the member \code{predict(config = k)} uses.
 
 Each checks \code{x} as \code{\link[=fit]{fit()}} does, so an object whose tables are not this
 version's (one saved by an earlier version, say) is refused with a

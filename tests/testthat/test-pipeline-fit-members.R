@@ -1179,8 +1179,11 @@ describe("fit() - the member predict() uses by default", {
     expect_identical(show_best(fitted)$config_id, c("cfg_002", "cfg_003", "cfg_001"))
     expect_identical(fitted$models$best_config, show_best(fitted, n = 1)$config_id)
 
-    ## And predict()'s default reads it
+    ## And predict()'s default reads it, which is rank 1, the ranks numbering
+    ## show_best()'s rows
     expect_identical(resolve_config_ids(fitted, "best"), "cfg_002")
+    expect_identical(resolve_config_ids(fitted, 1), "cfg_002")
+    expect_identical(resolve_config_ids(fitted, c(3, 2)), c("cfg_001", "cfg_003"))
 
   })
 
@@ -1201,6 +1204,12 @@ describe("fit() - the member predict() uses by default", {
     expect_identical(nrow(show_best(fitted)), 0L)
     expect_identical(fitted$models$best_config, "cfg_001")
     expect_identical(resolve_config_ids(fitted, "best"), "cfg_001")
+
+    ## and no member has a rank, which a rank asked for says
+    err <- expect_error(resolve_config_ids(fitted, 1), class = "horizons_error_input")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+    expect_match(msg, "asks for rank 1, but the fit has 0 ranked members.", fixed = TRUE)
+    expect_match(msg, "Members without a cross-validated RMSE have no rank; `config` takes their ids:", fixed = TRUE)
 
   })
 
