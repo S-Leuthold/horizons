@@ -45,6 +45,8 @@
 #' whitespace difference would match more samples, and how to fix it. A
 #' `truth` column present in `data` as well as in `source` is refused, since
 #' which one is meant is not clear; so is a `group` column present in both.
+#' Under a named `by`, a `truth` or `group` naming the source's key column is
+#' refused, since the join keeps only the prediction data's key column.
 #'
 #' **Configurations and groups.** When `data` has a `config_id` column, as
 #' `predict(config = "all")` returns, each configuration is scored on its own
@@ -243,6 +245,26 @@ score_predictions <- function(data,
     keys <- check_join_keys(data, measured, by,
                             labels      = c(data = "prediction", source = "source"),
                             many_to_one = TRUE)
+
+    ## A column the join does not keep ---------------------------------------
+    ### Under a named `by`, the join keeps the prediction data's key column and
+    ### drops the source's, so a `truth` or `group` naming it would be lost.
+
+    dropped_key <- setdiff(keys$by_source, keys$by_data)
+    names_key   <- c(truth = truth_col, group = group)
+    names_key   <- names_key[names_key %in% dropped_key]
+
+    if (length(names_key) > 0) {
+
+      arg <- names(names_key)[[1]]
+
+      abort_horizons(c(
+        "{.arg {arg}} names {.field {dropped_key}}, the source's join column, which the join does not keep.",
+        "i" = "The join matches {.field {dropped_key}} to {.field {keys$by_data}} in the prediction data and keeps only that column.",
+        "i" = "Copy {.field {dropped_key}} to a column of its own in {.arg source}, and name that column."
+      ), kind = "input")
+
+    }
 
     ## Join the measured values onto every prediction -------------------------
     ### NA keys were refused above; na_matches = "never" states the same rule.

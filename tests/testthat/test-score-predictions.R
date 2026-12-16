@@ -529,6 +529,36 @@ describe("score_predictions() - refusals", {
 
   })
 
+  it("refuses a truth or group naming the source's key column under a named by", {
+
+    ## The join keeps the predictions' sample_id and drops the lab's Lab_ID: a
+    ## group of Lab_ID was dropped with it, silently, leaving the reading over
+    ## every row only
+    predicted <- score_predicted()
+    lab       <- score_lab()
+    names(lab)[names(lab) == "sample_id"] <- "Lab_ID"
+    key       <- c(sample_id = "Lab_ID")
+
+    err <- tryCatch(score_predictions(predicted, truth = SOC, source = lab, by = key, group = "Lab_ID"),
+                    error = identity)
+    expect_s3_class(err, "horizons_error_input")
+
+    expect_snapshot(error = TRUE, cnd_class = TRUE,
+                    score_predictions(predicted, truth = SOC, source = lab, by = key, group = "Lab_ID"))
+
+    ## A numeric key named as truth failed inside the metrics, unclassed
+    predicted <- score_predicted()
+    predicted$sample_id <- seq_len(nrow(predicted))
+    numbered  <- tibble::tibble(lab_no = seq_len(nrow(predicted)), SOC = score_lab()$SOC)
+
+    err <- tryCatch(score_predictions(predicted, truth = lab_no, source = numbered,
+                                      by = c(sample_id = "lab_no")),
+                    error = identity)
+    expect_s3_class(err, "horizons_error_input")
+    expect_match(conditionMessage(err), "`truth` names lab_no, the source's join column", fixed = TRUE)
+
+  })
+
   it("refuses a by that names no column as an input error", {
 
     ## An empty by used to fail inside the key check with base R's unclassed

@@ -88,6 +88,8 @@ matches \code{source}, the call is refused, and the refusal says when a case or
 whitespace difference would match more samples, and how to fix it. A
 \code{truth} column present in \code{data} as well as in \code{source} is refused, since
 which one is meant is not clear; so is a \code{group} column present in both.
+Under a named \code{by}, a \code{truth} or \code{group} naming the source's key column is
+refused, since the join keeps only the prediction data's key column.
 
 \strong{Configurations and groups.} When \code{data} has a \code{config_id} column, as
 \code{predict(config = "all")} returns, each configuration is scored on its own

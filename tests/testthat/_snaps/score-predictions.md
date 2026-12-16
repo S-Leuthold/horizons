@@ -120,6 +120,16 @@
       x Both hold layer.
       i Rename or drop it in one of them.
 
+# score_predictions() - refusals / refuses a truth or group naming the source's key column under a named by
+
+    Code
+      score_predictions(predicted, truth = SOC, source = lab, by = key, group = "Lab_ID")
+    Condition <horizons_error_input>
+      Error in `score_predictions()`:
+      ! `group` names Lab_ID, the source's join column, which the join does not keep.
+      i The join matches Lab_ID to sample_id in the prediction data and keeps only that column.
+      i Copy Lab_ID to a column of its own in `source`, and name that column.
+
 # score_predictions() - refusals / refuses a by that names no column as an input error
 
     Code
