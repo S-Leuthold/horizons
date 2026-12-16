@@ -502,6 +502,25 @@ describe("score_predictions() - refusals", {
 
   })
 
+  it("refuses a by that names no column as an input error", {
+
+    ## An empty by used to fail inside the key check with base R's unclassed
+    ## "argument is of length zero"
+    for (by in list(NULL, character(0), NA_character_)) {
+
+      err <- tryCatch(score_predictions(score_predicted(), truth = SOC, source = score_lab(), by = by),
+                      error = identity)
+      expect_s3_class(err, "horizons_error_input")
+      expect_identical(rlang::call_name(err$call), "score_predictions")
+
+    }
+
+    predicted <- score_predicted()
+    lab       <- score_lab()
+    expect_snapshot(error = TRUE, cnd_class = TRUE, score_predictions(predicted, truth = SOC, source = lab, by = character(0)))
+
+  })
+
   it("refuses a source that is neither a data frame nor a file", {
 
     expect_error(score_predictions(score_predicted(), truth = SOC, source = 1), class = "horizons_error_input")

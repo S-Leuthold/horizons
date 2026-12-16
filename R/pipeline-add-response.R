@@ -520,6 +520,9 @@ check_join_keys <- function(data,
 
   }
 
+  ### NULL, character(0), NA or a number name no column; a named string passes.
+  check_arg(rlang::check_string, by, call = call)
+
   ### A `by` of length one is named or not; it cannot be partly named.
   if (!is.null(names(by)) && any(names(by) != "")) {
 

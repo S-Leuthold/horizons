@@ -33,3 +33,11 @@
       x Carrying a class: SOC (measurement) and roots (count).
       i Convert them to plain numbers first, as `as.numeric()` does for most classes, and check the values they give.
 
+# add_response() refuses a by that names no column as an input error
+
+    Code
+      add_response(hd, lab, variable = "SOC", by = NULL)
+    Condition <horizons_error_input>
+      Error in `add_response()`:
+      ! `by` must be a single string, not `NULL`.
+

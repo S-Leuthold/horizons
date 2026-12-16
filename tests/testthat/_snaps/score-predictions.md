@@ -120,6 +120,14 @@
       x Both hold layer.
       i Rename or drop it in one of them.
 
+# score_predictions() - refusals / refuses a by that names no column as an input error
+
+    Code
+      score_predictions(predicted, truth = SOC, source = lab, by = character(0))
+    Condition <horizons_error_input>
+      Error in `score_predictions()`:
+      ! `by` must be a single string, not an empty character vector.
+
 # score_predictions() - refusals / refuses NA keys on either side
 
     Code

@@ -1015,6 +1015,29 @@ test_that("add_response() errors on multi-column by", {
 
 })
 
+test_that("add_response() refuses a by that names no column as an input error", {
+
+  hd  <- make_test_hd()
+  lab <- tibble::tibble(sample_id = c("S001", "S002", "S003"), SOC = c(1.2, 2.3, 3.4))
+
+  ## An empty by used to fail inside the key check with base R's unclassed
+  ## "argument is of length zero"
+  for (by in list(NULL, character(0), NA_character_)) {
+
+    err <- tryCatch(add_response(hd, lab, variable = "SOC", by = by), error = identity)
+    expect_s3_class(err, "horizons_error_input")
+    expect_identical(rlang::call_name(err$call), "add_response")
+
+  }
+
+  expect_snapshot(add_response(hd, lab, variable = "SOC", by = NULL), error = TRUE, cnd_class = TRUE)
+
+  ## A named string still passes
+  lab_named <- dplyr::rename(lab, Lab_ID = sample_id)
+  expect_no_error(add_response(hd, lab_named, variable = "SOC", by = c(sample_id = "Lab_ID"), verbose = FALSE))
+
+})
+
 test_that("add_response() refuses a variable that is not column names, or names one twice", {
 
   hd  <- make_test_hd()
