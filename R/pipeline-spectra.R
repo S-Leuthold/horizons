@@ -1470,7 +1470,7 @@ build_role_map <- function(id_col,
 ## Section 6: S3 Methods
 ## =============================================================================
 ##
-## NOTE: print.horizons_data() and summary.horizons_data() live in class-core.R
-## (the canonical location for all S3 methods on horizons_data).
+## NOTE: print.horizons_data() and summary.horizons_data() live in
+## class-print.R.
 ## Do NOT define them here — duplicate definitions cause collation-dependent
 ## dispatch bugs.

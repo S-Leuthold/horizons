@@ -34,69 +34,145 @@ and what it holds, then one line or block per kind of fact the object
 carries, in the order the verbs add them. A section whose slot is empty
 shows nothing. \code{format()} returns the same lines as a character vector.
 }
-\details{
-The sections, in the order they print:
+\section{What each object shows}{
+
+Every object shows its header, its Data line and its Log line. Beyond
+those:
 \itemize{
-\item \strong{Header}: the class, then the samples and, once \code{\link[=configure]{configure()}} has
-run, the configurations; on an evaluated object its configurations; on
-a fitted one its members and the configurations they were the top of
-("3 members, the top 3 of 9 configurations, refit"), or "1 member;
-fit() ran without a prior evaluate()" after \code{\link[=fit]{fit()}}'s cold start;
-"empty" for an object holding nothing, with a pointer to \code{\link[=spectra]{spectra()}}.
-\item \strong{Data}: the samples; the predictors with the axis's range in whole
-wavenumbers and any masked columns; the outcome, or the responses when
-no outcome is set.
-\item \strong{Selection}: on a training set drawn by \code{\link[=select_training]{select_training()}}, the
-scope, groups and k, the rows of the targets and the pool, the rows
-drawn per property, the similarity space and the twins excluded.
-\item \strong{Configured}: once \code{\link[=configure]{configure()}} has run and until \code{\link[=evaluate]{evaluate()}} has,
-the configurations, their models and how many values each other axis
-takes.
-\item \strong{Checks}: once \code{\link[=validate]{validate()}} has run, its failed checks counted by
-severity, with "evaluate() would refuse" when one is an error (an
-ERROR-level check is one \code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}} refuse).
-\item \strong{Validation}: once \code{\link[=evaluate]{evaluate()}} has run, how the readings below it
-were measured: the test set's size and how it was drawn ("random
-split"), then the cross-validation's folds and the rows it ran on.
-\item \strong{Search}: on an evaluated object not yet fitted, the configurations
-that succeeded,
-had their Bayesian search skipped (counted only when there are some)
-and failed, and the rank metric; then the top configurations by it,
-five unless \code{n} says, each with its cross-validated value and standard
-error, its test value and its test RPD (its test RMSE when ranked by
-RPD), and "n more: show_best(x, n = Inf)" when more were ranked. A shown
-configuration whose test predictions fell outside the response bound
-gets a line saying how many ("Configuration 2: 2 test predictions fell
-outside the response bound and were bound to prevent runaway metrics.").
-When no configuration has a cross-validated value of the rank metric,
-"No configuration has a CV RMSE; collect_notes(x)" stands for the
-table.
-\item \strong{Members}: on a fitted object, the members ranked by their own
-cross-validated value of the metric, up to ten unless \code{n} says, each
-with that value and its standard error, its test value, its test R
-squared and its test RPD, numbered as \link[=evaluation_accessors]{show_best()}
-lists them and as \code{predict(config = )} takes them. A member without a
-cross-validated value has no number and follows by its id, and a failed
-one follows reading "failed". Under the table: "predict() uses member
-1.", the member \link[=predict.horizons_fit]{predict()} uses by default; then,
-where they fire, the members whose CV RPD lies above their test RPD's
-bootstrap interval ("CV above test: member 2 (test RPD 1.13, CV RPD
-1.41)"), those with test predictions the response bound changed
-("Member 1: 2 test predictions fell outside the response bound and were
-bound to prevent runaway metrics."), and the failed members counted
-("1 member failed; collect_notes(x, type = "error")").
-\item \strong{Intervals}: when a member has prediction intervals, their measured
-coverage for the member \code{predict()} uses, or the first in the table
-with intervals when it has none ("member 1: 11 of 12 test values (92\%)
-fell inside their 90\% intervals; mean width 9.29"), then the members
-without intervals ("members 2 and 3 have no intervals").
-\item \strong{Log}: the warnings and notes on the object's log, counted; their
-text is in \link[=summary.horizons_data]{summary()}.
+\item \strong{A data object}, from \code{\link[=spectra]{spectra()}} onward: Selection when it was drawn
+by \code{\link[=select_training]{select_training()}}; Configured once \code{\link[=configure]{configure()}} has run; Checks
+once \code{\link[=validate]{validate()}} has run.
+\item \strong{An evaluated object} (\code{horizons_eval}, from \code{\link[=evaluate]{evaluate()}}): Checks
+when \code{\link[=validate]{validate()}} ran, Validation, and Search with the top
+configurations.
+\item \strong{A fitted object} (\code{horizons_fit}, from \code{\link[=fit]{fit()}}): Checks when
+\code{\link[=validate]{validate()}} ran, Validation, and Members with the members table and
+its flags, and Intervals when a member has prediction intervals. The
+search that chose the members is in \link[=summary.horizons_data]{summary()}.
+\item \strong{An ensembled object} (\code{horizons_ensemble}, from \code{\link[=ensemble]{ensemble()}}): Checks
+when \code{\link[=validate]{validate()}} ran, Validation, and Ensemble with the ensemble's
+readings, its own Intervals line and the members table with their
+weights.
 }
 
-A table wider than the console drops columns from the right, never the
-row's id or its cross-validated value, and names them under it ("Not
-shown: Test RPD; collect_metrics(x)").
+Each results section prints for the object's latest stage only: the
+search's table on an evaluated object, the members' on a fitted one, the
+ensemble's on an ensembled one.
+}
+
+\section{The lines}{
+
+Each line starts with its label, in a column 12 characters wide; a value
+of several lines continues under the first, and a line wider than the
+console wraps there. In the order they print:
+\itemize{
+\item \strong{Header}: the class and what the object holds, on a rule:
+"horizons_data: empty", followed by "Use spectra() to load data.", for
+an object holding nothing; "horizons_data: 55 samples", with ", 9
+configurations" once \code{\link[=configure]{configure()}} has run; "horizons_eval: 9
+configurations"; "horizons_fit: 3 members, the top 3 of 9
+configurations, refit", or "horizons_fit: 1 member; fit() ran without a
+prior evaluate()" after \code{\link[=fit]{fit()}}'s cold start; "horizons_ensemble:
+weighted, 3 members", with the ensemble's method (\code{weighted},
+\code{penalized} or \code{xgb}).
+\item \strong{Data}: "55 samples, 357 predictors (7480–615 cm⁻¹, 12 masked),
+Bulk_C": the samples; the predictors, with the axis's range in whole
+wavenumbers and the masked columns when there are some; and the
+outcome, or "responses: " and the response variables when no outcome is
+set.
+\item \strong{Selection}: on a training set drawn by \code{\link[=select_training]{select_training()}}, three
+lines: "global scope (1 group), k = 50; 120 target rows, 4000 pool
+rows", the scope, its groups, \code{k} and the rows of the targets and the
+pool; "drawn per property: oc 50/4000", the rows drawn for each
+property of those available; "space: PCA 12 components, euclidean;
+twins: 3 flagged, 2 removed", the similarity space, its metric and the
+twins excluded. A fourth, "rows removed since the draw: 2", when rows
+have left the object since. A fact the record lacks reads "unknown".
+\item \strong{Configured}: once \code{\link[=configure]{configure()}} has run and until \code{\link[=evaluate]{evaluate()}} has,
+"9 configurations: rf, cubist, plsr; 3 transformations, 1
+preprocessing, 1 feature selection": the configurations, their models
+and how many values each other axis of the grid takes.
+\item \strong{Checks}: once \code{\link[=validate]{validate()}} has run, "validate(): 0 errors, 1
+warning", its failed checks counted by severity, with "; evaluate()
+would refuse" when one is an error (an ERROR-level check is one
+\code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}} refuse). A record without its table of checks
+(one set by hand) gives "0 errors" when it passed and "1 or more errors"
+when it did not, and no count of warnings.
+\item \strong{Validation}: once \code{\link[=evaluate]{evaluate()}} has run, how the readings below it
+were measured: "test set of 12 samples (random split);" then "CV of 5
+folds on 43", the cross-validation's folds and the training rows it ran
+on. The split is the random split \code{\link[=evaluate]{evaluate()}} draws; the object does
+not record whether the draw held its strata.
+\item \strong{Search}: on an evaluated object not yet fitted, "9 succeeded, 0
+failed; ranked by CV RMSE", with ", 2 search skipped" after the
+succeeded ones when some had their Bayesian search skipped. A
+configuration succeeded when it ran and was scored, which says nothing
+about how good its model is. Then the top configurations by the rank
+metric, numbered from 1, five unless \code{n} says ("Top 5"), each with its
+cross-validated value and standard error ("2.131 ± 0.175"), its test
+value and its test RPD (its test RMSE when ranked by RPD), and "4 more:
+show_best(x, n = Inf)" when more were ranked. When no configuration has
+a cross-validated value of the rank metric, "No configuration has a CV
+RMSE; collect_notes(x)" stands for the table.
+\item \strong{Members}: on a fitted object, "Members, ranked by CV RMSE", then the
+members ranked by their own cross-validated value of the metric, up to
+ten unless \code{n} says, each with that value and its standard error, its
+test value, its test R² and its test RPD, numbered as
+\link[=evaluation_accessors]{show_best()} lists them and as
+\code{predict(config = )} takes them. A member without a cross-validated
+value has no number and follows by its id; a failed one follows, its
+row reading "failed". "1 more: show_best(x, n = Inf)" when members were
+left out. Then "predict() uses member 1.", the member
+\link[=predict.horizons_fit]{predict()} uses by default, named by its id when
+it has no number.
+\item \strong{Intervals}: on a fitted object whose members have prediction
+intervals, their measured coverage on the test set for the member
+\code{predict()} uses, or the first in the table with intervals when it has
+none: "member 1: 11 of 12 test values (92\%) fell inside their 90\%
+intervals; mean width 9.29", or "member 1: 90\% intervals, not measured
+on the test values" when the coverage could not be measured; then
+"members 2 and 3 have no intervals" for those without.
+\item \strong{Ensemble}: on an ensembled object, "test RMSE 2.136, R² 0.152, RPD
+1.13", the ensemble's test value of the metric, then of R² and RPD (of
+RMSE in place of the one the metric repeats); then "best member 2.121,
+so the ensemble is 0.015 worse" ("better" when it beats its best
+member, "best member 2.136, the same as the ensemble" when they agree
+to the decimals shown), comparing it with the best test value of its
+members on the same rows, which is \code{\link[=ensemble]{ensemble()}}'s improvement; that
+line is left out when there is nothing to compare. Then \strong{Intervals}:
+the measured coverage of the ensemble's own intervals, the ones
+\link[=predict.horizons_ensemble]{predict()} serves for it, "11 of 12 test
+values (92\%) fell inside their 90\% intervals; mean width 9.29", "90\%
+intervals, not measured on the test values", or "none". Then the
+members table as a fitted object prints it, with each member's weight
+("Weight": its weight for \code{weighted}, its coefficient for \code{penalized},
+its importance for \code{xgb}) and without the test R² and RPD.
+\item \strong{Log}: "3 warnings, 5 notes; summary() for the full record", the
+warnings and notes on the object's log, counted, when it has any; their
+text is in \link[=summary.horizons_data]{summary()}.
+}
+}
+
+\section{Flags}{
+
+Under a results table, each where it fires:
+\itemize{
+\item "CV above test: member 2 (test RPD 1.13, CV RPD 1.41)": the members
+whose cross-validated RPD lies above the whole 95\% bootstrap interval of
+their test RPD.
+\item "Member 1: 2 test predictions fell outside the response bound and were
+bound to prevent runaway metrics.": a member, a configuration
+("Configuration 2: ...") or the ensemble ("Ensemble: ...") whose test
+predictions the response bound changed, with how many.
+\item "1 member failed; collect_notes(x, type = "error")": the members that
+failed.
+\item "Not shown: Test R², Test RPD; collect_metrics(x)": the columns a table
+too wide for the console dropped, from the right; the row's id, its
+weight and its cross-validated value are never dropped.
+}
+}
+
+\section{Width and plain text}{
 
 Nothing that changes from run to run (a size in memory, a runtime, a
 time) is printed; \link[=summary.horizons_data]{summary()} has them. Lines are
@@ -104,6 +180,7 @@ drawn with cli, so they follow the console's width, and where the console
 cannot show Unicode the symbols fall back to plain text: "7480 to 615"
 for the range's dash, "cm-1", "R2" and "+/-".
 }
+
 \seealso{
 \code{\link[=summary.horizons_data]{summary.horizons_data()}}, which shows every section in full and
 returns its facts as an object.

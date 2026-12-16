@@ -111,12 +111,91 @@ flagged_fixture <- function() {
 
 }
 
+## The stored fixture with an ensemble slot written by hand in round
+## numbers: weights in another order than the members' ranking, test
+## readings that beat the best member's, one test prediction the response
+## bound changed, measured intervals and one warning of its own. The
+## members' readings on the ensemble's rows are their stored test readings,
+## as ensemble() scores them.
+ensembled_fixture <- function() {
+
+  fx     <- ens_fitted()
+  ranked <- ranked_ids(fx$models, fx$models$metric)
+  test   <- fx$models$metrics
+  test   <- test[test$set == "test" & is.na(test$group), , drop = FALSE]
+
+  weights <- tibble::tibble(member = ranked[c(2, 1, 3)], coef = c(0.35, 0.4, 0.25))
+  members <- tibble::tibble(.metric = test$.metric, .estimator = "standard", .estimate = test$.estimate,
+                            config_id = test$config_id, n_bounded = 0L)
+
+  x <- fx
+  x$ensemble <- list(
+    method          = "weighted",
+    model           = weights,
+    weights         = weights,
+    predictions     = NULL,
+    metrics         = tibble::tibble(.metric = names(METRICS), .estimator = "standard",
+                                     .estimate = c(2.1, 11.5, 0.2, 0.45, 1.15, 1.75), n_bounded = 1L),
+    member_metrics  = members,
+    improvement     = min(members$.estimate[members$.metric == "rmse"]) - 2.1,
+    oof_predictions = NULL,
+    optimize        = TRUE,
+    seed            = 42L,
+    seed_rule       = SEED_RULE,
+    uq              = list(level_default = 0.9, n_calib = 43L, test_coverage = 11 / 12, test_mean_width = 9.2867,
+                           n_test = 12L),
+    control         = NULL,
+    warnings        = "The ensemble's own warning, as ensemble() records it.",
+    timestamp       = as.POSIXct("2026-12-16 12:00:00", tz = "UTC"),
+    runtime_secs    = 0.5
+  )
+  class(x) <- c("horizons_ensemble", class(fx))
+
+  x
+
+}
+
+## An object's configuration ids made 47 characters long, the longest the
+## grid can make, everywhere print() and summary() read them
+long_ids <- function(x) {
+
+  ids <- x$config$configs$config_id
+  map <- stats::setNames(sprintf("elastic_net_snv_deriv2_log10_correlation_%06d", seq_along(ids)), ids)
+
+  rename <- function(obj) {
+
+    if (is.data.frame(obj)) {
+      for (column in intersect(c("config_id", "member"), names(obj))) {
+        hit <- obj[[column]] %in% names(map)
+        obj[[column]][hit] <- unname(map[obj[[column]][hit]])
+      }
+      return(obj)
+    }
+
+    if (is.character(obj) && length(obj) == 1 && isTRUE(obj %in% names(map))) return(unname(map[[obj]]))
+
+    if (is.list(obj) && (!is.object(obj) || inherits(obj, "horizons_data"))) {
+      obj[] <- lapply(obj, rename)
+      if (length(obj) && !is.null(names(obj)) && all(names(obj) %in% names(map))) {
+        names(obj) <- unname(map[names(obj)])
+      }
+    }
+
+    obj
+
+  }
+
+  rename(x)
+
+}
+
 ## The labels a later stage prints, which an earlier one must not
 LATER_LABELS <- c(data       = "^(Configured|Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   configured = "^(Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   validated  = "^(Validation|Search|Members|Ensemble|Intervals)( |,)",
                   evaluated  = "^(Configured|Members|Ensemble|Intervals)( |,)",
-                  fitted     = "^(Configured|Search|Ensemble)( |,)")
+                  fitted     = "^(Configured|Search|Ensemble)( |,)",
+                  ensembled  = "^(Configured|Search)( |,)|^predict\\(\\) uses")
 
 ## Printed numbers equal the table's to the decimals printed
 expect_as_printed <- function(printed, values, digits) {
@@ -212,6 +291,17 @@ test_that("print() and summary() of a fitted object give each flag's line where 
 
 })
 
+test_that("print() and summary() of an ensembled object show the ensemble against its best member, and its members' weights", {
+
+  x <- ensembled_fixture()
+
+  expect_snapshot({
+    print(x)
+    summary(x)
+  }, transform = scrub_summary)
+
+})
+
 
 ## ---------------------------------------------------------------------------
 ## What the methods return
@@ -254,7 +344,7 @@ test_that("summary() holds each section's facts, with the log and the checks as 
   s <- summary(x)
 
   expect_named(s, c("class", "data", "selection", "configuration", "checks", "validation", "evaluation", "members",
-                    "log"))
+                    "ensemble", "log"))
   expect_identical(s$class, "horizons_data")
   expect_null(s$selection)
   expect_identical(s$log, x$log)
@@ -389,6 +479,124 @@ test_that("the numbers print() shows of an evaluated object are its tables'", {
 
 })
 
+test_that("summary()'s Ensemble part holds the slot's tables, and its Members part the accessors'", {
+
+  x <- ens_built("weighted")
+  s <- summary(x)
+  e <- x$ensemble
+
+  expect_identical(s$class, "horizons_ensemble")
+  expect_identical(s$ensemble$weights, e$weights)
+  expect_identical(s$ensemble$metrics, e$metrics)
+  expect_identical(s$ensemble$member_metrics, e$member_metrics)
+  expect_identical(s$ensemble[c("method", "n_members", "metric", "optimize", "seed", "improvement", "warnings",
+                                "runtime_secs")],
+                   list(method = "weighted", n_members = nrow(e$weights), metric = x$models$metric,
+                        optimize = e$optimize, seed = e$seed, improvement = e$improvement, warnings = e$warnings,
+                        runtime_secs = e$runtime_secs))
+  expect_identical(unlist(s$ensemble$intervals),
+                   unlist(list(level_default = e$uq$level_default, test_coverage = e$uq$test_coverage,
+                               test_mean_width = e$uq$test_mean_width, n_test = e$uq$n_test)))
+  expect_identical(s$members$metrics, collect_metrics(x))
+  expect_identical(s$members$best, show_best(x, n = Inf))
+
+  ## No intervals: none to hold
+  expect_null(summary(ens_built("weighted", compute_uq = FALSE))$ensemble$intervals)
+
+})
+
+test_that("the numbers print() shows of an ensembled object are its tables'", {
+
+  testthat::local_reproducible_output()
+
+  x     <- ens_built("weighted")
+  e     <- x$ensemble
+  lines <- format(x, width = Inf)
+  of    <- function(table, m) table$.estimate[table$.metric == m]
+
+  ## The ensemble's test readings, then its best member's and the difference
+  readings <- regmatches(lines, regexec("^Ensemble +test RMSE ([0-9.]+), R2 ([0-9.]+), RPD ([0-9.]+)$", lines))
+  readings <- as.numeric(unlist(readings[lengths(readings) > 0])[-1])
+
+  expect_as_printed(readings[1:2], c(of(e$metrics, "rmse"), of(e$metrics, "rsq_trad")), 3)
+  expect_as_printed(readings[3], of(e$metrics, "rpd"), 2)
+
+  versus <- regmatches(lines, regexec("^ +best member ([0-9.]+), so the ensemble is ([0-9.]+) (better|worse)$", lines))
+  versus <- unlist(versus[lengths(versus) > 0])[-1]
+
+  expect_as_printed(as.numeric(versus[1]), min(of(e$member_metrics, "rmse")), 3)
+  expect_as_printed(as.numeric(versus[2]), abs(e$improvement), 3)
+  expect_identical(versus[3], if (e$improvement > 0) "better" else "worse")
+
+  expect_true(paste0("Intervals   ", format_test_coverage(e$uq)) %in% lines)
+
+  ## The members' rows: in the members' ranking, each with its weight, its CV
+  ## value and its test value
+  rows <- printed_rows(lines)
+  best <- show_best(x, n = Inf)
+
+  expect_identical(vapply(rows, `[[`, "", "id"), best$config_id)
+  expect_as_printed(as.numeric(vapply(rows, `[[`, "", 3)), e$weights$coef[match(best$config_id, e$weights$member)], 3)
+  expect_as_printed(as.numeric(sub(" .*", "", vapply(rows, `[[`, "", 4))), best$cv_rmse, 3)
+  expect_as_printed(as.numeric(vapply(rows, `[[`, "", 5)), best$test_rmse, 3)
+
+  ## summary()'s table: the ensemble's and each member's test reading of
+  ## every metric, with the weights
+  summed <- summary_lines(x)
+  at     <- which(startsWith(summed, "Test ") & grepl("Weight", summed, fixed = TRUE))
+  table  <- strsplit(trimws(summed[at + seq_len(nrow(best) + 1)]), " {2,}")
+
+  expect_identical(table[[1]][1], "ensemble")
+  expect_identical(vapply(table[-1], function(r) sub("^[0-9]+ ", "", r[1]), ""), best$config_id)
+
+  for (i in seq_along(METRICS)) {
+
+    metric  <- names(METRICS)[i]
+    members <- e$member_metrics[e$member_metrics$.metric == metric, ]
+
+    expect_as_printed(as.numeric(table[[1]][i + 1]), of(e$metrics, metric), METRIC_DIGITS[[metric]])
+    expect_as_printed(as.numeric(vapply(table[-1], `[[`, "", i + 2)),
+                      members$.estimate[match(best$config_id, members$config_id)], METRIC_DIGITS[[metric]])
+
+  }
+
+})
+
+test_that("the Ensemble lines say better, worse or the same, and leave out what was not measured", {
+
+  x <- ensembled_fixture()
+
+  expect_true("            best member 2.121, so the ensemble is 0.021 better" %in% format(x))
+  expect_true("Ensemble: 1 test prediction fell outside the response bound and was bound to prevent runaway metrics." %in%
+                format(x, width = Inf))
+
+  ## Level to the decimals shown
+  level <- x
+  level$ensemble$improvement <- 0.0004
+
+  expect_true("            best member 2.121, the same as the ensemble" %in% format(level))
+
+  ## Nothing to compare: the readings alone
+  none <- x
+  none$ensemble$improvement <- NA_real_
+  lines <- format(none)
+
+  expect_false(any(grepl("best member", lines, fixed = TRUE)))
+  expect_true("Ensemble    test RMSE 2.100, R2 0.200, RPD 1.15" %in% lines)
+
+  ## Intervals not measured, or none
+  unmeasured <- x
+  unmeasured$ensemble$uq$test_coverage <- NA_real_
+
+  expect_true("Intervals   90% intervals, not measured on the test values" %in% format(unmeasured))
+
+  x$ensemble$uq <- NULL
+
+  expect_true("Intervals   none" %in% format(x))
+  expect_true("Intervals   none" %in% format(summary(x)))
+
+})
+
 test_that("the Search line counts what succeeded, had its search skipped and failed, by the object's metric", {
 
   x <- evaluated_fixture()
@@ -441,6 +649,36 @@ test_that("print() shows the top five configurations unless n says, and names th
   expect_true(all(cli::ansi_nchar(narrow, type = "width") <= 50))
   expect_true("Not shown: Test RMSE, Test RPD; collect_metrics(x)" %in% narrow)
   expect_match(narrow[startsWith(narrow, "Top 5")], "^Top 5 +CV RMSE$")
+
+})
+
+test_that("a table too wide for the console drops columns from the right and names them, keeping the id whole", {
+
+  ## At 80 columns, with ids of 47 characters: the evaluated table loses its
+  ## test RPD, the fitted one its test R2 and RPD, the ensembled one its
+  ## test RMSE beside the weights
+  dropped <- list(evaluated = "Not shown: Test RPD; collect_metrics(x)",
+                  fitted    = "Not shown: Test R2, Test RPD; collect_metrics(x)",
+                  ensembled = "Not shown: Test RMSE; collect_metrics(x)")
+  objects <- list(evaluated = evaluated_fixture(), fitted = ens_fitted(), ensembled = ensembled_fixture())
+
+  for (stage in names(objects)) {
+
+    x      <- long_ids(objects[[stage]])
+    lines  <- format(x, width = 80)
+    rows   <- printed_rows(lines)
+    tables <- if (stage == "evaluated") x$evaluation else x$models
+    first  <- ranked_ids(tables, tables$metric)[1]
+
+    expect_identical(nchar(first), 47L, info = stage)
+    expect_true(all(cli::ansi_nchar(lines, type = "width") <= 80), info = stage)
+    expect_true(dropped[[stage]] %in% lines, info = stage)
+    expect_identical(rows[[1]][["id"]], first, info = stage)
+
+    ## Wide enough, every column
+    expect_false(any(startsWith(format(x, width = Inf), "Not shown: ")), info = stage)
+
+  }
 
 })
 
@@ -511,7 +749,8 @@ test_that("a configuration whose test predictions the response bound changed get
 
 test_that("each object prints no section of a later stage", {
 
-  stages <- c(print_stages(), list(evaluated = evaluated_fixture(), fitted = ens_fitted()))
+  stages <- c(print_stages(), list(evaluated = evaluated_fixture(), fitted = ens_fitted(),
+                                    ensembled = ensembled_fixture()))
 
   for (stage in names(stages)) {
 
@@ -579,6 +818,26 @@ test_that("print() and summary() read a malformed object without refusing it", {
   expect_no_error(lines <- format(ev))
   expect_true("Validation  test set of NA samples (random split);" %in% lines)
 
+  ## An ensemble slot whose tables cannot be read, whose bundle is not one,
+  ## or whose members' slot is gone: its readings as NA, and no table
+  ens <- ensembled_fixture()
+  ens$ensemble$weights        <- "not a table"
+  ens$ensemble$member_metrics <- tibble::tibble(.metric = "rmse")
+  ens$ensemble$metrics        <- NULL
+  ens$ensemble$uq             <- "not a bundle"
+
+  expect_no_error(lines <- format(ens))
+  expect_no_error(format(summary(ens)))
+  expect_match(lines[1], "horizons_ensemble: weighted", fixed = TRUE)
+  expect_true("Ensemble    test RMSE NA, R2 NA, RPD NA" %in% lines)
+  expect_true("Intervals   none" %in% lines)
+
+  ens$models <- NULL
+
+  expect_no_error(lines <- format(ens))
+  expect_no_error(format(summary(ens)))
+  expect_false(any(startsWith(lines, "Members")))
+
 })
 
 test_that("the Checks line says evaluate() would refuse when a check is an error", {
@@ -602,7 +861,7 @@ test_that("print() and summary() draw in plain text where the console cannot sho
 
   testthat::local_reproducible_output(unicode = FALSE)
 
-  for (x in c(print_stages(), list(evaluated_fixture(), ens_fitted(), flagged_fixture()))) {
+  for (x in c(print_stages(), list(evaluated_fixture(), ens_fitted(), flagged_fixture(), ensembled_fixture()))) {
 
     lines <- c(format(x), format(summary(x)))
 

@@ -313,16 +313,55 @@ reading_of <- function(metrics, ids, set, metric, column = ".estimate") {
 
 }
 
+#' The metrics a reading shows: the rank metric first, then the others
+#'
+#' @description
+#' A metric in `extra` that the rank metric repeats is shown as RMSE
+#' instead, so no metric is shown twice.
+#'
+#' @param metric Character(1). The rank metric.
+#' @param extra Character. The other metrics asked for.
+#' @return Character: `metric`, then the others.
+#' @keywords internal
+#' @noRd
+shown_metrics <- function(metric, extra) {
+
+  extra <- unique(ifelse(extra == metric, "rmse", extra))
+
+  c(metric, setdiff(as.character(extra), metric))
+
+}
+
+#' A table's first column: each row's rank and id
+#'
+#' @description
+#' A row without a rank shows its id alone, indented as far as the ranked
+#' rows' ids; with no rank in the table, the ids stand alone.
+#'
+#' @param ids Character. The rows' ids.
+#' @param ranks Integer, as long as `ids`: each row's rank, `NA` for none.
+#' @return Character, as long as `ids`.
+#' @keywords internal
+#' @noRd
+ranked_names <- function(ids, ranks) {
+
+  rank_text <- ifelse(is.na(ranks), "", as.character(ranks))
+
+  if (any(nzchar(rank_text))) paste(formatC(rank_text, width = max(nchar(rank_text))), ids) else ids
+
+}
+
 #' A results table's lines: one row per configuration, its readings beside it
 #'
 #' @description
-#' The first column is the row's rank and id; the second, the
-#' cross-validated value of the rank metric with its standard error; then
-#' the test value of the rank metric and of each metric in `extra`. A row
-#' without a rank (a member with no cross-validated value of the metric)
+#' The first column is the row's rank and id; then any `lead` columns; then
+#' the cross-validated value of the rank metric with its standard error;
+#' then the test value of the rank metric and of each metric in `extra`. A
+#' row without a rank (a member with no cross-validated value of the metric)
 #' shows its id alone, and a failed one reads "failed". Columns drop from the
-#' right when the table is wider than `width`, never the first two
-#' ([table_lines()]), and are named under it with `pointer`.
+#' right when the table is wider than `width`, never the id, the `lead`
+#' columns or the cross-validated value ([table_lines()]), and are named
+#' under it with `pointer`.
 #'
 #' @param metrics A long `metrics` table.
 #' @param ids Character. The rows' configurations, in order.
@@ -333,17 +372,14 @@ reading_of <- function(metrics, ids, set, metric, column = ".estimate") {
 #' @param corner Character(1). The first column's header.
 #' @param pointer Character(1). The accessor that has the dropped columns.
 #' @param width Numeric(1). The widest the table may be.
+#' @param lead A list of columns, each character with its header first, as
+#'   long as `ids` after it: an ensemble's weights. `list()` for none.
 #' @return Character, one element per line.
 #' @keywords internal
 #' @noRd
-results_table_lines <- function(metrics, ids, ranks, failed, metric, extra, corner, pointer, width) {
+results_table_lines <- function(metrics, ids, ranks, failed, metric, extra, corner, pointer, width, lead = list()) {
 
-  ## A metric the rank metric repeats is shown as RMSE instead
-  extra <- unique(ifelse(extra == metric, "rmse", extra))
-  extra <- setdiff(extra, metric)
-
-  rank_text <- ifelse(is.na(ranks), "", as.character(ranks))
-  first     <- c(corner, if (any(nzchar(rank_text))) paste(formatC(rank_text, width = max(nchar(rank_text))), ids) else ids)
+  first <- c(corner, ranked_names(ids, ranks))
 
   fmt <- function(set, m) ifelse(failed, "", fmt_num(reading_of(metrics, ids, set, m), METRIC_DIGITS[[m]]))
 
@@ -354,15 +390,49 @@ results_table_lines <- function(metrics, ids, ranks, failed, metric, extra, corn
   cv[failed] <- "failed"
 
   columns <- c(
-    list(first, c(paste("CV", metric_label(metric)), cv)),
-    lapply(c(metric, extra), function(m) c(paste("Test", metric_label(m)), fmt("test", m)))
+    list(first), lead, list(c(paste("CV", metric_label(metric)), cv)),
+    lapply(shown_metrics(metric, extra), function(m) c(paste("Test", metric_label(m)), fmt("test", m)))
   )
 
-  drawn <- table_lines(columns, width, keep = 2L)
+  pointed_table_lines(columns, width, 2L + length(lead), pointer)
+
+}
+
+#' A table's lines, with the columns the width dropped named under it
+#'
+#' @description
+#' The table as [table_lines()] draws it, then, when columns were dropped,
+#' "Not shown: <their headers>; <pointer>", naming where they can be read.
+#'
+#' @inheritParams table_lines
+#' @param pointer Character(1). Where the dropped columns can be read.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+pointed_table_lines <- function(columns, width, keep, pointer) {
+
+  drawn <- table_lines(columns, width, keep)
 
   c(drawn$lines,
     if (length(drawn$dropped)) note_lines(paste0("Not shown: ", paste(drawn$dropped, collapse = ", "), "; ", pointer),
                                           width))
+
+}
+
+#' The line for the predictions the response bound changed, of one row
+#'
+#' @param ref Character(1). How the row is named ("Member 1",
+#'   "Configuration 2", "Ensemble", or an id).
+#' @param n Numeric(1). How many predictions the bound changed, above zero.
+#' @param set Character(1). `"test"` or `"train"`.
+#' @return Character(1).
+#' @keywords internal
+#' @noRd
+bound_sentence <- function(ref, n, set) {
+
+  paste0(ref, ": ", n, " ", set_words(set)$noun, " prediction", if (n != 1) "s",
+         " fell outside the response bound and ", if (n != 1) "were" else "was",
+         " bound to prevent runaway metrics.")
 
 }
 
@@ -389,10 +459,7 @@ bound_lines <- function(metrics, refs, sets, width) {
   if (nrow(counts) == 0) return(character(0))
 
   text <- vapply(seq_len(nrow(counts)), function(i) {
-    n <- counts$n[i]
-    paste0(refs[[counts$config_id[i]]], ": ", n, " ", set_words(counts$set[i])$noun, " prediction",
-           if (n != 1) "s", " fell outside the response bound and ", if (n != 1) "were" else "was",
-           " bound to prevent runaway metrics.")
+    bound_sentence(refs[[counts$config_id[i]]], counts$n[i], counts$set[i])
   }, character(1))
 
   note_lines(text, width)
@@ -1055,34 +1122,45 @@ evaluation_lines <- function(facts, detail, all, n, width) {
 ## Members: fit()'s results
 ## ---------------------------------------------------------------------------
 
-#' The measured coverage of each member's intervals
+#' The measured coverage of one bundle's intervals
 #'
 #' @description
-#' The figures each UQ bundle carries, not the bundle: the level, the share
-#' of the test values inside their intervals, the intervals' mean width and
-#' the test values scored. A bundle without them (built by hand) gives `NA`.
+#' The figures an interval bundle (a member's or the ensemble's) carries,
+#' not the bundle: the level, the share of the test values inside their
+#' intervals, the intervals' mean width and the test values scored. A bundle
+#' without them (built by hand) gives `NA`.
+#'
+#' @param bundle One bundle.
+#' @return A tibble of one row: `level_default`, `test_coverage`,
+#'   `test_mean_width` and `n_test`.
+#' @keywords internal
+#' @noRd
+bundle_figures <- function(bundle) {
+
+  figure <- function(name) {
+    value <- if (is.list(bundle)) bundle[[name]]
+    if (is.numeric(value) && length(value) == 1) as.double(value) else NA_real_
+  }
+
+  tibble::tibble(level_default   = figure("level_default"),
+                 test_coverage   = figure("test_coverage"),
+                 test_mean_width = figure("test_mean_width"),
+                 n_test          = as.integer(figure("n_test")))
+
+}
+
+#' The measured coverage of each member's intervals
 #'
 #' @param uq `models$uq`: bundles named by configuration.
-#' @return `NULL` without bundles; otherwise a tibble: `config_id`,
-#'   `level_default`, `test_coverage`, `test_mean_width` and `n_test`.
+#' @return `NULL` without bundles; otherwise a tibble: `config_id`, then
+#'   [bundle_figures()]'s columns, one row per bundle.
 #' @keywords internal
 #' @noRd
 interval_figures <- function(uq) {
 
   if (!is.list(uq) || !length(uq) || is.null(names(uq))) return(NULL)
 
-  figure <- function(name) {
-    vapply(uq, function(bundle) {
-      value <- if (is.list(bundle)) bundle[[name]]
-      if (is.numeric(value) && length(value) == 1) as.double(value) else NA_real_
-    }, numeric(1), USE.NAMES = FALSE)
-  }
-
-  tibble::tibble(config_id       = names(uq),
-                 level_default   = figure("level_default"),
-                 test_coverage   = figure("test_coverage"),
-                 test_mean_width = figure("test_mean_width"),
-                 n_test          = as.integer(figure("n_test")))
+  tibble::tibble(config_id = names(uq), dplyr::bind_rows(lapply(unname(uq), bundle_figures)))
 
 }
 
@@ -1270,19 +1348,13 @@ cv_above_test_lines <- function(facts, ids, refs, detail, width) {
 #' @noRd
 set_table_lines <- function(metrics, ids, ranks, set, width) {
 
-  corner    <- c(cv = "CV", test = "Test", train = "Training")[[set]]
-  rank_text <- ifelse(is.na(ranks), "", as.character(ranks))
-  first     <- c(corner, if (any(nzchar(rank_text))) paste(formatC(rank_text, width = max(nchar(rank_text))), ids) else ids)
+  corner <- c(cv = "CV", test = "Test", train = "Training")[[set]]
 
-  columns <- c(list(first), lapply(names(METRICS), function(m) {
+  columns <- c(list(c(corner, ranked_names(ids, ranks))), lapply(names(METRICS), function(m) {
     c(metric_label(m), fmt_num(reading_of(metrics, ids, set, m), METRIC_DIGITS[[m]]))
   }))
 
-  drawn <- table_lines(columns, width)
-
-  c(drawn$lines,
-    if (length(drawn$dropped)) note_lines(paste0("Not shown: ", paste(drawn$dropped, collapse = ", "),
-                                                 "; collect_metrics(x)"), width))
+  pointed_table_lines(columns, width, 1L, "collect_metrics(x)")
 
 }
 
@@ -1312,6 +1384,62 @@ retune_line <- function(search, screened) {
 
 }
 
+#' The members table and the flags under it
+#'
+#' @description
+#' The heading, then the members in [member_rows()]'s order (up to ten at
+#' print length unless `n` says, every one at summary length), each with its
+#' cross-validated value of the metric and its standard error and its test
+#' values of the metric and of `extra`, then how many more there are. Under
+#' it, where they apply: the shown members flagged CV above test, those
+#' whose predictions the response bound changed, and the members that
+#' failed. The Members section prints it, and on an ensembled object the
+#' Ensemble section, with the weights.
+#'
+#' @param facts [members_facts()]'s list, its tables readable.
+#' @param rows [member_rows()]'s list.
+#' @param extra Character. The metrics besides the rank metric whose test
+#'   values are shown.
+#' @param weights `NULL`, or numeric named by member: the ensemble's weights,
+#'   shown after the id; blank for a member the ensemble does not hold.
+#' @inheritParams data_lines
+#' @return A list: `table`, the heading, the table and the count of members
+#'   not shown; `flags`, the lines under it.
+#' @keywords internal
+#' @noRd
+member_table <- function(facts, rows, detail, n, width, extra, weights = NULL) {
+
+  metric <- facts$metric
+  cap    <- if (detail == "summary") Inf else n %||% 10
+  shown  <- seq_len(min(length(rows$ids), cap))
+  ids    <- rows$ids[shown]
+  sets   <- if (detail == "summary") c("test", "train") else "test"
+
+  capital  <- stats::setNames(sub("^member ", "Member ", rows$refs[ids]), ids)
+  n_failed <- sum(rows$failed)
+
+  lead <- if (!is.null(weights)) {
+    list(c("Weight", ifelse(ids %in% names(weights), fmt_num(weights[ids], 3), "")))
+  }
+
+  list(
+    table = c(
+      paste0("Members, ranked by CV ", metric_label(metric)),
+      results_table_lines(facts$metrics, ids, rows$ranks[shown], rows$failed[shown], metric, extra,
+                          "", "collect_metrics(x)", width, lead %||% list()),
+      if (length(rows$ids) > length(ids)) {
+        note_lines(paste0(length(rows$ids) - length(ids), " more: show_best(x, n = Inf)"), width)
+      }
+    ),
+    flags = c(
+      cv_above_test_lines(facts, ids, rows$refs, detail, width),
+      bound_lines(facts$metrics, capital, sets, width),
+      if (n_failed > 0) note_lines(paste0(count_of(n_failed, "member"), " failed; collect_notes(x, type = \"error\")"), width)
+    )
+  )
+
+}
+
 #' The Members section's lines
 #'
 #' @description
@@ -1324,7 +1452,9 @@ retune_line <- function(search, screened) {
 #' measured coverage of the intervals. At summary length every member, the
 #' readings of every metric on the cross-validated, test and training sets,
 #' and the re-tune, the applicability domain, the distinct errors and
-#' warnings and the runtime.
+#' warnings and the runtime. On an ensembled object the members print at
+#' print length in the Ensemble section, and no line names a member
+#' `predict()` uses, since it predicts with the ensemble.
 #'
 #' @inheritParams data_lines
 #' @param facts [members_facts()]'s list, or `NULL`.
@@ -1335,44 +1465,27 @@ members_lines <- function(facts, detail, all, n, width) {
 
   if (is.null(facts)) return(character(0))
 
+  ensembled <- !is.null(all$ensemble)
+
+  if (detail == "print" && ensembled) return(character(0))
+
   rows <- member_rows(facts)
   at   <- match(facts$default %||% NA_character_, rows$ids)
 
-  uses <- if (!is.na(at)) {
+  uses <- if (!is.na(at) && !ensembled) {
     note_lines(paste0("predict() uses ", rows$refs[[at]], "."), width)
   }
 
   if (is.null(facts$best)) return(c("", uses, ""))
 
-  metric <- facts$metric
-  cap    <- if (detail == "summary") Inf else n %||% 10
-  shown  <- seq_len(min(length(rows$ids), cap))
-  ids    <- rows$ids[shown]
-  refs   <- rows$refs
-  sets   <- if (detail == "summary") c("test", "train") else "test"
+  drawn <- member_table(facts, rows, detail, n, width, c("rsq_trad", "rpd"))
 
-  capital  <- stats::setNames(sub("^member ", "Member ", refs[ids]), ids)
-  n_failed <- sum(rows$failed)
-
-  block <- c(
-    "",
-    paste0("Members, ranked by CV ", metric_label(metric)),
-    results_table_lines(facts$metrics, ids, rows$ranks[shown], rows$failed[shown], metric, c("rsq_trad", "rpd"),
-                        "", "collect_metrics(x)", width),
-    if (length(rows$ids) > length(ids)) {
-      note_lines(paste0(length(rows$ids) - length(ids), " more: show_best(x, n = Inf)"), width)
-    },
-    uses,
-    cv_above_test_lines(facts, ids, refs, detail, width),
-    bound_lines(facts$metrics, capital, sets, width),
-    if (n_failed > 0) note_lines(paste0(count_of(n_failed, "member"), " failed; collect_notes(x, type = \"error\")"), width),
-    interval_lines(facts, rows, detail, width),
-    ""
-  )
+  block <- c("", drawn$table, uses, drawn$flags, interval_lines(facts, rows, detail, width), "")
 
   if (detail == "print") return(block)
 
   scored <- !rows$failed
+  refs   <- rows$refs
 
   c(block,
     unlist(lapply(METRIC_SETS, function(set) set_table_lines(facts$metrics, rows$ids[scored], rows$ranks[scored], set, width))),
@@ -1384,6 +1497,207 @@ members_lines <- function(facts, detail, all, n, width) {
       if (!is.null(facts$notes)) distinct_notes(facts$notes, "member"),
       if (!is.null(fmt_runtime(facts$runtime_secs))) paste0("runtime: ", fmt_runtime(facts$runtime_secs))
     ), width, hang = 2L))
+
+}
+
+## ---------------------------------------------------------------------------
+## Ensemble: ensemble()'s results
+## ---------------------------------------------------------------------------
+
+#' The Ensemble section's facts: ensemble()'s results, as the slot holds them
+#'
+#' @description
+#' Its tables are the slot's own; a table without the columns the lines
+#' read is left out, so a slot edited by hand never stops print() or
+#' summary().
+#'
+#' @param x A horizons object.
+#' @return `NULL` without an ensemble; otherwise a list: `method`,
+#'   `n_members` (the members the weights hold, `NA` when unreadable),
+#'   `metric` (the metric the improvement is measured on, the members'),
+#'   `optimize` and `seed` (as `ensemble()` was called), the tables
+#'   `weights`, `metrics` and `member_metrics` (`NULL` when unreadable),
+#'   `improvement` (`NA` when there is none to measure), `intervals` (the
+#'   measured coverage of the ensemble's own intervals,
+#'   [bundle_figures()]'s tibble, `NULL` when it has none), `warnings` and
+#'   `runtime_secs`.
+#' @keywords internal
+#' @noRd
+ensemble_facts <- function(x) {
+
+  e <- x$ensemble
+
+  if (!is.list(e) || is.null(e$method)) return(NULL)
+
+  table_with <- function(table, columns) if (is.data.frame(table) && all(columns %in% names(table))) table
+
+  weights <- table_with(e$weights, c("member", "coef"))
+
+  list(
+    method         = or_unknown(e$method),
+    n_members      = if (is.null(weights)) NA_integer_ else length(unique(weights$member)),
+    metric         = if (is.list(x$models)) x$models[["metric"]],
+    optimize       = e$optimize,
+    seed           = e$seed,
+    weights        = weights,
+    metrics        = table_with(e$metrics, c(".metric", ".estimate", "n_bounded")),
+    member_metrics = table_with(e$member_metrics, c(".metric", ".estimate", "config_id", "n_bounded")),
+    improvement    = one_number(e$improvement),
+    intervals      = if (is.list(e$uq)) bundle_figures(e$uq),
+    warnings       = if (is.character(e$warnings)) e$warnings else character(0),
+    runtime_secs   = e$runtime_secs
+  )
+
+}
+
+#' The ensemble's test readings, and how they compare with its best member's
+#'
+#' @description
+#' The test value of the metric, then of R squared and RPD (RMSE in place of
+#' one the metric repeats); then the best member's test value of the metric,
+#' on the same rows, and by how much the ensemble is better or worse, which
+#' is `ensemble()`'s improvement. The comparison is left out when there is
+#' no improvement to measure.
+#'
+#' @param facts [ensemble_facts()]'s list.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+ensemble_readings <- function(facts) {
+
+  metric <- facts$metric
+  ranked <- is.character(metric) && length(metric) == 1 && isTRUE(metric %in% names(METRICS))
+
+  if (!ranked) metric <- names(METRICS)[1]
+
+  reading <- function(m) {
+    value <- facts$metrics$.estimate[facts$metrics$.metric %in% m]
+    if (length(value) == 1) value else NA_real_
+  }
+
+  shown <- shown_metrics(metric, c("rsq_trad", "rpd"))
+  test  <- paste0("test ", paste(vapply(shown, function(m) paste(metric_label(m), fmt_num(reading(m), METRIC_DIGITS[[m]])),
+                                        character(1)), collapse = ", "))
+
+  members <- facts$member_metrics
+  values  <- members$.estimate[members$.metric %in% metric & !is.na(members$.estimate)]
+  gain    <- facts$improvement
+
+  if (!ranked || !length(values) || is.na(gain)) return(test)
+
+  digits <- METRIC_DIGITS[[metric]]
+  best   <- if (METRICS[[metric]] == "maximize") max(values) else min(values)
+  gap    <- fmt_num(abs(gain), digits)
+
+  c(test,
+    paste0("best member ", fmt_num(best, digits), ", ",
+           if (gap == fmt_num(0, digits)) "the same as the ensemble" else {
+             paste0("so the ensemble is ", gap, if (gain > 0) " better" else " worse")
+           }))
+
+}
+
+#' The ensemble's and its members' test readings of every metric
+#'
+#' @description
+#' One row for the ensemble and one for each member it holds, in the
+#' members' ranking, each with its weight and its test value of every
+#' metric, on the test rows every member could use. A column the width
+#' drops is named under the table.
+#'
+#' @param facts [ensemble_facts()]'s list.
+#' @param rows [member_rows()]'s list, or `NULL` when the members' tables
+#'   cannot be read.
+#' @param width Numeric(1).
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+ensemble_table_lines <- function(facts, rows, width) {
+
+  held  <- unique(c(facts$weights$member, facts$member_metrics$config_id))
+  ids   <- c(intersect(rows$ids, held), setdiff(held, rows$ids))
+  ranks <- rows$ranks[match(ids, rows$ids)]
+
+  weight <- facts$weights$coef[match(ids, facts$weights$member)]
+
+  columns <- c(
+    list(c("Test", ranked_names(c("ensemble", ids), c(NA, ranks))),
+         c("Weight", "", ifelse(is.na(weight), "", fmt_num(weight, 3)))),
+    lapply(names(METRICS), function(m) {
+      ensemble <- facts$metrics$.estimate[facts$metrics$.metric %in% m]
+      at       <- facts$member_metrics$.metric %in% m
+      members  <- facts$member_metrics$.estimate[at][match(ids, facts$member_metrics$config_id[at])]
+      c(metric_label(m), fmt_num(c(if (length(ensemble) == 1) ensemble else NA_real_,
+                                   if (length(members)) members else rep(NA_real_, length(ids))), METRIC_DIGITS[[m]]))
+    })
+  )
+
+  pointed_table_lines(columns, width, 2L, "summary(x)$ensemble")
+
+}
+
+#' The Ensemble section's lines
+#'
+#' @description
+#' At both lengths: the ensemble's test readings and how they compare with
+#' its best member's ([ensemble_readings()]), and the measured coverage of
+#' its own intervals, the ones `predict()` serves for it ("none" when it has
+#' none). At print length then the members table as the fitted object
+#' prints it, in the members' own ranking, with each member's weight and
+#' without its test R squared and RPD, and under it the ensemble's test
+#' predictions the response bound changed and the members' flags. At summary
+#' length the method and how it was set, the seed, the runtime and the
+#' ensemble's own warnings, then the ensemble's and its members' test
+#' readings of every metric with their weights.
+#'
+#' @inheritParams data_lines
+#' @param facts [ensemble_facts()]'s list, or `NULL`.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+ensemble_lines <- function(facts, detail, all, n, width) {
+
+  if (is.null(facts)) return(character(0))
+
+  members <- all$members
+  rows    <- if (!is.null(members$best)) member_rows(members)
+
+  n_bound <- one_number(facts$metrics$n_bounded[1])
+  bound   <- if (isTRUE(n_bound > 0)) note_lines(bound_sentence("Ensemble", n_bound, "test"), width)
+
+  intervals <- field_lines("Intervals", if (is.null(facts$intervals)) "none" else {
+    format_test_coverage(as.list(facts$intervals))
+  }, width, hang = 2L)
+
+  if (detail == "print") {
+
+    drawn <- if (!is.null(rows)) {
+      member_table(members, rows, "print", n, width, character(0),
+                   stats::setNames(facts$weights$coef, facts$weights$member))
+    }
+
+    return(c("", field_lines("Ensemble", ensemble_readings(facts), width), intervals, "",
+             drawn$table, bound, drawn$flags, ""))
+
+  }
+
+  how <- if (isTRUE(facts$optimize) || isFALSE(facts$optimize)) {
+    words <- ensemble_weighting(facts$method, facts$optimize)
+    paste0("; ", tolower(words[1]), ": ", words[2])
+  }
+
+  c("",
+    field_lines("Ensemble", c(
+      ensemble_readings(facts),
+      paste0("method: ", facts$method, how, "; seed: ", or_unknown(facts$seed)),
+      if (!is.null(fmt_runtime(facts$runtime_secs))) paste0("runtime: ", fmt_runtime(facts$runtime_secs)),
+      if (length(facts$warnings)) paste0("warning: ", facts$warnings)
+    ), width, hang = 2L),
+    intervals,
+    "",
+    if (!is.null(facts$metrics) || !is.null(facts$member_metrics)) ensemble_table_lines(facts, rows, width),
+    bound,
+    "")
 
 }
 
@@ -1481,10 +1795,10 @@ is_empty_facts <- function(facts) {
 #' The header's description of the object
 #'
 #' @description
-#' A fitted object's members and the configurations they were the top of,
-#' or that `fit()` ran without a prior `evaluate()`; an evaluated object's
-#' configurations; otherwise the samples, with the configurations once
-#' [configure()] has run.
+#' An ensembled object's method and members; a fitted object's members and
+#' the configurations they were the top of, or that `fit()` ran without a
+#' prior `evaluate()`; an evaluated object's configurations; otherwise the
+#' samples, with the configurations once [configure()] has run.
 #'
 #' @param facts [summary_facts()]'s list.
 #' @return Character(1), e.g. `"55 samples, 9 configurations"`.
@@ -1493,6 +1807,14 @@ is_empty_facts <- function(facts) {
 header_description <- function(facts) {
 
   if (is_empty_facts(facts)) return("empty")
+
+  if (!is.null(facts$ensemble)) {
+
+    n_members <- facts$ensemble$n_members
+
+    return(paste0(facts$ensemble$method, if (!is.na(n_members)) paste0(", ", count_of(n_members, "member"))))
+
+  }
 
   if (!is.null(facts$members)) {
 
@@ -1610,69 +1932,136 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' carries, in the order the verbs add them. A section whose slot is empty
 #' shows nothing. `format()` returns the same lines as a character vector.
 #'
-#' @details
-#' The sections, in the order they print:
+#' @section What each object shows:
+#' Every object shows its header, its Data line and its Log line. Beyond
+#' those:
 #'
-#' - **Header**: the class, then the samples and, once [configure()] has
-#'   run, the configurations; on an evaluated object its configurations; on
-#'   a fitted one its members and the configurations they were the top of
-#'   ("3 members, the top 3 of 9 configurations, refit"), or "1 member;
-#'   fit() ran without a prior evaluate()" after [fit()]'s cold start;
-#'   "empty" for an object holding nothing, with a pointer to [spectra()].
-#' - **Data**: the samples; the predictors with the axis's range in whole
-#'   wavenumbers and any masked columns; the outcome, or the responses when
-#'   no outcome is set.
-#' - **Selection**: on a training set drawn by [select_training()], the
-#'   scope, groups and k, the rows of the targets and the pool, the rows
-#'   drawn per property, the similarity space and the twins excluded.
+#' - **A data object**, from [spectra()] onward: Selection when it was drawn
+#'   by [select_training()]; Configured once [configure()] has run; Checks
+#'   once [validate()] has run.
+#' - **An evaluated object** (`horizons_eval`, from [evaluate()]): Checks
+#'   when [validate()] ran, Validation, and Search with the top
+#'   configurations.
+#' - **A fitted object** (`horizons_fit`, from [fit()]): Checks when
+#'   [validate()] ran, Validation, and Members with the members table and
+#'   its flags, and Intervals when a member has prediction intervals. The
+#'   search that chose the members is in [summary()][summary.horizons_data()].
+#' - **An ensembled object** (`horizons_ensemble`, from [ensemble()]): Checks
+#'   when [validate()] ran, Validation, and Ensemble with the ensemble's
+#'   readings, its own Intervals line and the members table with their
+#'   weights.
+#'
+#' Each results section prints for the object's latest stage only: the
+#' search's table on an evaluated object, the members' on a fitted one, the
+#' ensemble's on an ensembled one.
+#'
+#' @section The lines:
+#' Each line starts with its label, in a column 12 characters wide; a value
+#' of several lines continues under the first, and a line wider than the
+#' console wraps there. In the order they print:
+#'
+#' - **Header**: the class and what the object holds, on a rule:
+#'   "horizons_data: empty", followed by "Use spectra() to load data.", for
+#'   an object holding nothing; "horizons_data: 55 samples", with ", 9
+#'   configurations" once [configure()] has run; "horizons_eval: 9
+#'   configurations"; "horizons_fit: 3 members, the top 3 of 9
+#'   configurations, refit", or "horizons_fit: 1 member; fit() ran without a
+#'   prior evaluate()" after [fit()]'s cold start; "horizons_ensemble:
+#'   weighted, 3 members", with the ensemble's method (`weighted`,
+#'   `penalized` or `xgb`).
+#' - **Data**: "55 samples, 357 predictors (7480–615 cm⁻¹, 12 masked),
+#'   Bulk_C": the samples; the predictors, with the axis's range in whole
+#'   wavenumbers and the masked columns when there are some; and the
+#'   outcome, or "responses: " and the response variables when no outcome is
+#'   set.
+#' - **Selection**: on a training set drawn by [select_training()], three
+#'   lines: "global scope (1 group), k = 50; 120 target rows, 4000 pool
+#'   rows", the scope, its groups, `k` and the rows of the targets and the
+#'   pool; "drawn per property: oc 50/4000", the rows drawn for each
+#'   property of those available; "space: PCA 12 components, euclidean;
+#'   twins: 3 flagged, 2 removed", the similarity space, its metric and the
+#'   twins excluded. A fourth, "rows removed since the draw: 2", when rows
+#'   have left the object since. A fact the record lacks reads "unknown".
 #' - **Configured**: once [configure()] has run and until [evaluate()] has,
-#'   the configurations, their models and how many values each other axis
-#'   takes.
-#' - **Checks**: once [validate()] has run, its failed checks counted by
-#'   severity, with "evaluate() would refuse" when one is an error (an
-#'   ERROR-level check is one [evaluate()] and [fit()] refuse).
+#'   "9 configurations: rf, cubist, plsr; 3 transformations, 1
+#'   preprocessing, 1 feature selection": the configurations, their models
+#'   and how many values each other axis of the grid takes.
+#' - **Checks**: once [validate()] has run, "validate(): 0 errors, 1
+#'   warning", its failed checks counted by severity, with "; evaluate()
+#'   would refuse" when one is an error (an ERROR-level check is one
+#'   [evaluate()] and [fit()] refuse). A record without its table of checks
+#'   (one set by hand) gives "0 errors" when it passed and "1 or more errors"
+#'   when it did not, and no count of warnings.
 #' - **Validation**: once [evaluate()] has run, how the readings below it
-#'   were measured: the test set's size and how it was drawn ("random
-#'   split"), then the cross-validation's folds and the rows it ran on.
-#' - **Search**: on an evaluated object not yet fitted, the configurations
-#'   that succeeded,
-#'   had their Bayesian search skipped (counted only when there are some)
-#'   and failed, and the rank metric; then the top configurations by it,
-#'   five unless `n` says, each with its cross-validated value and standard
-#'   error, its test value and its test RPD (its test RMSE when ranked by
-#'   RPD), and "n more: show_best(x, n = Inf)" when more were ranked. A shown
-#'   configuration whose test predictions fell outside the response bound
-#'   gets a line saying how many ("Configuration 2: 2 test predictions fell
-#'   outside the response bound and were bound to prevent runaway metrics.").
-#'   When no configuration has a cross-validated value of the rank metric,
-#'   "No configuration has a CV RMSE; collect_notes(x)" stands for the
-#'   table.
-#' - **Members**: on a fitted object, the members ranked by their own
-#'   cross-validated value of the metric, up to ten unless `n` says, each
-#'   with that value and its standard error, its test value, its test R
-#'   squared and its test RPD, numbered as [show_best()][evaluation_accessors]
-#'   lists them and as `predict(config = )` takes them. A member without a
-#'   cross-validated value has no number and follows by its id, and a failed
-#'   one follows reading "failed". Under the table: "predict() uses member
-#'   1.", the member [predict()][predict.horizons_fit] uses by default; then,
-#'   where they fire, the members whose CV RPD lies above their test RPD's
-#'   bootstrap interval ("CV above test: member 2 (test RPD 1.13, CV RPD
-#'   1.41)"), those with test predictions the response bound changed
-#'   ("Member 1: 2 test predictions fell outside the response bound and were
-#'   bound to prevent runaway metrics."), and the failed members counted
-#'   ("1 member failed; collect_notes(x, type = "error")").
-#' - **Intervals**: when a member has prediction intervals, their measured
-#'   coverage for the member `predict()` uses, or the first in the table
-#'   with intervals when it has none ("member 1: 11 of 12 test values (92%)
-#'   fell inside their 90% intervals; mean width 9.29"), then the members
-#'   without intervals ("members 2 and 3 have no intervals").
-#' - **Log**: the warnings and notes on the object's log, counted; their
+#'   were measured: "test set of 12 samples (random split);" then "CV of 5
+#'   folds on 43", the cross-validation's folds and the training rows it ran
+#'   on. The split is the random split [evaluate()] draws; the object does
+#'   not record whether the draw held its strata.
+#' - **Search**: on an evaluated object not yet fitted, "9 succeeded, 0
+#'   failed; ranked by CV RMSE", with ", 2 search skipped" after the
+#'   succeeded ones when some had their Bayesian search skipped. A
+#'   configuration succeeded when it ran and was scored, which says nothing
+#'   about how good its model is. Then the top configurations by the rank
+#'   metric, numbered from 1, five unless `n` says ("Top 5"), each with its
+#'   cross-validated value and standard error ("2.131 ± 0.175"), its test
+#'   value and its test RPD (its test RMSE when ranked by RPD), and "4 more:
+#'   show_best(x, n = Inf)" when more were ranked. When no configuration has
+#'   a cross-validated value of the rank metric, "No configuration has a CV
+#'   RMSE; collect_notes(x)" stands for the table.
+#' - **Members**: on a fitted object, "Members, ranked by CV RMSE", then the
+#'   members ranked by their own cross-validated value of the metric, up to
+#'   ten unless `n` says, each with that value and its standard error, its
+#'   test value, its test R² and its test RPD, numbered as
+#'   [show_best()][evaluation_accessors] lists them and as
+#'   `predict(config = )` takes them. A member without a cross-validated
+#'   value has no number and follows by its id; a failed one follows, its
+#'   row reading "failed". "1 more: show_best(x, n = Inf)" when members were
+#'   left out. Then "predict() uses member 1.", the member
+#'   [predict()][predict.horizons_fit] uses by default, named by its id when
+#'   it has no number.
+#' - **Intervals**: on a fitted object whose members have prediction
+#'   intervals, their measured coverage on the test set for the member
+#'   `predict()` uses, or the first in the table with intervals when it has
+#'   none: "member 1: 11 of 12 test values (92%) fell inside their 90%
+#'   intervals; mean width 9.29", or "member 1: 90% intervals, not measured
+#'   on the test values" when the coverage could not be measured; then
+#'   "members 2 and 3 have no intervals" for those without.
+#' - **Ensemble**: on an ensembled object, "test RMSE 2.136, R² 0.152, RPD
+#'   1.13", the ensemble's test value of the metric, then of R² and RPD (of
+#'   RMSE in place of the one the metric repeats); then "best member 2.121,
+#'   so the ensemble is 0.015 worse" ("better" when it beats its best
+#'   member, "best member 2.136, the same as the ensemble" when they agree
+#'   to the decimals shown), comparing it with the best test value of its
+#'   members on the same rows, which is [ensemble()]'s improvement; that
+#'   line is left out when there is nothing to compare. Then **Intervals**:
+#'   the measured coverage of the ensemble's own intervals, the ones
+#'   [predict()][predict.horizons_ensemble] serves for it, "11 of 12 test
+#'   values (92%) fell inside their 90% intervals; mean width 9.29", "90%
+#'   intervals, not measured on the test values", or "none". Then the
+#'   members table as a fitted object prints it, with each member's weight
+#'   ("Weight": its weight for `weighted`, its coefficient for `penalized`,
+#'   its importance for `xgb`) and without the test R² and RPD.
+#' - **Log**: "3 warnings, 5 notes; summary() for the full record", the
+#'   warnings and notes on the object's log, counted, when it has any; their
 #'   text is in [summary()][summary.horizons_data()].
 #'
-#' A table wider than the console drops columns from the right, never the
-#' row's id or its cross-validated value, and names them under it ("Not
-#' shown: Test RPD; collect_metrics(x)").
+#' @section Flags:
+#' Under a results table, each where it fires:
 #'
+#' - "CV above test: member 2 (test RPD 1.13, CV RPD 1.41)": the members
+#'   whose cross-validated RPD lies above the whole 95% bootstrap interval of
+#'   their test RPD.
+#' - "Member 1: 2 test predictions fell outside the response bound and were
+#'   bound to prevent runaway metrics.": a member, a configuration
+#'   ("Configuration 2: ...") or the ensemble ("Ensemble: ...") whose test
+#'   predictions the response bound changed, with how many.
+#' - "1 member failed; collect_notes(x, type = "error")": the members that
+#'   failed.
+#' - "Not shown: Test R², Test RPD; collect_metrics(x)": the columns a table
+#'   too wide for the console dropped, from the right; the row's id, its
+#'   weight and its cross-validated value are never dropped.
+#'
+#' @section Width and plain text:
 #' Nothing that changes from run to run (a size in memory, a runtime, a
 #' time) is printed; [summary()][summary.horizons_data()] has them. Lines are
 #' drawn with cli, so they follow the console's width, and where the console
@@ -1711,10 +2100,6 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 
   width <- check_print_args(n, width)
 
-  ## Until the ensemble's section is built from the same pairs, an ensembled
-  ## object prints as it did before them.
-  if (inherits(x, "horizons_ensemble")) return(utils::capture.output(print_horizons_legacy(x)))
-
   format_facts(summary_facts(x), "print", n, width)
 
 }
@@ -1726,29 +2111,37 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #' object of class `horizons_summary`; printing it shows each section in
 #' full. It reads the object as it stands and never refuses one.
 #'
-#' @details
-#' A `horizons_summary` is a list with one part per section, `NULL` where the
-#' object has no such slot:
+#' @section The summary object:
+#' A `horizons_summary` is a list with one part per section, named as the
+#' section, `NULL` where the object has no such slot. Its tables are the ones
+#' the accessors return, so `summary(x)$members$metrics` is
+#' `collect_metrics(x)`. It holds no model, split or interval bundle, so it is
+#' small and safe to save.
 #'
 #' - `class`: the object's class, the most derived of `horizons_data`,
 #'   `horizons_eval`, `horizons_fit` and `horizons_ensemble`.
 #' - `data`: `n_samples`, `n_predictors`, `n_masked`, `range` (the axis's
-#'   highest and lowest wavenumber), `step` (its median spacing in cm-1),
-#'   `outcome`, `responses`, `first_ids` (the first three sample ids) and
-#'   `memory` (the analysis table's size).
-#' - `selection`: the record of a [select_training()] draw: `scope`,
-#'   `groups`, `properties`, `k`, `target_rows`, `target_source`,
-#'   `pool_rows`, `drawn`, `n_membership`, `space`, `metric`, `twins`,
-#'   `removed_suffix` and `rows_removed`, as text, "unknown" where the
-#'   record lacks one.
+#'   highest and lowest wavenumber, `NULL` without an axis), `step` (its
+#'   median spacing in cm-1, `NA` when unknown), `outcome`, `responses`,
+#'   `first_ids` (the first three sample ids) and `memory` (the analysis
+#'   table's size, an `object_size`).
+#' - `selection`: the record of a [select_training()] draw, as text:
+#'   `scope`, `groups`, `properties`, `k`, `target_rows`, `target_source`,
+#'   `pool_rows`, `drawn`, `space`, `metric` and `twins`, each "unknown"
+#'   where the record lacks it; `n_membership`, the rows of the membership
+#'   table, an integer, or "unknown"; and `rows_removed`, the rows that have
+#'   left the object since the draw, a number, 0 when none have.
 #' - `configuration`: `n_configs`, `outcome`, `outcome_range`, the values of
 #'   each axis of the grid (`models`, `transformations`, `preprocessing`,
 #'   `feature_selection`) and `tuning` (`grid_size`, `bayesian_iter`,
 #'   `cv_folds`).
 #' - `checks`: [validate()]'s record: `passed`, `n_errors` and `n_warnings`
-#'   (the failed checks of each severity), `failed` (each failed check),
-#'   `checks` (the table of checks), `n_spectral`, `n_response` and
-#'   `n_removed` (outlier ids flagged and removed) and `response_trim`.
+#'   (the failed checks of each severity; `NA` when the record has no table
+#'   of checks, except `n_errors` is 0 when it passed), `failed` (each failed
+#'   check and its severity), `checks` (the table of checks, `NULL` when the
+#'   record has none), `n_spectral`, `n_response` and `n_removed` (outlier
+#'   ids flagged and removed) and `response_trim` (the trim requested for
+#'   [evaluate()], or `NULL`).
 #' - `validation`: how the readings were measured: `scheme` ("random
 #'   split"), `n_test`, `n_train` (after any response trim), `cv_folds`,
 #'   `cv_rows` (the rows the latest cross-validation ran on), `n_trimmed`
@@ -1761,36 +2154,76 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #'   [collect_metrics()][evaluation_accessors],
 #'   [collect_notes()][evaluation_accessors] and
 #'   [show_best()][evaluation_accessors] return with `from = "evaluate"`,
-#'   every row), `search` (the search's record) and
-#'   `runtime_secs`.
+#'   every row), `search` (the search's record) and `runtime_secs`.
 #' - `members`: [fit()]'s results: `n_members`, `metric`, `default` (the
-#'   member [predict()][predict.horizons_fit] uses), `metrics`, `notes` and
-#'   `best` (as the accessors return them, every row), `results` (each
-#'   member's status and its CV-above-test check), `search` (the re-tune's
-#'   record), `intervals` (each member's measured interval coverage:
-#'   `config_id`, `level_default`, `test_coverage`, `test_mean_width`,
-#'   `n_test`), `domain` (the members with an applicability domain) and
+#'   member [predict()][predict.horizons_fit] uses by default on the fitted
+#'   object), `metrics`, `notes` and `best` (as the accessors return them,
+#'   every row), `results` (each member's status and its CV-above-test
+#'   check), `search` (the re-tune's record), `intervals` (each member's
+#'   measured interval coverage: `config_id`, `level_default`,
+#'   `test_coverage`, `test_mean_width`, `n_test`), `domain` (the members
+#'   with an applicability domain) and `runtime_secs`.
+#' - `ensemble`: [ensemble()]'s results: `method`, `n_members`, `metric` (the
+#'   metric the improvement is measured on), `optimize` and `seed` (as
+#'   [ensemble()] ran), `weights`, `metrics` and `member_metrics` (the slot's
+#'   tables: each member's weight, and the ensemble's and each member's test
+#'   readings on the test rows every member could use), `improvement` (how
+#'   much better the ensemble's test value of `metric` is than its best
+#'   member's, negative when worse, `NA` when there is nothing to compare),
+#'   `intervals` (the measured coverage of the ensemble's own intervals:
+#'   `level_default`, `test_coverage`, `test_mean_width`, `n_test`; `NULL`
+#'   when it has none), `warnings` (the ensemble's own warnings) and
 #'   `runtime_secs`.
 #' - `log`: the object's log, as stored.
 #'
-#' Printed, the summary shows each section's `print()` line, then: the first
-#' sample ids, the axis's range to one decimal and its step, the responses
-#' and the table's size in memory under Data; every fact of a selection
-#' record; the outcome, its range when it is not the default, each axis's
-#' values and the tuning settings under Configured ("0 configurations" and
-#' the tuning defaults before [configure()]); the failed checks, the
-#' outliers and any response trim requested under Checks ("validate() not
-#' run" before it has); the training rows trimmed as response outliers, the
-#' response bound and the seed under Validation; how the Bayesian searches
-#' ended, the distinct errors and warnings, the runtime and every ranked
-#' configuration under Search, with the response bound's lines for test and
-#' training predictions; every member, with the reason a member was flagged
-#' CV above test, the bound's lines for training predictions too, every
-#' member's interval coverage ("no member has intervals" when none has),
-#' the readings of every metric on the cross-validated, test and training
-#' sets, and under Members the re-tune, the applicability domain, the
-#' distinct errors and warnings and the runtime; and every row of the log
-#' with the time its call ran.
+#' @section Printed:
+#' The summary prints each section's [print()][print.horizons_data()] lines,
+#' its tables in full, and:
+#'
+#' - under **Data**, the first sample ids, the axis's range to one decimal
+#'   and its step, the responses when an outcome is set, and the table's
+#'   size in memory;
+#' - under **Selection**, every fact of the record: the properties, the
+#'   targets' source, the pool's membership rows;
+#' - under **Configured**, the outcome and its range when it is not the
+#'   default, each axis's values and the tuning settings; before
+#'   [configure()], "0 configurations" and the tuning defaults;
+#' - under **Checks**, the failed checks by name, the outliers flagged and
+#'   removed and any response trim requested; "validate() not run" before
+#'   it has;
+#' - under **Validation**, the training rows trimmed as response outliers,
+#'   then "response bound: 40.2; seed: 42" ("response bound: not applied"
+#'   when the readings were scored without it);
+#' - under **Search**, on any object [evaluate()] ran on: how the Bayesian
+#'   searches ended ("Bayesian search: 3 completed, 1 stopped with no
+#'   improvement, 5 not run"), the configurations below the prune
+#'   threshold, each distinct error and warning with the configurations it
+#'   came from ("error in 2 configurations: ..."), the runtime, and every
+#'   ranked configuration, with the response bound's lines for the test and
+#'   training predictions;
+#' - under **Members**, every member, with the reason a member was flagged
+#'   CV above test, the bound's lines for the training predictions too,
+#'   every member's interval coverage ("no member has intervals" when none
+#'   has), the readings of every metric on the cross-validated, test and
+#'   training sets (tables headed "CV", "Test" and "Training"), then the
+#'   re-tune ("re-tune: off; each member keeps evaluate()'s
+#'   hyperparameters", "re-tune: 2 of 3 members moved from evaluate()'s
+#'   hyperparameters", or after a cold start "re-tune: none, as fit() ran
+#'   without a prior evaluate()", the last two with how the Bayesian
+#'   searches ended),
+#'   the members with an applicability domain, the distinct errors and
+#'   warnings and the runtime. On an ensembled object no line names a
+#'   member `predict()` uses, since it predicts with the ensemble;
+#' - under **Ensemble**, how it was combined ("method: weighted; weights:
+#'   equal; seed: 42"; the weights "inverse out-of-fold RMSE" under
+#'   `optimize = TRUE`; for `penalized` and `xgb`, "tuning: CV on
+#'   out-of-fold matrix" or "tuning: fixed defaults"), the runtime and each
+#'   of the ensemble's own warnings, then a table headed "Test" of the
+#'   ensemble's and its members' weights and test readings of every metric,
+#'   with the response bound's line for the ensemble's test predictions;
+#' - under **Log**, every row in order with the time its call ran, the
+#'   verb, for a warning its topic, and its message; "(empty)" for a log
+#'   with no rows.
 #'
 #' @param object A horizons object.
 #' @param x A `horizons_summary`.
@@ -1804,10 +2237,6 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #'
 #' @export
 summary.horizons_data <- function(object, ...) {
-
-  ## Until the ensemble's section is built from the same pairs, an
-  ## ensembled object is summarized as it was before them.
-  if (inherits(object, "horizons_ensemble")) return(summary_horizons_legacy(object))
 
   structure(summary_facts(object), class = "horizons_summary")
 
@@ -1846,5 +2275,6 @@ SECTIONS <- list(
   validation    = list(facts = validation_facts,    lines = validation_lines),
   evaluation    = list(facts = evaluation_facts,    lines = evaluation_lines),
   members       = list(facts = members_facts,       lines = members_lines),
+  ensemble      = list(facts = ensemble_facts,      lines = ensemble_lines),
   log           = list(facts = log_facts,           lines = log_lines)
 )

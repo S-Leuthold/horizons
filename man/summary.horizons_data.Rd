@@ -29,29 +29,38 @@ vector, one element per line.
 object of class \code{horizons_summary}; printing it shows each section in
 full. It reads the object as it stands and never refuses one.
 }
-\details{
-A \code{horizons_summary} is a list with one part per section, \code{NULL} where the
-object has no such slot:
+\section{The summary object}{
+
+A \code{horizons_summary} is a list with one part per section, named as the
+section, \code{NULL} where the object has no such slot. Its tables are the ones
+the accessors return, so \code{summary(x)$members$metrics} is
+\code{collect_metrics(x)}. It holds no model, split or interval bundle, so it is
+small and safe to save.
 \itemize{
 \item \code{class}: the object's class, the most derived of \code{horizons_data},
 \code{horizons_eval}, \code{horizons_fit} and \code{horizons_ensemble}.
 \item \code{data}: \code{n_samples}, \code{n_predictors}, \code{n_masked}, \code{range} (the axis's
-highest and lowest wavenumber), \code{step} (its median spacing in cm-1),
-\code{outcome}, \code{responses}, \code{first_ids} (the first three sample ids) and
-\code{memory} (the analysis table's size).
-\item \code{selection}: the record of a \code{\link[=select_training]{select_training()}} draw: \code{scope},
-\code{groups}, \code{properties}, \code{k}, \code{target_rows}, \code{target_source},
-\code{pool_rows}, \code{drawn}, \code{n_membership}, \code{space}, \code{metric}, \code{twins},
-\code{removed_suffix} and \code{rows_removed}, as text, "unknown" where the
-record lacks one.
+highest and lowest wavenumber, \code{NULL} without an axis), \code{step} (its
+median spacing in cm-1, \code{NA} when unknown), \code{outcome}, \code{responses},
+\code{first_ids} (the first three sample ids) and \code{memory} (the analysis
+table's size, an \code{object_size}).
+\item \code{selection}: the record of a \code{\link[=select_training]{select_training()}} draw, as text:
+\code{scope}, \code{groups}, \code{properties}, \code{k}, \code{target_rows}, \code{target_source},
+\code{pool_rows}, \code{drawn}, \code{space}, \code{metric} and \code{twins}, each "unknown"
+where the record lacks it; \code{n_membership}, the rows of the membership
+table, an integer, or "unknown"; and \code{rows_removed}, the rows that have
+left the object since the draw, a number, 0 when none have.
 \item \code{configuration}: \code{n_configs}, \code{outcome}, \code{outcome_range}, the values of
 each axis of the grid (\code{models}, \code{transformations}, \code{preprocessing},
 \code{feature_selection}) and \code{tuning} (\code{grid_size}, \code{bayesian_iter},
 \code{cv_folds}).
 \item \code{checks}: \code{\link[=validate]{validate()}}'s record: \code{passed}, \code{n_errors} and \code{n_warnings}
-(the failed checks of each severity), \code{failed} (each failed check),
-\code{checks} (the table of checks), \code{n_spectral}, \code{n_response} and
-\code{n_removed} (outlier ids flagged and removed) and \code{response_trim}.
+(the failed checks of each severity; \code{NA} when the record has no table
+of checks, except \code{n_errors} is 0 when it passed), \code{failed} (each failed
+check and its severity), \code{checks} (the table of checks, \code{NULL} when the
+record has none), \code{n_spectral}, \code{n_response} and \code{n_removed} (outlier
+ids flagged and removed) and \code{response_trim} (the trim requested for
+\code{\link[=evaluate]{evaluate()}}, or \code{NULL}).
 \item \code{validation}: how the readings were measured: \code{scheme} ("random
 split"), \code{n_test}, \code{n_train} (after any response trim), \code{cv_folds},
 \code{cv_rows} (the rows the latest cross-validation ran on), \code{n_trimmed}
@@ -64,38 +73,82 @@ succeeded, had their search skipped and failed), \code{metric},
 \link[=evaluation_accessors]{collect_metrics()},
 \link[=evaluation_accessors]{collect_notes()} and
 \link[=evaluation_accessors]{show_best()} return with \code{from = "evaluate"},
-every row), \code{search} (the search's record) and
-\code{runtime_secs}.
+every row), \code{search} (the search's record) and \code{runtime_secs}.
 \item \code{members}: \code{\link[=fit]{fit()}}'s results: \code{n_members}, \code{metric}, \code{default} (the
-member \link[=predict.horizons_fit]{predict()} uses), \code{metrics}, \code{notes} and
-\code{best} (as the accessors return them, every row), \code{results} (each
-member's status and its CV-above-test check), \code{search} (the re-tune's
-record), \code{intervals} (each member's measured interval coverage:
-\code{config_id}, \code{level_default}, \code{test_coverage}, \code{test_mean_width},
-\code{n_test}), \code{domain} (the members with an applicability domain) and
+member \link[=predict.horizons_fit]{predict()} uses by default on the fitted
+object), \code{metrics}, \code{notes} and \code{best} (as the accessors return them,
+every row), \code{results} (each member's status and its CV-above-test
+check), \code{search} (the re-tune's record), \code{intervals} (each member's
+measured interval coverage: \code{config_id}, \code{level_default},
+\code{test_coverage}, \code{test_mean_width}, \code{n_test}), \code{domain} (the members
+with an applicability domain) and \code{runtime_secs}.
+\item \code{ensemble}: \code{\link[=ensemble]{ensemble()}}'s results: \code{method}, \code{n_members}, \code{metric} (the
+metric the improvement is measured on), \code{optimize} and \code{seed} (as
+\code{\link[=ensemble]{ensemble()}} ran), \code{weights}, \code{metrics} and \code{member_metrics} (the slot's
+tables: each member's weight, and the ensemble's and each member's test
+readings on the test rows every member could use), \code{improvement} (how
+much better the ensemble's test value of \code{metric} is than its best
+member's, negative when worse, \code{NA} when there is nothing to compare),
+\code{intervals} (the measured coverage of the ensemble's own intervals:
+\code{level_default}, \code{test_coverage}, \code{test_mean_width}, \code{n_test}; \code{NULL}
+when it has none), \code{warnings} (the ensemble's own warnings) and
 \code{runtime_secs}.
 \item \code{log}: the object's log, as stored.
 }
-
-Printed, the summary shows each section's \code{print()} line, then: the first
-sample ids, the axis's range to one decimal and its step, the responses
-and the table's size in memory under Data; every fact of a selection
-record; the outcome, its range when it is not the default, each axis's
-values and the tuning settings under Configured ("0 configurations" and
-the tuning defaults before \code{\link[=configure]{configure()}}); the failed checks, the
-outliers and any response trim requested under Checks ("validate() not
-run" before it has); the training rows trimmed as response outliers, the
-response bound and the seed under Validation; how the Bayesian searches
-ended, the distinct errors and warnings, the runtime and every ranked
-configuration under Search, with the response bound's lines for test and
-training predictions; every member, with the reason a member was flagged
-CV above test, the bound's lines for training predictions too, every
-member's interval coverage ("no member has intervals" when none has),
-the readings of every metric on the cross-validated, test and training
-sets, and under Members the re-tune, the applicability domain, the
-distinct errors and warnings and the runtime; and every row of the log
-with the time its call ran.
 }
+
+\section{Printed}{
+
+The summary prints each section's \link[=print.horizons_data]{print()} lines,
+its tables in full, and:
+\itemize{
+\item under \strong{Data}, the first sample ids, the axis's range to one decimal
+and its step, the responses when an outcome is set, and the table's
+size in memory;
+\item under \strong{Selection}, every fact of the record: the properties, the
+targets' source, the pool's membership rows;
+\item under \strong{Configured}, the outcome and its range when it is not the
+default, each axis's values and the tuning settings; before
+\code{\link[=configure]{configure()}}, "0 configurations" and the tuning defaults;
+\item under \strong{Checks}, the failed checks by name, the outliers flagged and
+removed and any response trim requested; "validate() not run" before
+it has;
+\item under \strong{Validation}, the training rows trimmed as response outliers,
+then "response bound: 40.2; seed: 42" ("response bound: not applied"
+when the readings were scored without it);
+\item under \strong{Search}, on any object \code{\link[=evaluate]{evaluate()}} ran on: how the Bayesian
+searches ended ("Bayesian search: 3 completed, 1 stopped with no
+improvement, 5 not run"), the configurations below the prune
+threshold, each distinct error and warning with the configurations it
+came from ("error in 2 configurations: ..."), the runtime, and every
+ranked configuration, with the response bound's lines for the test and
+training predictions;
+\item under \strong{Members}, every member, with the reason a member was flagged
+CV above test, the bound's lines for the training predictions too,
+every member's interval coverage ("no member has intervals" when none
+has), the readings of every metric on the cross-validated, test and
+training sets (tables headed "CV", "Test" and "Training"), then the
+re-tune ("re-tune: off; each member keeps evaluate()'s
+hyperparameters", "re-tune: 2 of 3 members moved from evaluate()'s
+hyperparameters", or after a cold start "re-tune: none, as fit() ran
+without a prior evaluate()", the last two with how the Bayesian
+searches ended),
+the members with an applicability domain, the distinct errors and
+warnings and the runtime. On an ensembled object no line names a
+member \code{predict()} uses, since it predicts with the ensemble;
+\item under \strong{Ensemble}, how it was combined ("method: weighted; weights:
+equal; seed: 42"; the weights "inverse out-of-fold RMSE" under
+\code{optimize = TRUE}; for \code{penalized} and \code{xgb}, "tuning: CV on
+out-of-fold matrix" or "tuning: fixed defaults"), the runtime and each
+of the ensemble's own warnings, then a table headed "Test" of the
+ensemble's and its members' weights and test readings of every metric,
+with the response bound's line for the ensemble's test predictions;
+\item under \strong{Log}, every row in order with the time its call ran, the
+verb, for a warning its topic, and its message; "(empty)" for a log
+with no rows.
+}
+}
+
 \seealso{
 \code{\link[=print.horizons_data]{print.horizons_data()}}
 }
