@@ -945,6 +945,17 @@ test_that("the header goes on a line of its own when it does not fit on the rule
   ## Where it fits, on the rule
   expect_match(format(fx, width = 80)[1], "^-- horizons_fit: 3 members, the top 3 of 9 configurations, refit -+$")
 
+  ## width = Inf draws the rule at the console's width, and fits the header
+  ## to that, on a console too narrow for it
+  withr::local_options(cli.width = 40)
+
+  for (lines in list(format(fx, width = Inf), utils::capture.output(print(fx, width = Inf)))) {
+
+    expect_match(lines[1], "^-- horizons_fit -+$")
+    expect_identical(lines[2], "3 members, the top 3 of 9 configurations, refit")
+
+  }
+
 })
 
 test_that("print() refuses an n or width it cannot take as print()", {
@@ -1099,7 +1110,9 @@ test_that("an ensemble's readings print without the columns only the bound's lin
   old$ensemble$metrics$n_bounded        <- NULL
   old$ensemble$member_metrics$n_bounded <- NULL
 
-  lines <- format(old)
+  ## And without a warning about the column they lack
+  expect_no_warning(lines <- format(old))
+  expect_no_warning(format(summary(old)))
 
   expect_true(printed_field("Ensemble", "test RMSE 2.100, R2 0.200, RPD 1.15") %in% lines)
   expect_true(printed_field("", "best member 2.121, so the ensemble is 0.021 better") %in% lines)

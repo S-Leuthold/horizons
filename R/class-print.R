@@ -1827,7 +1827,9 @@ ensemble_lines <- function(facts, detail, all, n, width) {
   members <- all$members
   rows    <- if (!is.null(members$best)) member_rows(members)
 
-  n_bound <- one_number(facts$metrics$n_bounded[1])
+  ## Read only where the table has the column: an ensemble saved before it
+  ## existed has readings and no count
+  n_bound <- one_number(if ("n_bounded" %in% names(facts$metrics)) facts$metrics[["n_bounded"]][1])
   bound   <- if (isTRUE(n_bound > 0)) note_lines(bound_sentence("Ensemble", n_bound, "test"), width)
 
   intervals <- field_lines("Intervals", if (is.null(facts$intervals)) "none" else {
@@ -2033,8 +2035,11 @@ header_lines <- function(facts, detail, width) {
   text        <- paste0(title, ": ", description)
 
   ## The rule draws its label as "-- label -", so the label fits whole, with
-  ## at least one rule character after it, within the width less five
-  fits <- !is.finite(width) || cli::ansi_nchar(text, type = "width") + 5 <= width
+  ## at least one rule character after it, within the rule's width less
+  ## five; an infinite width draws the rule at the console's width
+  ## (rule_line()), so the header is fitted to that
+  rule_width <- if (is.finite(width)) width else cli::console_width()
+  fits       <- cli::ansi_nchar(text, type = "width") + 5 <= rule_width
 
   c(if (fits) rule_line(text, width) else c(rule_line(title, width), note_lines(description, width)),
     if (is_empty_facts(facts)) "Use spectra() to load data.")
