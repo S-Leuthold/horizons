@@ -48,10 +48,11 @@ group's value, as text, for a reading of one group.}
 than two pairs, a constant measured value for \code{ccc}, a mean
 measured value of 0 for \code{rrmse}, no row to count for \code{coverage} or
 \code{ood_share}).}
-\item{n}{Integer. The rows the reading counts: the complete pairs for
-the first eight metrics; for \code{coverage}, the rows with a measured
-value and both bounds; for \code{ood_share}, the complete pairs with a
-flag. So \code{n} can differ between the rows of one reading.}
+\item{n}{Integer. The rows the reading counts, rows and not
+samples: the complete pairs for the first eight metrics; for
+\code{coverage}, the rows with a measured value and both bounds; for
+\code{ood_share}, the complete pairs with a flag. So \code{n} can differ
+between the rows of one reading.}
 }
 }
 \description{
@@ -76,13 +77,14 @@ scored. \code{truth} and \code{estimate} are column names, bare or quoted.
 \strong{The join.} The key is checked as \code{\link[=add_response]{add_response()}} checks it, and each
 refusal is an error of class \code{horizons_error_input}: \code{by} names one column
 present in both tables; keys of text of any class (a factor, say) are read
-as the text they hold; keys of types that cannot join without a
-conversion (text against a number) are refused, naming both types; an
-\code{NA} key on either side is refused, with the count on each; a key repeated
-in \code{source} is refused; and a key repeated in \code{data} is refused within one
-configuration (a \code{predict(config = "all")} tibble holds each sample once
-per configuration, which is allowed). When no sample of \code{data} matches
-\code{source}, the call is refused, and the refusal says when a case or
+as the text they hold; keys of types that cannot join without a conversion
+(text against a number) are refused, naming both types; an \code{NA} key on
+either side is refused, with the count on each; and a key repeated in
+\code{source} is refused. A key may repeat in \code{data}, and each of its rows is
+joined to its sample's one measured value: a \code{predict(config = "all")}
+tibble holds each sample once per configuration, and replicate scans
+predicted one row each hold it once per scan. When no sample of \code{data}
+matches \code{source}, the call is refused, and the refusal says when a case or
 whitespace difference would match more samples, and how to fix it. A
 \code{truth} column present in \code{data} as well as in \code{source} is refused, since
 which one is meant is not clear; so is a \code{group} column present in both.
@@ -97,12 +99,17 @@ is \code{NA} counts in the first reading only.
 \strong{What is scored.} A pair with a missing value on either side (a sample
 not measured, a prediction \code{predict()} returned as \code{NA}, or one it
 abstained on under \code{abstain_ood = TRUE}) is left out, and \code{n} counts the
-pairs scored. With fewer than two pairs, every metric of the reading is
-\code{NA}, as in the stored tables. The predictions are scored as given:
-\code{predict()} has already back-transformed them, clamped them to the
-outcome range and applied the response bound, so no transformation or
-bound is applied here, and a reading of \code{predict()}'s output on a
-member's test rows equals that member's stored test reading.
+pairs scored. Each row is a pair: predictions that repeat a sample, such as
+replicate scans predicted one row each, are scored row by row through
+either way in, so \code{n} counts rows, not samples, and a sample with more
+scans weighs more in the reading. Averaging the scans first, with
+\code{\link[=average]{average()}} before \code{\link[=predict]{predict()}}, gives one row per sample. With fewer than
+two pairs, every metric of the reading is \code{NA}, as in the stored tables.
+The predictions are scored as given: \code{predict()} has already
+back-transformed them, clamped them to the outcome range and applied the
+response bound, so no transformation or bound is applied here, and a
+reading of \code{predict()}'s output on a member's test rows equals that
+member's stored test reading.
 
 \strong{The metrics}, the values \code{.metric} takes, in the order they come:
 \itemize{

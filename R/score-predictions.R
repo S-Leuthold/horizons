@@ -34,13 +34,14 @@
 #' **The join.** The key is checked as [add_response()] checks it, and each
 #' refusal is an error of class `horizons_error_input`: `by` names one column
 #' present in both tables; keys of text of any class (a factor, say) are read
-#' as the text they hold; keys of types that cannot join without a
-#' conversion (text against a number) are refused, naming both types; an
-#' `NA` key on either side is refused, with the count on each; a key repeated
-#' in `source` is refused; and a key repeated in `data` is refused within one
-#' configuration (a `predict(config = "all")` tibble holds each sample once
-#' per configuration, which is allowed). When no sample of `data` matches
-#' `source`, the call is refused, and the refusal says when a case or
+#' as the text they hold; keys of types that cannot join without a conversion
+#' (text against a number) are refused, naming both types; an `NA` key on
+#' either side is refused, with the count on each; and a key repeated in
+#' `source` is refused. A key may repeat in `data`, and each of its rows is
+#' joined to its sample's one measured value: a `predict(config = "all")`
+#' tibble holds each sample once per configuration, and replicate scans
+#' predicted one row each hold it once per scan. When no sample of `data`
+#' matches `source`, the call is refused, and the refusal says when a case or
 #' whitespace difference would match more samples, and how to fix it. A
 #' `truth` column present in `data` as well as in `source` is refused, since
 #' which one is meant is not clear; so is a `group` column present in both.
@@ -55,12 +56,17 @@
 #' **What is scored.** A pair with a missing value on either side (a sample
 #' not measured, a prediction `predict()` returned as `NA`, or one it
 #' abstained on under `abstain_ood = TRUE`) is left out, and `n` counts the
-#' pairs scored. With fewer than two pairs, every metric of the reading is
-#' `NA`, as in the stored tables. The predictions are scored as given:
-#' `predict()` has already back-transformed them, clamped them to the
-#' outcome range and applied the response bound, so no transformation or
-#' bound is applied here, and a reading of `predict()`'s output on a
-#' member's test rows equals that member's stored test reading.
+#' pairs scored. Each row is a pair: predictions that repeat a sample, such as
+#' replicate scans predicted one row each, are scored row by row through
+#' either way in, so `n` counts rows, not samples, and a sample with more
+#' scans weighs more in the reading. Averaging the scans first, with
+#' [average()] before [predict()], gives one row per sample. With fewer than
+#' two pairs, every metric of the reading is `NA`, as in the stored tables.
+#' The predictions are scored as given: `predict()` has already
+#' back-transformed them, clamped them to the outcome range and applied the
+#' response bound, so no transformation or bound is applied here, and a
+#' reading of `predict()`'s output on a member's test rows equals that
+#' member's stored test reading.
 #'
 #' **The metrics**, the values `.metric` takes, in the order they come:
 #'
@@ -125,10 +131,11 @@
 #'       than two pairs, a constant measured value for `ccc`, a mean
 #'       measured value of 0 for `rrmse`, no row to count for `coverage` or
 #'       `ood_share`).}
-#'     \item{n}{Integer. The rows the reading counts: the complete pairs for
-#'       the first eight metrics; for `coverage`, the rows with a measured
-#'       value and both bounds; for `ood_share`, the complete pairs with a
-#'       flag. So `n` can differ between the rows of one reading.}
+#'     \item{n}{Integer. The rows the reading counts, rows and not
+#'       samples: the complete pairs for the first eight metrics; for
+#'       `coverage`, the rows with a measured value and both bounds; for
+#'       `ood_share`, the complete pairs with a flag. So `n` can differ
+#'       between the rows of one reading.}
 #'   }
 #'
 #' @references
@@ -228,14 +235,14 @@ score_predictions <- function(data,
 
     check_group_column(group, data, measured)
 
-    ## The key: add_response()'s checks, a key unique per configuration ------
-    ### A predict(config = "all") tibble holds each sample once per
-    ### configuration, so the predictions' key is unique within each. The
+    ## The key: add_response()'s checks, joined many-to-one ------------------
+    ### The source's key is unique; the predictions' may repeat, once per
+    ### configuration or once per replicate scan, and each row is scored. The
     ### checks end on add_response()'s refusal of a join that matches nothing.
 
     keys <- check_join_keys(data, measured, by,
-                            labels = c(data = "prediction", source = "source"),
-                            within = if ("config_id" %in% names(data)) "config_id")
+                            labels      = c(data = "prediction", source = "source"),
+                            many_to_one = TRUE)
 
     ## Join the measured values onto every prediction -------------------------
     ### NA keys were refused above; na_matches = "never" states the same rule.

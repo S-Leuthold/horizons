@@ -442,7 +442,7 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 
 }
 
-#' Check that two tables join on one key, a sample to a row
+#' Check that two tables join on one key, each row to one source row
 #'
 #' @description
 #' The one set of key checks behind every verb that joins measured values
@@ -453,10 +453,10 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 #' left on it would ride into the joined key, whose type is the two keys'
 #' common one, or have no common type with the other side's text at all.
 #' Then the two keys must join without a conversion, neither may hold an
-#' `NA`, and neither may repeat a value: the table's within each value of
-#' `within` when it is given. Last, at least one of the table's keys must
-#' match the source's; the refusal carries the case and whitespace hints
-#' (`key_match_hints()`), which are returned for [add_response()]'s
+#' `NA`, and the source's may not repeat a value; the table's may not
+#' either, unless the join is many-to-one. Last, at least one of the table's
+#' keys must match the source's; the refusal carries the case and whitespace
+#' hints (`key_match_hints()`), which are returned for [add_response()]'s
 #' under-half warning. Each refusal is an input error naming the side by its
 #' label.
 #'
@@ -467,10 +467,12 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 #' @param labels Character(2), named `data` and `source`: the words the
 #'   messages name each side by: `c(data = "horizons", source = "source")`
 #'   gives "the horizons data" and "the source".
-#' @param within `NULL`, or the name of a column of `data` within each of
-#'   whose values its key must be unique: `config_id` in a
-#'   `predict(config = "all")` tibble, which holds each sample once per
-#'   configuration.
+#' @param many_to_one Logical(1). `FALSE` (the default): the table's key
+#'   may not repeat either, [add_response()]'s rule for the object's table.
+#'   `TRUE`: the table's key may repeat, and each of its rows joins the one
+#'   source row of its sample: [score_predictions()]'s, whose predictions
+#'   hold a sample once per configuration under `predict(config = "all")`,
+#'   and once per scan when replicate scans are predicted one row each.
 #' @param call The frame the refusals report: the verb's.
 #' @return List: `by_data` and `by_source`, the key's column on each side;
 #'   `data_key`, the table's key as the join reads it; `source`, with its
@@ -482,8 +484,8 @@ check_join_keys <- function(data,
                             source,
                             by,
                             labels = c(data = "horizons", source = "source"),
-                            within = NULL,
-                            call   = rlang::caller_env()) {
+                            many_to_one = FALSE,
+                            call        = rlang::caller_env()) {
 
   data_label   <- labels[["data"]]
   source_label <- labels[["source"]]
@@ -625,34 +627,18 @@ check_join_keys <- function(data,
 
   }
 
-  ## No repeated key in the table, within each value of `within` -------------
-  ### A repeat within one value is counted as the most times the key appears
-  ### under any one of them.
+  ## No repeated key in the table, unless the join is many-to-one -------------
 
-  if (is.null(within)) {
-
-    data_dup_idx <- duplicated(given_data_key)
-    key_counts   <- table(given_data_key)
-
-  } else {
-
-    data_dup_idx <- duplicated(data.frame(within = data[[within]], key = data_key))
-    key_counts   <- apply(table(data[[within]], data_key), 2, max)
-
-  }
+  data_dup_idx <- if (many_to_one) FALSE else duplicated(given_data_key)
 
   if (any(data_dup_idx)) {
 
     dup_vals   <- unique(given_data_key[data_dup_idx])
-    dup_counts <- key_counts[as.character(dup_vals)]
+    dup_counts <- table(given_data_key)[as.character(dup_vals)]
     dup_strs   <- paste0('"', names(dup_counts), '" (', dup_counts, "x)")
 
     abort_horizons(c(
-      if (is.null(within)) {
-        "Duplicate values in {data_label} join key {.field {by_data}}."
-      } else {
-        "Duplicate values in {data_label} join key {.field {by_data}} within one {.field {within}}."
-      },
+      "Duplicate values in {data_label} join key {.field {by_data}}.",
       "x" = "Duplicated: {dup_strs}.",
       "i" = "Each sample must have its own key value to join on."
     ), kind = "input", call = call)

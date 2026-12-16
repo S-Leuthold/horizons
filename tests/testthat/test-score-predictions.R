@@ -209,6 +209,33 @@ describe("score_predictions() - the pairs scored", {
 
   })
 
+  it("scores predictions that repeat a sample row by row, the same through either way in", {
+
+    ## Replicate scans predicted one row each: three rows for each of four
+    ## samples, which the lab measured once
+    lab       <- score_lab()[1:4, ]
+    predicted <- tibble::tibble(sample_id = rep(lab$sample_id, each = 3),
+                                .pred     = rep(lab$SOC, each = 3) + c(-0.2, 0.1, 0.4))
+
+    beside <- score_predictions(dplyr::left_join(predicted, lab, by = "sample_id"), truth = SOC)
+
+    ## Through source the predictions' key was refused for repeating, while the
+    ## same rows joined by hand were scored
+    joined <- expect_no_error(score_predictions(predicted, truth = SOC, source = lab))
+    expect_identical(joined, beside)
+
+    ## n counts rows, not samples
+    expect_identical(unique(joined$n), 12L)
+    expect_equal(estimates_of(joined)[["bias"]], 0.1)
+
+    ## Under predict(config = "all"), the scans repeat within each configuration
+    configs <- dplyr::bind_rows(tibble::add_column(predicted, config_id = "cfg_a"),
+                                tibble::add_column(predicted, config_id = "cfg_b"))
+    scores  <- expect_no_error(score_predictions(configs, truth = SOC, source = lab))
+    expect_identical(scores[scores$config_id == "cfg_b", -1], beside)
+
+  })
+
   it("gives every metric NA with fewer than two pairs", {
 
     lab <- score_lab()[1, ]
@@ -548,27 +575,6 @@ describe("score_predictions() - refusals", {
 
     expect_error(score_predictions(score_predicted(), truth = SOC, source = lab), class = "horizons_error_input")
     expect_snapshot(error = TRUE, cnd_class = TRUE, score_predictions(score_predicted(), truth = SOC, source = lab))
-
-  })
-
-  it("refuses a key repeated in the predictions, within one configuration", {
-
-    predicted <- score_predicted()
-    predicted$sample_id[2] <- "S1"
-
-    expect_error(score_predictions(predicted, truth = SOC, source = score_lab()), class = "horizons_error_input")
-    expect_snapshot(error = TRUE, cnd_class = TRUE, score_predictions(predicted, truth = SOC, source = score_lab()))
-
-    ## Once per configuration is what predict(config = "all") returns
-    twice <- dplyr::bind_rows(
-      tibble::add_column(score_predicted(), config_id = "cfg_a"),
-      tibble::add_column(score_predicted(), config_id = "cfg_b")
-    )
-    expect_no_error(score_predictions(twice, truth = SOC, source = score_lab()))
-
-    twice$sample_id[c(2, 3)] <- "S1"
-    expect_error(score_predictions(twice, truth = SOC, source = score_lab()), class = "horizons_error_input")
-    expect_snapshot(error = TRUE, cnd_class = TRUE, score_predictions(twice, truth = SOC, source = score_lab()))
 
   })
 

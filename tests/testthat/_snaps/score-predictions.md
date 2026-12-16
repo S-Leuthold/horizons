@@ -148,26 +148,6 @@
       x Duplicated: "S1" (2x).
       i Each sample must appear exactly once in the source data.
 
-# score_predictions() - refusals / refuses a key repeated in the predictions, within one configuration
-
-    Code
-      score_predictions(predicted, truth = SOC, source = score_lab())
-    Condition <horizons_error_input>
-      Error in `score_predictions()`:
-      ! Duplicate values in prediction join key sample_id.
-      x Duplicated: "S1" (2x).
-      i Each sample must have its own key value to join on.
-
----
-
-    Code
-      score_predictions(twice, truth = SOC, source = score_lab())
-    Condition <horizons_error_input>
-      Error in `score_predictions()`:
-      ! Duplicate values in prediction join key sample_id within one config_id.
-      x Duplicated: "S1" (3x).
-      i Each sample must have its own key value to join on.
-
 # score_predictions() - refusals / refuses keys of types that cannot join, and a join that matches nothing
 
     Code
