@@ -486,12 +486,18 @@ recount_data <- function(x) {
 #' Select rows of a horizons_data object
 #'
 #' @description
-#' Returns `x` with only the rows in `keep`, in the order `keep` gives them
-#' when `keep` is a character vector of `sample_id`s. Columns and roles are
+#' Returns `x` with only the rows in `keep`. When `keep` is a character
+#' vector of `sample_id`s, every row of each id is kept, the ids in the order
+#' `keep` gives them and an id's rows in the table's order; when it is a
+#' logical, the rows it marks, in the table's order. Columns and roles are
 #' unchanged. The selection record, when there is one, is recomputed for the
 #' surviving rows; everything else outside `x$data` is unchanged.
 #'
 #' @details
+#' An id names a sample, whatever stage the object is at. Before `average()`
+#' the replicate scans of a sample share its id, so selecting the id selects
+#' every scan; after it, an id has one row.
+#'
 #' Before this existed, rows were dropped inline in `validate()` and rebuilt
 #' in `average()`, each maintaining the same small invariant by hand. Any
 #' internal operation that needs a subset of samples (a per-group fit, a
@@ -521,8 +527,9 @@ recount_data <- function(x) {
 #' function writes nothing to the log, and keeps it as it was.
 #'
 #' @param x [horizons_data.] The object to subset.
-#' @param keep [Character or logical.] `sample_id`s to keep, or a logical
-#'   vector of length `n_rows`. Every id must exist and none may repeat.
+#' @param keep [Character or logical.] `sample_id`s to keep, every row of
+#'   each, or a logical vector of length `n_rows`. Every id must exist and
+#'   none may repeat.
 #'
 #' @return [horizons_data.] The subset. Errors of class
 #'   `horizons_error_internal` on a promoted object, or on unknown,
@@ -580,7 +587,11 @@ subset_rows <- function(x, keep) {
 
     }
 
-    rows <- match(keep, ids)
+    ### Every row of each id, the ids in keep's order; order() is stable, so
+    ### an id's rows keep the table's order. With unique ids this is
+    ### match(keep, ids), row for row.
+    rows <- which(ids %in% keep)
+    rows <- rows[order(match(ids[rows], keep))]
 
   }
 
