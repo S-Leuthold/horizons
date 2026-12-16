@@ -528,8 +528,8 @@ test_that("the numbers print() shows of an ensembled object are its tables'", {
   expect_identical(versus[3], if (e$improvement > 0) "better" else "worse")
 
   ## The gap is the difference of the two values as printed, so the line
-  ## adds up: on this ensemble the stored improvement alone rounds to 0.014,
-  ## and the printed readings differ by 0.015
+  ## adds up whichever way the stored improvement would round on its own
+  ## (the straddling cases are in the wording test below)
   expect_equal(as.numeric(versus[2]), abs(readings[1] - as.numeric(versus[1])), tolerance = 1e-9)
 
   expect_true(paste0(printed_field("Intervals", ""), format_test_coverage(e$uq)) %in% lines)
