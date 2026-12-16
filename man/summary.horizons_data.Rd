@@ -115,7 +115,7 @@ and its step, the responses when an outcome is set, and the table's
 size in memory;
 \item under \strong{Selection}, every fact of the record: the properties, the
 targets' source, the pool's membership rows;
-\item under \strong{Configuration}, the outcome and its range when it is not the
+\item under \strong{Configured}, the outcome and its range when it is not the
 default, each axis's values and the tuning settings; before
 \code{\link[=configure]{configure()}}, "0 configurations" and the tuning defaults;
 \item under \strong{Checks}, the failed checks by name, the outliers flagged and

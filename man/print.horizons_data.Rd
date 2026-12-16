@@ -41,7 +41,7 @@ Every object shows its header, its Data line and its Log line. Beyond
 those:
 \itemize{
 \item \strong{A data object}, from \code{\link[=spectra]{spectra()}} onward: Selection when it was drawn
-by \code{\link[=select_training]{select_training()}}; Configuration once \code{\link[=configure]{configure()}} has run; Checks
+by \code{\link[=select_training]{select_training()}}; Configured once \code{\link[=configure]{configure()}} has run; Checks
 once \code{\link[=validate]{validate()}} has run.
 \item \strong{An evaluated object} (\code{horizons_eval}, from \code{\link[=evaluate]{evaluate()}}): Checks
 when \code{\link[=validate]{validate()}} ran, Validation, and Search with the top
@@ -63,7 +63,7 @@ ensemble's on an ensembled one.
 
 \section{The lines}{
 
-Each line starts with its label, in a column 15 characters wide; a value
+Each line starts with its label, in a column 12 characters wide; a value
 of several lines continues under the first, and a line wider than the
 console wraps there. In the order they print:
 \itemize{
@@ -94,7 +94,7 @@ property of those available; "space: PCA 12 components, euclidean;
 twins: 3 flagged, 2 removed", the similarity space, its metric and the
 twins excluded. A fourth, "rows removed since the draw: 2", when rows
 have left the object since. A fact the record lacks reads "unknown".
-\item \strong{Configuration}: once \code{\link[=configure]{configure()}} has run and until \code{\link[=evaluate]{evaluate()}} has,
+\item \strong{Configured}: once \code{\link[=configure]{configure()}} has run and until \code{\link[=evaluate]{evaluate()}} has,
 "9 configurations: rf, cubist, plsr; 3 transformations, 1
 preprocessing, 1 feature selection": the configurations, their models
 and how many values each other axis of the grid takes.

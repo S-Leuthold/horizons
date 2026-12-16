@@ -9,10 +9,10 @@
 ## on a number. The sections and their order are the list SECTIONS at the end
 ## of this file: a later stage adds its output as one pair and one entry.
 
-## The width of a line's label column: "Data           55 samples, ...", two
-## spaces past the longest label, "Configuration". Values of several lines
-## continue under the first, indented as far.
-PRINT_LABEL_WIDTH <- 15L
+## The width of a line's label column: "Data        55 samples, ...", two
+## spaces past the longest labels, "Validation" and "Configured". Values of
+## several lines continue under the first, indented as far.
+PRINT_LABEL_WIDTH <- 12L
 
 ## ---------------------------------------------------------------------------
 ## Drawing helpers
@@ -779,7 +779,7 @@ configuration_facts <- function(x) {
 #' The Configuration section's lines
 #'
 #' @description
-#' Printed under the label "Configuration". At print length, on an object
+#' Printed under the label "Configured". At print length, on an object
 #' configured and not yet evaluated, one line: the configurations, the
 #' models and how many values each other axis takes. At summary length that
 #' line, then the outcome and its range when it is not the default, each
@@ -803,7 +803,7 @@ configuration_lines <- function(facts, detail, all, n, width) {
 
     if (detail == "print") return(character(0))
 
-    return(field_lines("Configuration", c("0 configurations", paste0("tuning defaults: ", tuning)), width))
+    return(field_lines("Configured", c("0 configurations", paste0("tuning defaults: ", tuning)), width))
 
   }
 
@@ -820,14 +820,14 @@ configuration_lines <- function(facts, detail, all, n, width) {
     ## Once evaluated, the header carries the count and the results follow
     if (!is.null(all$evaluation)) return(character(0))
 
-    return(field_lines("Configuration", line, width))
+    return(field_lines("Configured", line, width))
 
   }
 
   range <- facts$outcome_range
   shown <- is.numeric(range) && !identical(as.double(range), DEFAULT_OUTCOME_RANGE)
 
-  field_lines("Configuration", c(
+  field_lines("Configured", c(
     line,
     paste0("outcome: ", or_unknown(facts$outcome),
            if (shown) paste0("; outcome range: ", format_outcome_range(range))),
@@ -2119,7 +2119,7 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' those:
 #'
 #' - **A data object**, from [spectra()] onward: Selection when it was drawn
-#'   by [select_training()]; Configuration once [configure()] has run; Checks
+#'   by [select_training()]; Configured once [configure()] has run; Checks
 #'   once [validate()] has run.
 #' - **An evaluated object** (`horizons_eval`, from [evaluate()]): Checks
 #'   when [validate()] ran, Validation, and Search with the top
@@ -2138,7 +2138,7 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' ensemble's on an ensembled one.
 #'
 #' @section The lines:
-#' Each line starts with its label, in a column 15 characters wide; a value
+#' Each line starts with its label, in a column 12 characters wide; a value
 #' of several lines continues under the first, and a line wider than the
 #' console wraps there. In the order they print:
 #'
@@ -2169,7 +2169,7 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #'   twins: 3 flagged, 2 removed", the similarity space, its metric and the
 #'   twins excluded. A fourth, "rows removed since the draw: 2", when rows
 #'   have left the object since. A fact the record lacks reads "unknown".
-#' - **Configuration**: once [configure()] has run and until [evaluate()] has,
+#' - **Configured**: once [configure()] has run and until [evaluate()] has,
 #'   "9 configurations: rf, cubist, plsr; 3 transformations, 1
 #'   preprocessing, 1 feature selection": the configurations, their models
 #'   and how many values each other axis of the grid takes.
@@ -2394,7 +2394,7 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #'   size in memory;
 #' - under **Selection**, every fact of the record: the properties, the
 #'   targets' source, the pool's membership rows;
-#' - under **Configuration**, the outcome and its range when it is not the
+#' - under **Configured**, the outcome and its range when it is not the
 #'   default, each axis's values and the tuning settings; before
 #'   [configure()], "0 configurations" and the tuning defaults;
 #' - under **Checks**, the failed checks by name, the outliers flagged and

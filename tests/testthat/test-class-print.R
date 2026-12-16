@@ -190,12 +190,12 @@ long_ids <- function(x) {
 }
 
 ## The labels a later stage prints, which an earlier one must not
-LATER_LABELS <- c(data       = "^(Configuration|Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
+LATER_LABELS <- c(data       = "^(Configured|Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   configured = "^(Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   validated  = "^(Validation|Search|Members|Ensemble|Intervals)( |,)",
-                  evaluated  = "^(Configuration|Members|Ensemble|Intervals)( |,)",
-                  fitted     = "^(Configuration|Search|Ensemble)( |,)",
-                  ensembled  = "^(Configuration|Search)( |,)|^predict\\(\\) uses")
+                  evaluated  = "^(Configured|Members|Ensemble|Intervals)( |,)",
+                  fitted     = "^(Configured|Search|Ensemble)( |,)",
+                  ensembled  = "^(Configured|Search)( |,)|^predict\\(\\) uses")
 
 ## Printed numbers equal the table's to the decimals printed
 expect_as_printed <- function(printed, values, digits) {
@@ -831,7 +831,7 @@ test_that("print() and summary() read a malformed object without refusing it", {
 
   expect_no_error(lines <- format(gone))
   expect_no_error(format(summary(gone)))
-  expect_false(any(grepl("^(Configuration|Log) ", lines)))
+  expect_false(any(grepl("^(Configured|Log) ", lines)))
 
   ## An evaluation whose tables cannot be read, or that names no best
   ## configuration: the counts, and no table
@@ -1140,11 +1140,11 @@ test_that("a fit whose members are every configuration says so in its header", {
 
 test_that("every label fits its column with room before its value", {
 
-  labels <- c("Data", "Selection", "Configuration", "Checks", "Validation", "Search", "Members", "Ensemble",
+  labels <- c("Data", "Selection", "Configured", "Checks", "Validation", "Search", "Members", "Ensemble",
               "Intervals", "Log")
 
   expect_true(all(nchar(labels) + 2L <= PRINT_LABEL_WIDTH))
-  expect_true(printed_field("Configuration", "6 configurations: cubist, rf; 3 transformations, 1 preprocessing, 1 feature selection") %in%
+  expect_true(printed_field("Configured", "6 configurations: cubist, rf; 3 transformations, 1 preprocessing, 1 feature selection") %in%
                 format(print_stages()$configured, width = Inf))
 
 })
@@ -1212,7 +1212,7 @@ test_that("print(width = ) sets the width, and Inf wraps nothing", {
   expect_true(all(cli::ansi_nchar(narrow, type = "width") <= 50))
   expect_identical(cli::ansi_nchar(narrow[1], type = "width"), 50L)
   expect_gt(length(narrow), length(wide))
-  expect_length(grep("^Configuration ", wide), 1)
+  expect_length(grep("^Configured ", wide), 1)
   expect_false(any(startsWith(wide, strrep(" ", PRINT_LABEL_WIDTH))))
 
 })

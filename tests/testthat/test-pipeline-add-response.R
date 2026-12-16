@@ -1138,7 +1138,7 @@ test_that("print.horizons_data shows response info after add_response()", {
 
   ## Act -------------------------------------------------------------------
 
-  output <- capture.output(print(result, width = Inf))
+  output <- capture.output(print(result))
 
   ## Assert ----------------------------------------------------------------
 
