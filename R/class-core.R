@@ -3859,45 +3859,19 @@ print_horizons_legacy <- function(x) {
 }
 
 
-#' Summary method for horizons_data objects
+#' summary() of an evaluated, fitted or ensembled object, as it was
 #'
 #' @description
-#' Displays a comprehensive, detailed summary of a horizons_data object. Shows
-#' data characteristics, configuration status, every row of the log, and
-#' pipeline state. Designed for scientists who want to see the complete
-#' picture.
+#' The tree summary() printed before its sections were built from facts
+#' (R/class-print.R). [summary.horizons_data()] calls it for an object with
+#' results until the evaluated, fitted and ensembled sections are built
+#' there too.
 #'
-#' @details
-#' The summary output provides significantly more detail than `print()`:
-#'
-#' - **Data section**: Sample ID preview, wavenumber range and step size,
-#'   response names, outcome variable, memory footprint
-#' - **Selection section**: Scope and groups, properties, k, pool size, rows
-#'   drawn per property, similarity space and metric, twins excluded, and any
-#'   rows removed since the draw (present only for objects from
-#'   `select_training()`)
-#' - **Configuration section**: Tuning parameter defaults, config count, and
-#'   the outcome range when it is not the default `c(0, Inf)`
-#' - **Validation section**: Whether validation has run, pass/fail status
-#' - **Evaluation section**: The configurations' outcomes and the rank
-#'   metric, then the best configuration with its model, its cross-validated
-#'   value of the rank metric (which ranked it) beside its held-out test
-#'   value, as `print()` shows them, and its other test metrics
-#' - **Log section**: Every row of the log, in order: when its call ran, the
-#'   verb, for a warning its topic, and the message. The data verbs' notes
-#'   record how the object was made, from the source onward
-#' - **Pipeline status**: Current stage and next step guidance, noting when
-#'   the rows were drawn from a pool
-#'
-#' Uses tree-style formatting consistent with the rest of the package.
-#'
-#' @param object `horizons_data`. The object to summarize.
-#' @param ... Additional arguments (ignored, for S3 compatibility).
-#'
-#' @return `horizons_data`. The input object, returned invisibly.
-#'
-#' @export
-summary.horizons_data <- function(object, ...) {
+#' @param object A horizons object with `evaluation$results`.
+#' @return `object`, invisibly; prints the tree.
+#' @keywords internal
+#' @noRd
+summary_horizons_legacy <- function(object) {
 
   x <- object
 

@@ -53,14 +53,6 @@ to_d13c <- function(soc) -22 + 3 * (soc - 2)
 ## split the phrases the tests look for.
 flat_message <- function(e) gsub("\\s+", " ", conditionMessage(e))
 
-## summary() prints the table's size in memory, which changes between R
-## versions. The snapshot keeps the line and replaces its value.
-scrub_memory <- function(lines) {
-
-  sub("(Memory:) [0-9.]+ (bytes|Kb|Mb|Gb)$", "\\1 <size>", lines)
-
-}
-
 
 ## ---------------------------------------------------------------------------
 ## Fitted fixtures, built once on first use (helper-memo.R)
@@ -652,7 +644,7 @@ describe("a d13C-like outcome with outcome_range = c(-Inf, Inf)", {
         summary(cfg)
         summary(plain)
       },
-      transform = scrub_memory
+      transform = scrub_summary
     )
 
   })

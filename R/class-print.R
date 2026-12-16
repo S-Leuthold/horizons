@@ -801,7 +801,8 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' @return `print()` returns `x`, invisibly. `format()` returns a character
 #'   vector, one element per line.
 #'
-#' @seealso [summary.horizons_data()]
+#' @seealso [summary.horizons_data()], which shows every section in full and
+#'   returns its facts as an object.
 #'
 #' @export
 print.horizons_data <- function(x, n = NULL, width = NULL, ...) {
@@ -823,6 +824,86 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
   if (!is.null(x$evaluation$results)) return(utils::capture.output(print_horizons_legacy(x)))
 
   format_facts(summary_facts(x), "print", n, width)
+
+}
+
+#' Summarize a horizons object
+#'
+#' @description
+#' `summary()` gathers every section `print()` shows, at full length, into an
+#' object of class `horizons_summary`; printing it shows each section in
+#' full. It reads the object as it stands and never refuses one.
+#'
+#' @details
+#' A `horizons_summary` is a list with one part per section, `NULL` where the
+#' object has no such slot:
+#'
+#' - `class`: the object's class, the most derived of `horizons_data`,
+#'   `horizons_eval`, `horizons_fit` and `horizons_ensemble`.
+#' - `data`: `n_samples`, `n_predictors`, `n_masked`, `range` (the axis's
+#'   highest and lowest wavenumber), `step` (its median spacing in cm-1),
+#'   `outcome`, `responses`, `first_ids` (the first three sample ids) and
+#'   `memory` (the analysis table's size).
+#' - `selection`: the record of a [select_training()] draw: `scope`,
+#'   `groups`, `properties`, `k`, `target_rows`, `target_source`,
+#'   `pool_rows`, `drawn`, `n_membership`, `space`, `metric`, `twins`,
+#'   `removed_suffix` and `rows_removed`, as text, "unknown" where the
+#'   record lacks one.
+#' - `configuration`: `n_configs`, `outcome`, `outcome_range`, the values of
+#'   each axis of the grid (`models`, `transformations`, `preprocessing`,
+#'   `feature_selection`) and `tuning` (`grid_size`, `bayesian_iter`,
+#'   `cv_folds`).
+#' - `checks`: [validate()]'s record: `passed`, `n_errors` and `n_warnings`
+#'   (the failed checks of each severity), `failed` (each failed check),
+#'   `checks` (the table of checks), `n_spectral`, `n_response` and
+#'   `n_removed` (outlier ids flagged and removed) and `response_trim`.
+#' - `log`: the object's log, as stored.
+#'
+#' Printed, the summary shows each section's `print()` line, then: the first
+#' sample ids, the axis's range to one decimal and its step, the responses
+#' and the table's size in memory under Data; every fact of a selection
+#' record; the outcome, its range when it is not the default, each axis's
+#' values and the tuning settings under Configured ("0 configurations" and
+#' the tuning defaults before [configure()]); the failed checks, the
+#' outliers and any response trim requested under Checks ("validate() not
+#' run" before it has); and every row of the log with the time its call ran.
+#'
+#' @param object A horizons object.
+#' @param x A `horizons_summary`.
+#' @param ... Not used.
+#'
+#' @return `summary()` returns a `horizons_summary`. Its `print()` method
+#'   returns it invisibly, and its `format()` method returns a character
+#'   vector, one element per line.
+#'
+#' @seealso [print.horizons_data()]
+#'
+#' @export
+summary.horizons_data <- function(object, ...) {
+
+  ## Until the evaluated, fitted and ensembled sections are built from the
+  ## same pairs, an object with results is summarized as it was before them.
+  if (!is.null(object$evaluation$results)) return(summary_horizons_legacy(object))
+
+  structure(summary_facts(object), class = "horizons_summary")
+
+}
+
+#' @rdname summary.horizons_data
+#' @export
+format.horizons_summary <- function(x, ...) {
+
+  format_facts(x, "summary", Inf, cli::console_width())
+
+}
+
+#' @rdname summary.horizons_data
+#' @export
+print.horizons_summary <- function(x, ...) {
+
+  cat(format(x, ...), sep = "\n")
+
+  invisible(x)
 
 }
 

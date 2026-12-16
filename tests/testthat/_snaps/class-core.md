@@ -20,68 +20,36 @@
       Data        4 samples, 3 predictors (4000 to 3996 cm-1), SOC
       Log         1 warning, 1 note; summary() for the full record
 
-# summary.horizons_data of an empty object shows the tuning defaults, an empty log and spectra() as the next step
+# summary.horizons_data of an empty object shows the tuning defaults, validate() not run and an empty log
 
     Code
       summary(obj)
     Output
-      ── horizons_data summary ───────────────────────────────────────────────────────
-      
-      Data
-         └─ (no data loaded)
-      
-      Configuration
-         ├─ Configs defined: 0
-         └─ Tuning defaults:
-               ├─ Grid size: 10
-               ├─ Bayesian iterations: 15
-               └─ CV folds: 5
-      
-      Validation
-         └─ Status: not run
-      
-      Log
-         └─ (empty)
-      
-      Pipeline Status
-         └─ Next step: spectra()
-      
-      ──────────────────────────────────────────────────────────────────────────────── 
+      -- horizons_data summary: empty ------------------------------------------------
+      Use spectra() to load data.
+      Configured  0 configurations
+                  tuning defaults: grid size 10, Bayesian iterations 15, CV folds 5
+      Checks      validate() not run
+      Log         (empty)
 
-# summary.horizons_data shows the data, configuration, validation and log blocks, and configure() as the next step
+# summary.horizons_data shows the data, configuration, checks and log sections
 
     Code
       summary(obj)
     Output
-      ── horizons_data summary ───────────────────────────────────────────────────────
-      
-      Data
-         ├─ Samples: 4
-         │     └─ First: SAMPLE_001, SAMPLE_002, SAMPLE_003, ...
-         ├─ Predictors: 3
-         │     ├─ Range: 4000–3996 cm⁻¹
-         │     └─ Step: 2 cm⁻¹
-         ├─ Outcome: SOC
-         └─ Memory: <size>
-      
-      Configuration
-         ├─ Configs defined: 0
-         └─ Tuning defaults:
-               ├─ Grid size: 10
-               ├─ Bayesian iterations: 15
-               └─ CV folds: 5
-      
-      Validation
-         └─ Status: not run
-      
-      Log
-         ├─ <time> spectra(): Read 1 OPUS file from 1 path: 4 scans and 3 predictors, with horizons <version>.
-         └─ <time> add_response() warning (coverage): 2 of 4 samples matched the source, so 2 have no response values.
-      
-      Pipeline Status
-         └─ Next step: configure()
-      
-      ──────────────────────────────────────────────────────────────────────────────── 
+      -- horizons_data summary: 4 samples --------------------------------------------
+      Data        4 samples, 3 predictors (4000 to 3996 cm-1), SOC
+                  sample ids: SAMPLE_001, SAMPLE_002, SAMPLE_003, ...
+                  range: 4000.0 to 3996.0 cm-1; step: 2.00 cm-1
+                  memory: <size>
+      Configured  0 configurations
+                  tuning defaults: grid size 10, Bayesian iterations 15, CV folds 5
+      Checks      validate() not run
+      Log         1 warning, 1 note
+                  <time> spectra(): Read 1 OPUS file from 1 path: 4
+                    scans and 3 predictors, with horizons <version>.
+                  <time> add_response() warning (coverage): 2 of 4
+                    samples matched the source, so 2 have no response values.
 
 # each class validator puts its findings in the condition, with the remedy
 
@@ -143,51 +111,29 @@
                   space: PCA 12 components, mahalanobis; twins: 0 flagged, 0 removed
       Log         0 warnings, 2 notes; summary() for the full record
 
-# summary.horizons_data mirrors the selection block and names it in the pipeline status
+# summary.horizons_data shows the selection record in full
 
     Code
       summary(obj)
     Output
-      ── horizons_data summary ───────────────────────────────────────────────────────
-      
-      Data
-         ├─ Samples: 12
-         │     └─ First: P001, P002, P003, ...
-         ├─ Predictors: 851
-         │     ├─ Range: 4000–600 cm⁻¹
-         │     └─ Step: 4 cm⁻¹
-         ├─ Responses: clay, oc
-         └─ Memory: <size>
-      
-      Selection
-         ├─ Scope: batch (2 groups)
-         ├─ Properties: clay, oc
-         ├─ k: 3
-         ├─ Targets: 4 rows (source: scans/T01.0 and 2 more)
-         ├─ Pool: 12 rows
-         │     ├─ Drawn per property: clay 12/12, oc 12/12
-         │     └─ Membership rows: 24
-         ├─ Space: PCA 12 components
-         │     └─ Metric: mahalanobis
-         └─ Twins excluded: 0 flagged, 0 removed
-      
-      Configuration
-         ├─ Configs defined: 0
-         └─ Tuning defaults:
-               ├─ Grid size: 10
-               ├─ Bayesian iterations: 15
-               └─ CV folds: 5
-      
-      Validation
-         └─ Status: not run
-      
-      Log
-         ├─ <time> spectra(): Read a data frame: 40 rows and 851 predictors, with horizons <version>.
-         └─ <time> add_response(): Joined clay and oc from a data frame on sample_id: 40 of 40 samples matched, with measured values per variable: clay 40, oc 20.
-      
-      Pipeline Status
-         ├─ Rows: drawn from a pool by select_training() (scope: batch)
-         └─ Next step: configure()
-      
-      ──────────────────────────────────────────────────────────────────────────────── 
+      -- horizons_data summary: 12 samples -------------------------------------------
+      Data        12 samples, 851 predictors (4000 to 600 cm-1), responses: clay, oc
+                  sample ids: P001, P002, P003, ...
+                  range: 4000.0 to 600.0 cm-1; step: 4.00 cm-1
+                  memory: <size>
+      Selection   batch scope (2 groups); properties: clay, oc; k = 3
+                  targets: 4 rows (source: scans/T01.0 and 2 more)
+                  pool: 12 rows, 24 membership rows
+                  drawn per property: clay 12/12, oc 12/12
+                  space: PCA 12 components, mahalanobis
+                  twins excluded: 0 flagged, 0 removed
+      Configured  0 configurations
+                  tuning defaults: grid size 10, Bayesian iterations 15, CV folds 5
+      Checks      validate() not run
+      Log         0 warnings, 2 notes
+                  <time> spectra(): Read a data frame: 40 rows and 851
+                    predictors, with horizons <version>.
+                  <time> add_response(): Joined clay and oc from a data
+                    frame on sample_id: 40 of 40 samples matched, with measured
+                    values per variable: clay 40, oc 20.
 

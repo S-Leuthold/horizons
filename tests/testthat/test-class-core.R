@@ -1383,19 +1383,8 @@ console_object <- function() {
 
 }
 
-## summary() prints the time each log row's call ran, the package version
-## spectra()'s note names and the table's size in memory, which change
-## between runs, releases and R versions. The snapshots keep each line and
-## replace its value. Each pattern matches the value's own form, so a value
-## printed in some other form fails the snapshot.
-scrub_summary <- function(lines) {
-
-  lines <- sub("^(\\s+(\u251c|\u2514)\u2500 )[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} ",
-               "\\1<time> ", lines)
-  lines <- sub("(with horizons) [0-9]+(\\.[0-9]+)+\\.$", "\\1 <version>.", lines)
-  sub("(Memory:) [0-9.]+ (bytes|Kb|Mb|Gb)$", "\\1 <size>", lines)
-
-}
+## summary()'s snapshots replace the values that change between runs with
+## scrub_summary() (helper-expectations.R).
 
 test_that("print.horizons_data shows the empty state and the spectra() hint, and an object with only a log as not empty", {
 
@@ -1429,7 +1418,7 @@ test_that("print() and summary() of an object without a log show no Log section,
 
   expect_true(any(grepl("^Data", printed)))
   expect_false(any(grepl("^Log", printed)))
-  expect_true(any(grepl("^Pipeline Status", summed)))
+  expect_true(any(grepl("^Data", summed)))
   expect_false(any(grepl("^Log", summed)))
 
 })
@@ -1443,8 +1432,8 @@ test_that("print() and summary() count the masked columns beside the predictors,
   summed  <- capture.output(summary(obj))
 
   expect_true(any(grepl("8 predictors (4000 to 3982 cm-1, 2 masked)", printed, fixed = TRUE)))
-  expect_true(any(grepl("Predictors: 8 (2 masked)", summed, fixed = TRUE)))
-  expect_true(any(grepl("Range: 4000–3982 cm⁻¹", summed, fixed = TRUE)))
+  expect_true(any(grepl("8 predictors (4000 to 3982 cm-1, 2 masked)", summed, fixed = TRUE)))
+  expect_true(any(grepl("range: 4000.0 to 3982.0 cm-1", summed, fixed = TRUE)))
 
 })
 
@@ -1459,8 +1448,7 @@ test_that("print() and summary() give the axis's range for wavenumbers named in 
   summed  <- capture.output(summary(obj))
 
   expect_true(any(grepl("3 predictors (4000 to 3996 cm-1)", printed, fixed = TRUE)))
-  expect_true(any(grepl("Range: 4000–3996 cm⁻¹", summed, fixed = TRUE)))
-  expect_true(any(grepl("Step: 2 cm⁻¹", summed, fixed = TRUE)))
+  expect_true(any(grepl("range: 4000.0 to 3996.0 cm-1; step: 2.00 cm-1", summed, fixed = TRUE)))
 
 })
 
@@ -1470,8 +1458,8 @@ test_that("summary() gives the axis's spacing, the median step, not the step bet
   obj <- make_axis_object(c(4000, seq(3996, 3900, by = -2)), n = 6L)
   out <- capture.output(summary(obj))
 
-  expect_true(any(grepl("Step: 2 cm⁻¹", out, fixed = TRUE)))
-  expect_false(any(grepl("Step: 4 cm⁻¹", out, fixed = TRUE)))
+  expect_true(any(grepl("step: 2.00 cm-1", out, fixed = TRUE)))
+  expect_false(any(grepl("step: 4.00 cm-1", out, fixed = TRUE)))
 
 })
 
@@ -1482,7 +1470,7 @@ test_that("summary.horizons_data shows no time for a log row without one, as on 
 
   out <- capture.output(summary(obj))
 
-  expect_true(any(out == "   \u251c\u2500 spectra(): Read 1 OPUS file from 1 path: 4 scans and 3 predictors, with horizons 0.12.0."))
+  expect_true(any(startsWith(out, "            spectra(): Read 1 OPUS file from 1 path")))
   expect_false(any(grepl("2026-10-21", out, fixed = TRUE)))
 
 })
@@ -1506,7 +1494,7 @@ test_that("print.horizons_data returns object invisibly", {
 ## summary.horizons_data() — Summary Method
 ## ---------------------------------------------------------------------------
 
-test_that("summary.horizons_data of an empty object shows the tuning defaults, an empty log and spectra() as the next step", {
+test_that("summary.horizons_data of an empty object shows the tuning defaults, validate() not run and an empty log", {
 
   obj <- new_horizons_data()
 
@@ -1514,7 +1502,7 @@ test_that("summary.horizons_data of an empty object shows the tuning defaults, a
 
 })
 
-test_that("summary.horizons_data returns object invisibly", {
+test_that("summary.horizons_data returns a horizons_summary, visibly", {
 
   ## Arrange
   obj <- new_horizons_data()
@@ -1523,12 +1511,12 @@ test_that("summary.horizons_data returns object invisibly", {
   result <- withVisible(summary(obj))
 
   ## Assert
-  expect_false(result$visible)
-  expect_identical(result$value, obj)
+  expect_true(result$visible)
+  expect_s3_class(result$value, "horizons_summary")
 
 })
 
-test_that("summary.horizons_data shows the data, configuration, validation and log blocks, and configure() as the next step", {
+test_that("summary.horizons_data shows the data, configuration, checks and log sections", {
 
   obj <- console_object()
 
@@ -1561,16 +1549,6 @@ next_step_line <- function(obj) {
   sub("^.*Next step: ", "", grep("Next step:", out, value = TRUE))
 
 }
-
-test_that("summary() suggests validate() only before evaluate()", {
-
-  configured <- make_eval_object(add_validation = FALSE)
-  validated  <- make_eval_object(add_validation = TRUE)
-
-  expect_identical(next_step_line(configured), "validate()")
-  expect_identical(next_step_line(validated), "evaluate()")
-
-})
 
 test_that("summary() gives an unvalidated evaluated or fitted object its next step", {
 
@@ -3408,7 +3386,7 @@ test_that("print.horizons_data survives a partially-formed selection record", {
 })
 
 
-test_that("summary.horizons_data mirrors the selection block and names it in the pipeline status", {
+test_that("summary.horizons_data shows the selection record in full", {
 
   obj <- make_selected_object()
 
@@ -3416,6 +3394,10 @@ test_that("summary.horizons_data mirrors the selection block and names it in the
   ## counts the rest
   paths <- c("scans/T01.0", "scans/T02.0", "scans/T03.0")
   obj$selection$targets$source <- paths
+
+  ## The log's messages wrap, so the version spectra()'s note names is fixed
+  ## here rather than scrubbed (scrub_summary())
+  obj$log$message <- sub("with horizons [0-9.]+[0-9]\\.$", "with horizons 0.12.0.", obj$log$message)
 
   expect_snapshot(summary(obj), transform = scrub_summary)
 
@@ -3433,7 +3415,7 @@ test_that("summary.horizons_data reports rows removed since the draw", {
   output <- capture.output(summary(out))
 
   ## Assert
-  expect_true(any(grepl("Rows removed since the draw: 2", output)))
+  expect_true(any(grepl("rows removed since the draw: 2", output, fixed = TRUE)))
 
 })
 

@@ -1,5 +1,5 @@
 ## ---------------------------------------------------------------------------
-## print() and format(): the sections of a data object
+## print(), format() and summary(): the sections of a data object
 ## ---------------------------------------------------------------------------
 
 ## The objects the snapshots print, built by hand so every value is fixed: a
@@ -81,27 +81,36 @@ LATER_LABELS <- c(data       = "^(Configured|Checks|Validation|Search|Members|En
 ## The snapshots
 ## ---------------------------------------------------------------------------
 
-test_that("print() of a data object shows its data and its log", {
+test_that("print() and summary() of a data object show its data and its log", {
 
   x <- print_stages()$data
 
-  expect_snapshot(print(x))
+  expect_snapshot({
+    print(x)
+    summary(x)
+  }, transform = scrub_summary)
 
 })
 
-test_that("print() of a configured object adds the configurations", {
+test_that("print() and summary() of a configured object add the configurations", {
 
   x <- print_stages()$configured
 
-  expect_snapshot(print(x))
+  expect_snapshot({
+    print(x)
+    summary(x)
+  }, transform = scrub_summary)
 
 })
 
-test_that("print() of a validated object adds validate()'s checks", {
+test_that("print() and summary() of a validated object add validate()'s checks", {
 
   x <- print_stages()$validated
 
-  expect_snapshot(print(x))
+  expect_snapshot({
+    print(x)
+    summary(x)
+  }, transform = scrub_summary)
 
 })
 
@@ -110,14 +119,19 @@ test_that("print() of a validated object adds validate()'s checks", {
 ## What the methods return
 ## ---------------------------------------------------------------------------
 
-test_that("print() returns its object invisibly", {
+test_that("print() returns its object invisibly, and summary() a horizons_summary that prints invisibly", {
 
   for (x in c(print_stages(), list(empty = new_horizons_data()))) {
 
     printed <- withr::with_output_sink(nullfile(), withVisible(print(x)))
+    s       <- summary(x)
+    shown   <- withr::with_output_sink(nullfile(), withVisible(print(s)))
 
     expect_false(printed$visible)
     expect_identical(printed$value, x)
+    expect_s3_class(s, "horizons_summary")
+    expect_false(shown$visible)
+    expect_identical(shown$value, s)
 
   }
 
@@ -132,6 +146,28 @@ test_that("format() returns the printed lines, one element per line", {
   expect_type(lines, "character")
   expect_false(any(grepl("\n", lines, fixed = TRUE)))
   expect_identical(utils::capture.output(print(x)), lines)
+  expect_identical(utils::capture.output(print(summary(x))), format(summary(x)))
+
+})
+
+test_that("summary() holds each section's facts, with the log and the checks as stored", {
+
+  x <- print_stages()$validated
+  s <- summary(x)
+
+  expect_named(s, c("class", "data", "selection", "configuration", "checks", "log"))
+  expect_identical(s$class, "horizons_data")
+  expect_null(s$selection)
+  expect_identical(s$log, x$log)
+  expect_identical(s$checks$checks, x$validation$checks)
+  expect_identical(s$data$n_samples, 4L)
+  expect_identical(s$data$range, c(4000, 3996))
+  expect_identical(s$data$outcome, "SOC")
+  expect_identical(s$data$responses, "POM_C")
+  expect_identical(s$configuration$n_configs, 6L)
+  expect_identical(s$configuration$models, c("cubist", "rf"))
+  expect_identical(c(s$checks$n_errors, s$checks$n_warnings), c(0L, 1L))
+  expect_identical(s$checks$n_spectral, 1L)
 
 })
 
@@ -150,10 +186,13 @@ test_that("each object prints no section of a later stage", {
 
   }
 
-  ## Nothing of validate() until it has run, and a selection only on an
-  ## object drawn from a pool
+  ## Nothing of validate() at print length until it has run; at summary
+  ## length it says it has not
   expect_false(any(grepl("validate()", format(stages$configured), fixed = TRUE)))
-  expect_false(any(grepl("^Selection", format(stages$validated))))
+  expect_true("Checks      validate() not run" %in% format(summary(stages$configured)))
+
+  ## A selection only on an object drawn from a pool
+  expect_false(any(grepl("^Selection", format(summary(stages$validated)))))
 
 })
 
@@ -166,7 +205,7 @@ test_that("an empty object prints its hint and nothing else", {
 
 })
 
-test_that("print() reads a malformed object without refusing it", {
+test_that("print() and summary() read a malformed object without refusing it", {
 
   x <- print_stages()$validated
 
@@ -185,6 +224,7 @@ test_that("print() reads a malformed object without refusing it", {
   gone$log           <- "not a table"
 
   expect_no_error(lines <- format(gone))
+  expect_no_error(format(summary(gone)))
   expect_false(any(grepl("^(Configured|Log) ", lines)))
 
 })
@@ -197,6 +237,7 @@ test_that("the Checks line says evaluate() would refuse when a check is an error
   x$validation$checks$severity[3] <- "ERROR"
 
   expect_true("Checks      validate(): 1 error, 1 warning; evaluate() would refuse" %in% format(x))
+  expect_true("            failed: Sample size (warning), Outcome variance (error)" %in% format(summary(x)))
 
 })
 
@@ -205,13 +246,13 @@ test_that("the Checks line says evaluate() would refuse when a check is an error
 ## Width, Unicode and the arguments
 ## ---------------------------------------------------------------------------
 
-test_that("print() draws in plain text where the console cannot show Unicode", {
+test_that("print() and summary() draw in plain text where the console cannot show Unicode", {
 
   testthat::local_reproducible_output(unicode = FALSE)
 
   for (x in print_stages()) {
 
-    lines <- format(x)
+    lines <- c(format(x), format(summary(x)))
 
     expect_true(all(!grepl("[^ -~]", lines)), info = paste(lines, collapse = "\n"))
 
@@ -229,7 +270,7 @@ test_that("print() draws Unicode where it can, and follows the console's width",
   lines <- format(x)
 
   expect_identical(cli::ansi_nchar(lines[1], type = "width"), 60L)
-  expect_true(all(cli::ansi_nchar(lines, type = "width") <= 60))
+  expect_true(all(cli::ansi_nchar(c(lines, format(summary(x))), type = "width") <= 60))
   expect_true(any(grepl("(4000–3996 cm⁻¹)", lines, fixed = TRUE)))
 
 })

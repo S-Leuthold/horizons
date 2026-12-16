@@ -63,5 +63,6 @@ cannot show Unicode the symbols fall back to plain text: "7480 to 615"
 for the range's dash, "cm-1", "R2" and "+/-".
 }
 \seealso{
-\code{\link[=summary.horizons_data]{summary.horizons_data()}}
+\code{\link[=summary.horizons_data]{summary.horizons_data()}}, which shows every section in full and
+returns its facts as an object.
 }

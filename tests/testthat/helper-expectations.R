@@ -196,3 +196,24 @@ expect_fits_nontrivial <- function(x) {
   invisible(act$val)
 
 }
+
+#' summary()'s lines with the values that change between runs replaced
+#'
+#' summary() prints the time each log row's call ran, the package version
+#' spectra()'s note names and the analysis table's size in memory, which
+#' change between runs, releases and R versions. A snapshot keeps each line
+#' and replaces its value. Each pattern matches the value's own form, so a
+#' value printed in some other form fails the snapshot. A log message long
+#' enough to wrap is wrapped where its real version falls, so a test whose
+#' message carries the package's version fixes it on the object first.
+#'
+#' @param lines Character: the printed lines.
+#'
+#' @return `lines`, with `<time>`, `<version>` and `<size>` in place.
+scrub_summary <- function(lines) {
+
+  lines <- sub("^( +)[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} ", "\\1<time> ", lines)
+  lines <- sub("(with horizons) [0-9]+(\\.[0-9]+)+\\.$", "\\1 <version>.", lines)
+  sub("(memory:) [0-9.]+ (bytes|Kb|Mb|Gb)$", "\\1 <size>", lines)
+
+}
