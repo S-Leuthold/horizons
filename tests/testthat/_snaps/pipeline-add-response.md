@@ -8,7 +8,7 @@
       x 0 of 3 samples matched on sample_id.
       i Horizons IDs: "S001", "S002", "S003".
       i Source IDs: "s001", "s002", "s003".
-      i This looks like a case mismatch: try `mutate(source, sample_id = tolower(sample_id))`.
+      i This looks like a case mismatch: try `mutate(source, sample_id = toupper(sample_id))`.
 
 # add_response() reports and records non-missing counts, not only key matches (#39)
 

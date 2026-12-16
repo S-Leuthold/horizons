@@ -40,9 +40,10 @@
 #' in `source` is refused; and a key repeated in `data` is refused within one
 #' configuration (a `predict(config = "all")` tibble holds each sample once
 #' per configuration, which is allowed). When no sample of `data` matches
-#' `source`, the call is refused. A `truth` column present in `data` as well
-#' as in `source` is refused, since which one is meant is not clear; so is a
-#' `group` column present in both.
+#' `source`, the call is refused, and the refusal says when a case or
+#' whitespace difference would match more samples, and how to fix it. A
+#' `truth` column present in `data` as well as in `source` is refused, since
+#' which one is meant is not clear; so is a `group` column present in both.
 #'
 #' **Configurations and groups.** When `data` has a `config_id` column, as
 #' `predict(config = "all")` returns, each configuration is scored on its own
@@ -229,30 +230,12 @@ score_predictions <- function(data,
 
     ## The key: add_response()'s checks, a key unique per configuration ------
     ### A predict(config = "all") tibble holds each sample once per
-    ### configuration, so the predictions' key is unique within each.
+    ### configuration, so the predictions' key is unique within each. The
+    ### checks end on add_response()'s refusal of a join that matches nothing.
 
     keys <- check_join_keys(data, measured, by,
                             labels = c(data = "prediction", source = "source"),
                             within = if ("config_id" %in% names(data)) "config_id")
-
-    ## No sample matched: nothing to score ------------------------------------
-
-    data_ids   <- unique(keys$data_key)
-    source_ids <- keys$source[[keys$by_source]]
-
-    if (!any(data_ids %in% source_ids)) {
-
-      d_preview <- paste0('"', utils::head(data_ids, 3), '"', collapse = ", ")
-      s_preview <- paste0('"', utils::head(source_ids, 3), '"', collapse = ", ")
-
-      abort_horizons(c(
-        "No sample in the prediction data matches the source.",
-        "x" = "0 of {length(data_ids)} samples matched on {.field {keys$by_data}}.",
-        "i" = "Prediction IDs: {d_preview}{if (length(data_ids) > 3) ', ...' else ''}.",
-        "i" = "Source IDs: {s_preview}{if (length(source_ids) > 3) ', ...' else ''}."
-      ), kind = "input")
-
-    }
 
     ## Join the measured values onto every prediction -------------------------
     ### NA keys were refused above; na_matches = "never" states the same rule.

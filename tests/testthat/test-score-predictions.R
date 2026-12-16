@@ -588,4 +588,33 @@ describe("score_predictions() - refusals", {
 
   })
 
+  it("says, as add_response() does, when a case or whitespace difference would match", {
+
+    ## The lab's ids are lower case and the predictions' upper case, so the
+    ## hint raises the source's case
+    lab <- score_lab()
+    lab$sample_id <- tolower(lab$sample_id)
+
+    err <- tryCatch(score_predictions(score_predicted(), truth = SOC, source = lab), error = identity)
+    expect_s3_class(err, "horizons_error_input")
+    expect_match(conditionMessage(err),
+                 "This looks like a case mismatch: try `mutate(source, sample_id = toupper(sample_id))`.",
+                 fixed = TRUE)
+
+    ## Stray spaces in the lab's ids, under a key the two tables name
+    ## differently
+    lab <- score_lab()
+    lab$sample_id <- paste0(" ", lab$sample_id)
+    names(lab)[names(lab) == "sample_id"] <- "Lab_ID"
+
+    err <- tryCatch(score_predictions(score_predicted(), truth = SOC, source = lab, by = c(sample_id = "Lab_ID")),
+                    error = identity)
+    expect_s3_class(err, "horizons_error_input")
+    expect_match(conditionMessage(err),
+                 "This looks like a whitespace issue: try `mutate(source, Lab_ID = trimws(Lab_ID))`.",
+                 fixed = TRUE)
+    expect_no_match(conditionMessage(err), "case mismatch", fixed = TRUE)
+
+  })
+
 })

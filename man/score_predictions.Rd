@@ -82,9 +82,10 @@ conversion (text against a number) are refused, naming both types; an
 in \code{source} is refused; and a key repeated in \code{data} is refused within one
 configuration (a \code{predict(config = "all")} tibble holds each sample once
 per configuration, which is allowed). When no sample of \code{data} matches
-\code{source}, the call is refused. A \code{truth} column present in \code{data} as well
-as in \code{source} is refused, since which one is meant is not clear; so is a
-\code{group} column present in both.
+\code{source}, the call is refused, and the refusal says when a case or
+whitespace difference would match more samples, and how to fix it. A
+\code{truth} column present in \code{data} as well as in \code{source} is refused, since
+which one is meant is not clear; so is a \code{group} column present in both.
 
 \strong{Configurations and groups.} When \code{data} has a \code{config_id} column, as
 \code{predict(config = "all")} returns, each configuration is scored on its own

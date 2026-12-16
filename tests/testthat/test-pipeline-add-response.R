@@ -527,13 +527,33 @@ test_that("add_response() detects case mismatch pattern", {
   ## Act & Assert — should mention case ------------------------------------
 
   ## The previews and the hint are bullets of the condition, and nothing is
-  ## printed beside it (#109)
+  ## printed beside it (#109). The source is lower case and the horizons ids
+  ## upper case, so the hint raises the source's case: lowering it, as the
+  ## hint once said whichever way the case differed, matches nothing.
   expect_silent(err <- tryCatch(add_response(hd, lab, variable = "SOC"), error = identity))
   expect_s3_class(err, "horizons_error_input")
-  expect_match(conditionMessage(err), "case mismatch: try `mutate(source, sample_id = tolower(sample_id))`",
+  expect_match(conditionMessage(err), "case mismatch: try `mutate(source, sample_id = toupper(sample_id))`",
                fixed = TRUE)
 
   expect_snapshot(add_response(hd, lab, variable = "SOC"), error = TRUE, cnd_class = TRUE)
+
+  ## The other way round, the hint lowers the source's case
+  hd_lower  <- make_test_hd(c("s001", "s002", "s003"))
+  lab_upper <- tibble::tibble(sample_id = c("S001", "S002", "S003"), SOC = c(1.0, 2.0, 3.0))
+
+  err <- tryCatch(add_response(hd_lower, lab_upper, variable = "SOC"), error = identity)
+  expect_match(conditionMessage(err), "case mismatch: try `mutate(source, sample_id = tolower(sample_id))`",
+               fixed = TRUE)
+
+  ## When neither change alone matches more, the hint names no change
+  hd_mixed  <- make_test_hd(c("Soil_A", "Soil_B", "Soil_C"))
+  lab_mixed <- tibble::tibble(sample_id = c("soil_A", "soil_B", "soil_C"), SOC = c(1.0, 2.0, 3.0))
+
+  err <- tryCatch(add_response(hd_mixed, lab_mixed, variable = "SOC"), error = identity)
+  expect_match(conditionMessage(err),
+               "This looks like a case mismatch: sample_id matches more samples with case ignored, so give the two keys the same case.",
+               fixed = TRUE)
+  expect_no_match(conditionMessage(err), "tolower|toupper")
 
 })
 
@@ -575,7 +595,7 @@ test_that("add_response() carries its low-match hints in the warning, and the tr
 
   expect_match(conditionMessage(w), "1 of 4 samples matched the source", fixed = TRUE)
   expect_match(conditionMessage(w),
-               "This looks like a case mismatch: try `mutate(source, sample_id = tolower(sample_id))`.",
+               "This looks like a case mismatch: try `mutate(source, sample_id = toupper(sample_id))`.",
                fixed = TRUE)
 
   ## The hints used to print above the header, as a block of their own; the

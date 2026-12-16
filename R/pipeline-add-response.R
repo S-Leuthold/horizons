@@ -229,7 +229,8 @@ add_response <- function(x,
   }
 
   ## 1.7-1.10 The key: one column on each side, read as the join reads it,
-  ## of types that join, with no NA and no repeat on either side ------------
+  ## of types that join, with no NA and no repeat on either side, matching at
+  ## least one sample ---------------------------------------------------------
   ## The door validator refuses duplicate sample_ids, with average() as the
   ## remedy, so a repeat on the horizons side is reached only by a meta key.
   ## The table's key is read for the join only; the object keeps its column
@@ -262,33 +263,8 @@ add_response <- function(x,
   n_unmatched  <- n_horizons - n_matched
   match_rate   <- n_matched / n_horizons
 
-  ## The case and whitespace hints, when either would match more samples ------
-
-  match_hints <- c(
-    if (sum(tolower(horizons_ids) %in% tolower(source_ids)) > n_matched) {
-      c("i" = "This looks like a case mismatch: try {.code mutate(source, {by_source} = tolower({by_source}))}.")
-    },
-    if (sum(trimws(horizons_ids) %in% trimws(source_ids)) > n_matched) {
-      c("i" = "This looks like a whitespace issue: try {.code mutate(source, {by_source} = trimws({by_source}))}.")
-    }
-  )
-
-  ## Zero matches: nothing to join ---------------------------------------------
-
-  if (n_matched == 0) {
-
-    h_preview <- paste0('"', utils::head(horizons_ids, 3), '"', collapse = ", ")
-    s_preview <- paste0('"', utils::head(source_ids, 3), '"', collapse = ", ")
-
-    abort_horizons(c(
-      "No sample in the horizons data matches the source.",
-      "x" = "0 of {n_horizons} samples matched on {.field {by_horizons}}.",
-      "i" = "Horizons IDs: {h_preview}{if (n_horizons > 3) ', ...' else ''}.",
-      "i" = "Source IDs: {s_preview}{if (length(source_ids) > 3) ', ...' else ''}.",
-      match_hints
-    ), kind = "input")
-
-  }
+  ## No match at all was refused with the key checks, with the case and
+  ## whitespace hints (keys$hints), which the under-half warning carries too.
 
   collector     <- log_open("add_response")
   unmatched_ids <- as.character(x$data$analysis$sample_id[!matched])
@@ -302,7 +278,7 @@ add_response <- function(x,
 
     log_warning(collector, "coverage", c(
       "{n_matched} of {n_horizons} samples matched the source, so {n_unmatched} {?has/have} no response values.",
-      match_hints
+      keys$hints
     ), ids = unmatched_ids)
 
   } else if (n_unmatched > 0) {
@@ -478,8 +454,11 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 #' common one, or have no common type with the other side's text at all.
 #' Then the two keys must join without a conversion, neither may hold an
 #' `NA`, and neither may repeat a value: the table's within each value of
-#' `within` when it is given. Each refusal is an input error naming the side
-#' by its label.
+#' `within` when it is given. Last, at least one of the table's keys must
+#' match the source's; the refusal carries the case and whitespace hints
+#' (`key_match_hints()`), which are returned for [add_response()]'s
+#' under-half warning. Each refusal is an input error naming the side by its
+#' label.
 #'
 #' @param data The table joined onto.
 #' @param source The table holding the values joined.
@@ -494,8 +473,9 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 #'   configuration.
 #' @param call The frame the refusals report: the verb's.
 #' @return List: `by_data` and `by_source`, the key's column on each side;
-#'   `data_key`, the table's key as the join reads it; and `source`, with
-#'   its key read so.
+#'   `data_key`, the table's key as the join reads it; `source`, with its
+#'   key read so; and `hints`, the case and whitespace hints, empty when
+#'   neither would match more samples.
 #' @keywords internal
 #' @noRd
 check_join_keys <- function(data,
@@ -679,6 +659,76 @@ check_join_keys <- function(data,
 
   }
 
-  list(by_data = by_data, by_source = by_source, data_key = data_key, source = source)
+  ## No sample matched: nothing to join ---------------------------------------
+  ## The case and whitespace hints ride on this refusal and on add_response()'s
+  ## under-half warning.
+
+  data_ids <- unique(data_key)
+  hints    <- key_match_hints(data_ids, source_key, by_source)
+
+  if (!any(data_ids %in% source_key)) {
+
+    data_title   <- tools::toTitleCase(data_label)
+    source_title <- tools::toTitleCase(source_label)
+    d_preview    <- paste0('"', utils::head(data_ids, 3), '"', collapse = ", ")
+    s_preview    <- paste0('"', utils::head(source_key, 3), '"', collapse = ", ")
+
+    abort_horizons(c(
+      "No sample in the {data_label} data matches the {source_label}.",
+      "x" = "0 of {length(data_ids)} samples matched on {.field {by_data}}.",
+      "i" = "{data_title} IDs: {d_preview}{if (length(data_ids) > 3) ', ...' else ''}.",
+      "i" = "{source_title} IDs: {s_preview}{if (length(source_key) > 3) ', ...' else ''}.",
+      hints
+    ), kind = "input", call = call)
+
+  }
+
+  list(by_data = by_data, by_source = by_source, data_key = data_key, source = source, hints = hints)
+
+}
+
+#' Say when a case or whitespace difference would match more samples
+#'
+#' @description
+#' The hints a join's no-match refusal and [add_response()]'s under-half
+#' warning carry. The case hint names the change to the source's key that
+#' matches more samples, `tolower()` or `toupper()`; when the keys match only
+#' with case ignored on both sides, it says so without naming either. The
+#' whitespace hint names `trimws()`.
+#'
+#' @param data_ids The table's keys, each once.
+#' @param source_ids The source's keys.
+#' @param by_source Character(1). The source's key column, as the hint names
+#'   it.
+#' @return A named character vector of `"i"` bullets, empty when neither
+#'   difference would match more samples. The column's name is written into
+#'   each bullet, with its braces doubled, so the bullets read the same in
+#'   whichever frame raises them.
+#' @keywords internal
+#' @noRd
+key_match_hints <- function(data_ids, source_ids, by_source) {
+
+  n_exact <- sum(data_ids %in% source_ids)
+  column  <- gsub("([{}])", "\\1\\1", by_source)
+
+  case_hint <- if (sum(tolower(data_ids) %in% tolower(source_ids)) > n_exact) {
+
+    n_lower <- sum(data_ids %in% tolower(source_ids))
+    n_upper <- sum(data_ids %in% toupper(source_ids))
+    change  <- if (n_lower >= n_upper) "tolower" else "toupper"
+
+    if (max(n_lower, n_upper) > n_exact) {
+      c("i" = paste0("This looks like a case mismatch: try {.code mutate(source, ", column, " = ", change, "(", column, "))}."))
+    } else {
+      c("i" = paste0("This looks like a case mismatch: {.field ", column, "} matches more samples with case ignored, so give the two keys the same case."))
+    }
+
+  }
+
+  whitespace_hint <- if (sum(trimws(data_ids) %in% trimws(source_ids)) > n_exact) {
+    c("i" = paste0("This looks like a whitespace issue: try {.code mutate(source, ", column, " = trimws(", column, "))}."))
+  }
+
+  c(case_hint, whitespace_hint)
 
 }
