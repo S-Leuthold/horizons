@@ -187,8 +187,11 @@ name:
 \code{"search_skipped"} (scored, its Bayesian search skipped because its best
 grid RPD fell below \code{prune_threshold}), \code{"failed"} (see "Failed
 configurations") or, on \code{\link[=fit]{fit()}}'s cold start, \code{"not_evaluated"}.
-\code{"success"} and \code{"search_skipped"} say only that the configuration ran
-and was scored, not how good its model is; its metrics say that.
+\code{"success"} says only that the configuration ran and was scored, not
+how good its model is: a configuration below \code{prune_threshold} is a
+success when there was no Bayesian search to skip. Its metrics say how
+good it is. \code{"search_skipped"} says, in addition, that its best grid
+RPD fell below the threshold.
 \item \code{metrics}: eighteen rows for each scored configuration, a
 cross-validated (\code{set} \code{"cv"}), a test-set (\code{"test"}) and a
 training-set (\code{"train"}) row for each metric (\code{.metric}, \code{.estimate}),

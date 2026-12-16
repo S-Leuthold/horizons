@@ -171,10 +171,13 @@ which leaves an out-of-domain row's prediction \code{NA}, the difference
 between the two counts is the rows \code{predict()} abstained on, when every
 row has a flag. The flag also falls on some samples that are like the
 training rows, at a rate set by the size of \code{\link[=fit]{fit()}}'s calibration set:
-about 1\% from a calibration set of 99 rows or more, and about one in
-\code{n + 1} from a smaller one of \code{n} rows, 3\% at the default minimum of 30
-(see \code{.ad_flag} in \code{\link[=predict]{predict()}}). A share near that rate is what samples
-like the training rows give.
+on average one in \code{m + 1} of them for a calibration set of \code{m} rows, up
+to 198 (3\% at the default minimum of 30), and at most 1\% from 99 rows
+on (see
+\code{.ad_flag} in \link[=predict.horizons_fit]{predict()}). For one fit the rate
+varies around that average, widely when the calibration set is small,
+so a share a few times the average is not on its own evidence that the
+samples are unlike the training rows.
 }
 }
 \examples{

@@ -107,13 +107,15 @@ NULL
 #'       `.ad_distance` is. `OOD` means farther than the cutoff [fit()] set
 #'       from its held-out calibration rows (the 0.99 quantile of their
 #'       distances), so it also flags some samples that are like the
-#'       training rows: about 1% of them when the calibration set had 99
-#'       rows or more. With `n` rows, fewer than 99, the cutoff is the
-#'       largest calibration distance and about one in `n + 1` is flagged:
-#'       3% at 30 rows, the fewest `fit()` calibrates on by default
-#'       (`control_horizons(min_calib_rows = )`). The calibration set is
-#'       about a fifth of the training part, so it reaches 99 rows from about
-#'       500 training rows.}
+#'       training rows. With `m` calibration rows, up to 198, the cutoff is
+#'       the largest calibration distance and one in `m + 1` of them is
+#'       flagged on average: 3% at 30 rows, the fewest `fit()` calibrates on
+#'       by default (`control_horizons(min_calib_rows = )`), 1% at 99 and
+#'       0.5% at 198. From 199 rows the average is between 0.67% and 1%. The
+#'       calibration set is about a fifth of the training part. These are
+#'       averages over calibration draws: one fit's own rate varies around
+#'       them, widely when the calibration set is small (at 30 rows, one fit
+#'       in ten flags fewer than 0.35% and one in ten more than 7.4%).}
 #'   }
 #'
 #' @details

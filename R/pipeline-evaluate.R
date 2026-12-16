@@ -127,8 +127,11 @@
 #'   `"search_skipped"` (scored, its Bayesian search skipped because its best
 #'   grid RPD fell below `prune_threshold`), `"failed"` (see "Failed
 #'   configurations") or, on [fit()]'s cold start, `"not_evaluated"`.
-#'   `"success"` and `"search_skipped"` say only that the configuration ran
-#'   and was scored, not how good its model is; its metrics say that.
+#'   `"success"` says only that the configuration ran and was scored, not
+#'   how good its model is: a configuration below `prune_threshold` is a
+#'   success when there was no Bayesian search to skip. Its metrics say how
+#'   good it is. `"search_skipped"` says, in addition, that its best grid
+#'   RPD fell below the threshold.
 #' * `metrics`: eighteen rows for each scored configuration, a
 #'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
 #'   training-set (`"train"`) row for each metric (`.metric`, `.estimate`),
