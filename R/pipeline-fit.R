@@ -1522,12 +1522,36 @@ fit <- function(x,
   ## the members' own cross-validated value of the metric: the order
   ## show_best() lists them in and predict(config = ) numbers them by, which
   ## can differ from the order evaluate() ranked them in. With no member
-  ## holding a value, it is the first fitted. predictor_schema is the
-  ## training-axis predictor column set predict() validates new_data against
-  ## (no need to re-introspect a butchered recipe at predict time).
-  member_order     <- intersect(ranked_ids(tables, rank_metric), names(workflows_list))
-  best_config      <- if (length(member_order) > 0) member_order[1] else names(workflows_list)[1]
+  ## holding a value, it is the first in the evaluation's ranking
+  ## (default_member(), the rule the validator holds). predictor_schema is
+  ## the training-axis predictor column set predict() validates new_data
+  ## against (no need to re-introspect a butchered recipe at predict time).
+  best_config      <- default_member(tables, rank_metric, names(workflows_list))
+  member_ranked    <- length(intersect(ranked_ids(tables, rank_metric), names(workflows_list))) > 0
   predictor_schema <- role_map$variable[role_map$role == "predictor"]
+
+  ## A member the members' ranking leaves out (no cross-validated value of
+  ## the metric on fit()'s folds) is said once, as the candidates' ranking
+  ## says its own; and when none ranks, that predict()'s default was chosen
+  ## on no metric. A cold start ranked nothing to begin with.
+  if (!cold_start) {
+
+    member_rows <- ranking_candidates(ranking_frame(tables, rank_metric))$rows
+
+    log_unranked(collector, member_rows, rank_configs_by_cv(member_rows, rank_metric), rank_metric, noun = "member")
+
+    if (!member_ranked) {
+
+      label <- metric_label(rank_metric)
+
+      log_warning(collector, "quality", c(
+        "No member has a cross-validated {label}, so none is ranked, and {.fn predict} uses {.val {best_config}}, the first member in the evaluation's ranking.",
+        "i" = "{.arg config} reaches the members by their ids; {.fn fit} with another {.arg metric} ranks them by it."
+      ), ids = best_config)
+
+    }
+
+  }
 
   ## Did the training rows come from select_training()? If so the calibration
   ## split below was drawn from rows chosen for proximity to the targets, so
@@ -1660,13 +1684,22 @@ fit <- function(x,
     ## The test RPD of models$best_config, the member selected on its own
     ## cross-validated value and predict()'s default. The best test RPD
     ## across members would be a best-of-N on the held-out rows, and could
-    ## name a different member. A cold start selected nothing.
+    ## name a different member. When no member ranks, it was chosen on no
+    ## metric, and the line says so rather than "CV-selected".
     if (!is.na(best_config)) {
 
       best_rpd <- unname(metric_values(tables, "test", "rpd")[best_config])
 
+      chosen <- if (cold_start) {
+        "Cold-started: "
+      } else if (member_ranked) {
+        "CV-selected: "
+      } else {
+        paste0("Default, as no member has a CV ", metric_label(rank_metric), ": ")
+      }
+
       cat(paste0(
-        "\u2502  \u251C\u2500 ", if (cold_start) "Cold-started: " else "CV-selected: ",
+        "\u2502  \u251C\u2500 ", chosen,
         best_config,
         " (test RPD ", round(best_rpd, 2), ")\n"
       ))

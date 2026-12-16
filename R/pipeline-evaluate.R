@@ -3724,29 +3724,58 @@ ranked_ids <- function(tables, metric) {
 
 }
 
+#' The member predict() uses by default
+#'
+#' @description
+#' The one rule for `models$best_config`, which [fit()] writes and the fit
+#' validator holds: the first fitted member by the members' own
+#' cross-validated value of `metric` ([ranked_ids()], the first row of
+#' [show_best()][evaluation_accessors]), or, when no member has a value,
+#' the first of `members`, the order `fit()` holds them in (the
+#' evaluation's ranking).
+#'
+#' @param tables The members' results tables: `x$models`.
+#' @param metric Bare metric name: `models$metric`.
+#' @param members Character. The fitted members, in the order `fit()` holds
+#'   them.
+#' @return Character(1); `NA` when `members` is empty.
+#' @keywords internal
+#' @noRd
+default_member <- function(tables, metric, members) {
+
+  ranked <- intersect(ranked_ids(tables, metric), members)
+
+  if (length(ranked) > 0) ranked[1] else members[1]
+
+}
+
 #' Record the configurations a ranking left out
 #'
 #' @description
 #' The one record of [rank_configs_by_cv()]'s left-out configurations, which
-#' `evaluate()` and `fit()` both write: a `skipped` warning naming them,
-#' raised at the verb's end.
+#' `evaluate()` and `fit()` both write, for the candidates and for the
+#' members: a `skipped` warning naming them, raised at the verb's end.
 #'
 #' @param collector The verb's collector, from `log_open()`.
 #' @param candidates The rows that were ranked.
 #' @param ranked What [rank_configs_by_cv()] returned for them.
 #' @param metric Bare metric name.
+#' @param noun Character(1). What a row is: `"configuration"` or
+#'   `"member"`.
 #' @return The ids left out, invisibly.
 #' @keywords internal
 #' @noRd
-log_unranked <- function(collector, candidates, ranked, metric) {
+log_unranked <- function(collector, candidates, ranked, metric, noun = "configuration") {
 
   label    <- metric_label(metric)
   unranked <- setdiff(candidates$config_id, ranked$config_id)
+  n        <- length(unranked)
+  rows     <- if (n == 1) noun else paste0(noun, "s")
 
-  if (length(unranked) > 0) {
+  if (n > 0) {
 
     log_warning(collector, "skipped", c(
-      "{length(unranked)} configuration{?s} left out of the ranking, with no cross-validated {label}.",
+      "{n} {rows} left out of the ranking, with no cross-validated {label}.",
       "i" = "Left out: {.val {unranked}}."
     ), ids = unranked)
 

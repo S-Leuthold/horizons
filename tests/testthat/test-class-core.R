@@ -2940,6 +2940,42 @@ test_that("validate_horizons_fit rejects a best_config not among workflows", {
 
 })
 
+test_that("validate_horizons_fit refuses a best_config that is not the first by the members' own CV, as a fit made before that rule holds", {
+
+  ## The stored fixture's two rankings disagree (fixtures/README.md): a fit
+  ## made before the rule kept the evaluation's first as its default
+  fx  <- ens_fitted()
+  old <- fx
+  old$models$best_config <- fx$evaluation$best_config
+
+  expect_true(old$models$best_config %in% names(old$models$workflows))
+  expect_false(identical(old$models$best_config, show_best(fx, n = 1)$config_id))
+
+  err <- expect_error(validate_horizons_fit(old), class = "horizons_error_validation")
+  msg <- gsub("\\s+", " ", conditionMessage(err))
+
+  expect_match(msg, paste0("best_config (", fx$evaluation$best_config, ") is not the member `predict()` uses by default, ",
+                           show_best(fx, n = 1)$config_id, ": the first by the members' own cross-validated RMSE"),
+               fixed = TRUE)
+  expect_match(msg, FIT_REMEDY, fixed = TRUE)
+
+  ## predict() refuses it rather than serve the evaluation's first
+  expect_error(predict(old, ens_test_set(), interval = FALSE), class = "horizons_error_validation")
+
+  ## With no member holding a value of the metric, the default is the
+  ## first workflow, and no other
+  none <- fx
+  none$models <- set_cv_value(none$models, "rmse", NA_real_)
+  none$models$best_config <- names(none$models$workflows)[1]
+
+  expect_no_error(validate_horizons_fit(none))
+
+  none$models$best_config <- names(none$models$workflows)[2]
+
+  expect_error(validate_horizons_fit(none), class = "horizons_error_validation")
+
+})
+
 test_that("each class validator puts its findings in the condition, with the remedy", {
 
   ## Two findings each, so both branch glyphs show

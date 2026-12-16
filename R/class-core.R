@@ -2778,8 +2778,11 @@ response_bound_findings <- function(rb, rng) {
 #' 3. **best_config**: a length-1 character that is one of the workflow keys:
 #'    the member [predict()] uses by default, which [fit()] sets to the first
 #'    by the members' own cross-validated value of `metric` (the first row of
-#'    [show_best()][evaluation_accessors]), or to the first member fitted when
-#'    none has a value.
+#'    [show_best()][evaluation_accessors]), or to the first workflow, the
+#'    first in the evaluation's ranking, when none has a value. Once the
+#'    results tables hold, `best_config` must be that member
+#'    (`default_member()`): a fit made before the rule, whose `best_config`
+#'    is the evaluation's first member, is refused with the remedy.
 #' 4. **metric**: a length-1 character naming one of the metrics of
 #'    `METRICS`: the one the members were ranked, and re-tuned, by.
 #' 5. **predictor_schema**: a non-empty character vector (the training-axis
@@ -2999,9 +3002,34 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   outcome_col <- x$data$role_map$variable[x$data$role_map$role %in% "outcome"]
 
-  errors <- c(errors, table_findings(md, config_ids = x$config$configs$config_id,
-                                     outcome = if (length(outcome_col) == 1L) outcome_col,
-                                     slot = "models"))
+  table_errors <- table_findings(md, config_ids = x$config$configs$config_id,
+                                 outcome = if (length(outcome_col) == 1L) outcome_col,
+                                 slot = "models")
+  errors <- c(errors, table_errors)
+
+  ## best_config is the member predict() uses by default, by the rule fit()
+  ## writes it with (default_member()): the first by the members' own
+  ## cross-validated metric, the first row show_best() lists and rank 1, or
+  ## the first workflow when none ranks. A fit made before that rule, or a
+  ## best_config set by hand, names another member, and predict()'s default
+  ## would differ from rank 1. Read once the tables the ranking reads hold.
+  rm_valid <- is.character(md[["metric"]]) && length(md[["metric"]]) == 1 && isTRUE(md[["metric"]] %in% names(METRICS))
+  bc_valid <- is.character(bc) && length(bc) == 1 && !is.na(bc) && wf_valid && bc %in% wf_keys
+
+  if (bc_valid && rm_valid && length(table_errors) == 0) {
+
+    expected <- default_member(md, md[["metric"]], wf_keys)
+
+    if (!identical(bc, expected)) {
+
+      label  <- metric_label(md[["metric"]])
+      errors <- c(errors, cli::format_inline(
+        "{.field best_config} ({bc}) is not the member {.fn predict} uses by default, {expected}: the first by the members' own cross-validated {label}, or the first workflow when none has one"
+      ))
+
+    }
+
+  }
 
   ## Every fitted workflow is a member that succeeded, which is what
   ## gather_members() and predict() take it for
