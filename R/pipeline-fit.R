@@ -162,7 +162,8 @@
 #' * `results`: one row per member, with its `status` (`"success"`, or
 #'   `"failed"`: see "Members that fail"), its CV-above-test check
 #'   (`cv_above_test` and `cv_above_test_reason`; see Value) and
-#'   `runtime_secs`.
+#'   `runtime_secs`. `"success"` says only that the member was fitted and
+#'   scored, not how good its model is; its metrics say that.
 #' * `metrics`: eighteen rows for each member that succeeded, a
 #'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
 #'   training-set (`"train"`) row for each metric, and none for one that
@@ -492,6 +493,11 @@
 #'     member's is `NA` too.
 #'
 #'   The check reads RPD whatever `metric` ranks by.
+#'
+#' @seealso [show_best()][evaluation_accessors] and
+#'   [collect_metrics()][evaluation_accessors], which read the members'
+#'   results tables; [print()][print.horizons_data()] and
+#'   [summary()][summary.horizons_data()], which show them.
 #'
 #' @export
 fit <- function(x,

@@ -38,6 +38,17 @@
 #' - **WARNING**: Noteworthy. Does not affect `passed`.
 #' - **INFO**: Descriptive/detection results. Does not affect `passed`.
 #'
+#' **The report's status line:** "Status: FAILED" when an ERROR check
+#' failed, so [evaluate()] and [fit()] would refuse the object as it stands;
+#' "Status: PASSED with warnings" when none did and a WARNING check failed;
+#' "Status: PASSED" when no ERROR or WARNING check failed. PASSED says only
+#' that none of the ERROR checks failed. It says nothing about how good the
+#' data are or how well models will fit them, and a training part can still
+#' be refused once rows leave it after the split (see **The rows counted**
+#' above). `validation$passed` records the same verdict, `FALSE` for FAILED;
+#' [print()][print.horizons_data()] and [summary()][summary.horizons_data()]
+#' show the failed checks counted by severity rather than the verdict.
+#'
 #' **Outlier detection:**
 #'
 #' Spectral outliers are detected via Mahalanobis distance on PCA scores
@@ -120,8 +131,9 @@
 #'   `getOption("horizons.verbose", TRUE)`, as every verb's.
 #'
 #' @return `horizons_data`. Same object with `validation` section populated:
-#'   - `validation$passed`: `TRUE` if no ERROR checks failed. A record of
-#'     this report; no modeling verb reads it
+#'   - `validation$passed`: `TRUE` if no ERROR checks failed (the report's
+#'     PASSED; see Details). A record of this
+#'     report; no modeling verb reads it
 #'   - `validation$checks`: tibble of check results
 #'   - `validation$outliers`: the ids this call flagged (`spectral_ids`,
 #'     and `response_ids`, flagged on the whole table for information and

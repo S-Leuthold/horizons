@@ -161,6 +161,10 @@
 #' ens <- ensemble(fitted, compute_uq = FALSE)
 #' }
 #'
+#' @seealso [print()][print.horizons_data()] and
+#'   [summary()][summary.horizons_data()], which show the ensemble's test
+#'   readings beside its members'.
+#'
 #' @export
 ensemble <- function(x,
                      method     = "penalized",

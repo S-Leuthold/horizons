@@ -169,7 +169,12 @@ flag, and its \code{n} counts those rows. The other readings' \code{n} counts on
 the measured rows with a prediction, so under \code{abstain_ood = TRUE},
 which leaves an out-of-domain row's prediction \code{NA}, the difference
 between the two counts is the rows \code{predict()} abstained on, when every
-row has a flag.
+row has a flag. The flag also falls on some samples that are like the
+training rows, at a rate set by the size of \code{\link[=fit]{fit()}}'s calibration set:
+about 1\% from a calibration set of 99 rows or more, and about one in
+\code{n + 1} from a smaller one of \code{n} rows, 3\% at the default minimum of 30
+(see \code{.ad_flag} in \code{\link[=predict]{predict()}}). A share near that rate is what samples
+like the training rows give.
 }
 }
 \examples{

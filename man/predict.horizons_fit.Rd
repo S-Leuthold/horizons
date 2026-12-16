@@ -100,7 +100,16 @@ none, as under \code{config = "all"}, or where the AD could not be
 computed.}
 \item{.ad_flag}{Applicability-domain bin: \code{Q1}-\code{Q4} (within domain,
 increasing distance) or \code{OOD} (out-of-domain); present and \code{NA} as
-\code{.ad_distance} is.}
+\code{.ad_distance} is. \code{OOD} means farther than the cutoff \code{\link[=fit]{fit()}} set
+from its held-out calibration rows (the 0.99 quantile of their
+distances), so it also flags some samples that are like the
+training rows: about 1\% of them when the calibration set had 99
+rows or more. With \code{n} rows, fewer than 99, the cutoff is the
+largest calibration distance and about one in \code{n + 1} is flagged:
+3\% at 30 rows, the fewest \code{fit()} calibrates on by default
+(\code{control_horizons(min_calib_rows = )}). The calibration set is
+about a fifth of the training part, so it reaches 99 rows from about
+500 training rows.}
 }
 }
 \description{

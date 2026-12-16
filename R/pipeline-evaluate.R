@@ -127,6 +127,8 @@
 #'   `"search_skipped"` (scored, its Bayesian search skipped because its best
 #'   grid RPD fell below `prune_threshold`), `"failed"` (see "Failed
 #'   configurations") or, on [fit()]'s cold start, `"not_evaluated"`.
+#'   `"success"` and `"search_skipped"` say only that the configuration ran
+#'   and was scored, not how good its model is; its metrics say that.
 #' * `metrics`: eighteen rows for each scored configuration, a
 #'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
 #'   training-set (`"train"`) row for each metric (`.metric`, `.estimate`),
@@ -690,7 +692,9 @@
 #'   since both were built on the evaluation it replaces.
 #'
 #' @seealso [collect_metrics()][evaluation_accessors], [collect_notes()][evaluation_accessors]
-#'   and [show_best()][evaluation_accessors], which read the results tables.
+#'   and [show_best()][evaluation_accessors], which read the results tables;
+#'   [print()][print.horizons_data()] and [summary()][summary.horizons_data()],
+#'   which show them.
 #'
 #' @export
 evaluate <- function(x,

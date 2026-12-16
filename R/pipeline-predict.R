@@ -104,7 +104,16 @@ NULL
 #'       computed.}
 #'     \item{.ad_flag}{Applicability-domain bin: `Q1`-`Q4` (within domain,
 #'       increasing distance) or `OOD` (out-of-domain); present and `NA` as
-#'       `.ad_distance` is.}
+#'       `.ad_distance` is. `OOD` means farther than the cutoff [fit()] set
+#'       from its held-out calibration rows (the 0.99 quantile of their
+#'       distances), so it also flags some samples that are like the
+#'       training rows: about 1% of them when the calibration set had 99
+#'       rows or more. With `n` rows, fewer than 99, the cutoff is the
+#'       largest calibration distance and about one in `n + 1` is flagged:
+#'       3% at 30 rows, the fewest `fit()` calibrates on by default
+#'       (`control_horizons(min_calib_rows = )`). The calibration set is
+#'       about a fifth of the training part, so it reaches 99 rows from about
+#'       500 training rows.}
 #'   }
 #'
 #' @details
