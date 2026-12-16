@@ -1459,16 +1459,18 @@ check_selection_shape <- function(selection, sample_ids = NULL) {
 #'
 #' @details
 #' `print()` and `summary()` show the same facts at different depths, so
-#' they share this one renderer and cannot drift apart. `removed_suffix` is
-#' empty unless rows have left the object since the draw, in which case it
-#' names the count \u2014 the record describes a draw the object no longer
-#' matches exactly, and that should be visible.
+#' they share this one renderer and cannot drift apart. `rows_removed` is
+#' the rows that have left the object since the draw, 0 when none have (or
+#' the record does not hold a single count): the record describes a draw
+#' the object no longer matches exactly, and that should be visible.
 #'
 #' @param selection [List.] The record from `x$selection`.
 #'
-#' @return [List.] Character fields: `scope`, `groups`, `k`, `target_rows`,
+#' @return [List.] Character fields: `scope`, `groups`, `k` (the phrase as
+#'   printed: "k = 50", or "k per property: clay 3, oc 5"), `target_rows`,
 #'   `target_source`, `pool_rows`, `drawn`, `space`, `metric`, `twins`,
-#'   `removed_suffix`, `properties`, `n_membership`.
+#'   `properties`; `n_membership`, the membership table's rows (an integer)
+#'   or "unknown"; and `rows_removed`, a number.
 #'
 #' @seealso [print.horizons_data()], [summary.horizons_data()]
 #' @noRd
@@ -1499,15 +1501,15 @@ describe_selection <- function(selection) {
 
   k_str <- if (is.null(s$k) || !length(s$k)) {
 
-    "unknown"
+    "k = unknown"
 
   } else if (length(unique(s$k)) == 1L) {
 
-    as.character(s$k[[1]])
+    paste0("k = ", s$k[[1]])
 
   } else {
 
-    paste(paste0(names(s$k), " = ", s$k), collapse = ", ")
+    paste0("k per property: ", paste(paste(names(s$k), s$k), collapse = ", "))
 
   }
 
@@ -1555,13 +1557,9 @@ describe_selection <- function(selection) {
     } else {
       "unknown"
     },
-    removed_suffix = if (!is.null(removed) && length(removed) && removed > 0) {
-      paste0("; rows removed since the draw: ", removed)
-    } else {
-      ""
-    },
     properties     = or_unknown(s$properties),
-    n_membership   = if (is.data.frame(selection$membership)) nrow(selection$membership) else "unknown"
+    n_membership   = if (is.data.frame(selection$membership)) nrow(selection$membership) else "unknown",
+    rows_removed   = if (is.numeric(removed) && length(removed) == 1L && !is.na(removed)) removed else 0
   )
 
 }

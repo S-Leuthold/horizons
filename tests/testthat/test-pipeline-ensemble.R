@@ -2328,7 +2328,7 @@ describe("print() and summary() of an ensemble - its own intervals", {
   ## members', so the Ensemble section gives them a line of their own, with
   ## their measured coverage on the held-out test rows beside nominal,
   ## through the one formatter (its wording is tested with it)
-  line_of <- function(uq) paste0("Intervals   ", format_test_coverage(uq))
+  line_of <- function(uq) paste0(printed_field("Intervals", ""), format_test_coverage(uq))
 
   ## The first line after the Ensemble section's own lines
   after_ensemble <- function(lines) {
@@ -2352,8 +2352,8 @@ describe("print() and summary() of an ensemble - its own intervals", {
 
     ens0 <- ens_built("weighted", compute_uq = FALSE)
 
-    expect_identical(after_ensemble(format(ens0)), "Intervals   none")
-    expect_identical(after_ensemble(summary_lines(ens0)), "Intervals   none")
+    expect_identical(after_ensemble(format(ens0)), printed_field("Intervals", "none"))
+    expect_identical(after_ensemble(summary_lines(ens0)), printed_field("Intervals", "none"))
 
   })
 

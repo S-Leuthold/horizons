@@ -190,12 +190,12 @@ long_ids <- function(x) {
 }
 
 ## The labels a later stage prints, which an earlier one must not
-LATER_LABELS <- c(data       = "^(Configured|Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
+LATER_LABELS <- c(data       = "^(Configuration|Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   configured = "^(Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   validated  = "^(Validation|Search|Members|Ensemble|Intervals)( |,)",
-                  evaluated  = "^(Configured|Members|Ensemble|Intervals)( |,)",
-                  fitted     = "^(Configured|Search|Ensemble)( |,)",
-                  ensembled  = "^(Configured|Search)( |,)|^predict\\(\\) uses")
+                  evaluated  = "^(Configuration|Members|Ensemble|Intervals)( |,)",
+                  fitted     = "^(Configuration|Search|Ensemble)( |,)",
+                  ensembled  = "^(Configuration|Search)( |,)|^predict\\(\\) uses")
 
 ## Printed numbers equal the table's to the decimals printed
 expect_as_printed <- function(printed, values, digits) {
@@ -525,10 +525,14 @@ test_that("the numbers print() shows of an ensembled object are its tables'", {
   versus <- unlist(versus[lengths(versus) > 0])[-1]
 
   expect_as_printed(as.numeric(versus[1]), min(of(e$member_metrics, "rmse")), 3)
-  expect_as_printed(as.numeric(versus[2]), abs(e$improvement), 3)
   expect_identical(versus[3], if (e$improvement > 0) "better" else "worse")
 
-  expect_true(paste0("Intervals   ", format_test_coverage(e$uq)) %in% lines)
+  ## The gap is the difference of the two values as printed, so the line
+  ## adds up: on this ensemble the stored improvement alone rounds to 0.014,
+  ## and the printed readings differ by 0.015
+  expect_equal(as.numeric(versus[2]), abs(readings[1] - as.numeric(versus[1])), tolerance = 1e-9)
+
+  expect_true(paste0(printed_field("Intervals", ""), format_test_coverage(e$uq)) %in% lines)
 
   ## The members' rows: in the members' ranking, each with its weight, its CV
   ## value and its test value
@@ -566,15 +570,42 @@ test_that("the Ensemble lines say better, worse or the same, and leave out what 
 
   x <- ensembled_fixture()
 
-  expect_true("            best member 2.121, so the ensemble is 0.021 better" %in% format(x))
+  expect_true(printed_field("", "best member 2.121, so the ensemble is 0.021 better") %in% format(x))
   expect_true("Ensemble: 1 test prediction fell outside the response bound and was bound to prevent runaway metrics." %in%
                 format(x, width = Inf))
 
-  ## Level to the decimals shown
+  ## The same when the two print the same: the ensemble's reading beside the
+  ## best member's
+  best  <- min(x$ensemble$member_metrics$.estimate[x$ensemble$member_metrics$.metric == "rmse"])
   level <- x
-  level$ensemble$improvement <- 0.0004
+  level$ensemble$metrics$.estimate[level$ensemble$metrics$.metric == "rmse"] <- best - 0.0001
+  level$ensemble$improvement <- 0.0001
 
-  expect_true("            best member 2.121, the same as the ensemble" %in% format(level))
+  expect_true(printed_field("Ensemble", "test RMSE 2.121, R2 0.200, RPD 1.15") %in% format(level))
+  expect_true(printed_field("", "best member 2.121, the same as the ensemble") %in% format(level))
+
+  ## Values that straddle a rounding boundary: the comparison follows the
+  ## printed values, not the improvement rounded on its own
+  straddle <- function(ensemble, member) {
+    y  <- x
+    mm <- y$ensemble$member_metrics
+    at <- which(mm$.metric == "rmse" & mm$.estimate == best)
+    y$ensemble$member_metrics$.estimate[at] <- member
+    y$ensemble$metrics$.estimate[y$ensemble$metrics$.metric == "rmse"] <- ensemble
+    y$ensemble$improvement <- member - ensemble
+    format(y)
+  }
+
+  apart <- straddle(2.1204, 2.1206)
+
+  expect_true(printed_field("Ensemble", "test RMSE 2.120, R2 0.200, RPD 1.15") %in% apart)
+  expect_true(printed_field("", "best member 2.121, so the ensemble is 0.001 better") %in% apart)
+  expect_true(printed_field("", "best member 2.121, the same as the ensemble") %in% straddle(2.1206, 2.1214))
+
+  ## Worse: the sign of the improvement
+  worse <- straddle(2.1300, 2.1214)
+
+  expect_true(printed_field("", "best member 2.121, so the ensemble is 0.009 worse") %in% worse)
 
   ## Nothing to compare: the readings alone
   none <- x
@@ -582,18 +613,18 @@ test_that("the Ensemble lines say better, worse or the same, and leave out what 
   lines <- format(none)
 
   expect_false(any(grepl("best member", lines, fixed = TRUE)))
-  expect_true("Ensemble    test RMSE 2.100, R2 0.200, RPD 1.15" %in% lines)
+  expect_true(printed_field("Ensemble", "test RMSE 2.100, R2 0.200, RPD 1.15") %in% lines)
 
   ## Intervals not measured, or none
   unmeasured <- x
   unmeasured$ensemble$uq$test_coverage <- NA_real_
 
-  expect_true("Intervals   90% intervals, not measured on the test values" %in% format(unmeasured))
+  expect_true(printed_field("Intervals", "90% intervals, not measured on the test values") %in% format(unmeasured))
 
   x$ensemble$uq <- NULL
 
-  expect_true("Intervals   none" %in% format(x))
-  expect_true("Intervals   none" %in% format(summary(x)))
+  expect_true(printed_field("Intervals", "none") %in% format(x))
+  expect_true(printed_field("Intervals", "none") %in% format(summary(x)))
 
 })
 
@@ -601,32 +632,35 @@ test_that("the Search line counts what succeeded, had its search skipped and fai
 
   x <- evaluated_fixture()
 
-  expect_true("Search      9 succeeded, 0 failed; ranked by CV RMSE" %in% format(x))
+  expect_true(printed_field("Search", "9 succeeded, 0 failed; ranked by CV RMSE") %in% format(x))
+  expect_true("Configurations, ranked by CV RMSE" %in% format(x))
 
   ## Ranked by RPD: the header, the columns and the order follow it, and the
   ## test column RPD would repeat is RMSE
   by_rpd <- x
   by_rpd$evaluation$metric <- "rpd"
   lines  <- format(by_rpd)
-  table  <- lines[which(startsWith(lines, "Top 5")):(which(startsWith(lines, "Top 5")) + 5)]
+  at     <- which(lines == "Configurations, ranked by CV RPD")
+  table  <- lines[(at + 1):(at + 6)]
 
-  expect_true("Search      9 succeeded, 0 failed; ranked by CV RPD" %in% lines)
-  expect_match(table[1], "^Top 5 +CV RPD +Test RPD +Test RMSE$")
+  expect_true(printed_field("Search", "9 succeeded, 0 failed; ranked by CV RPD") %in% lines)
+  expect_length(at, 1L)
+  expect_match(table[1], "^ +CV RPD +Test RPD +Test RMSE$")
   expect_identical(vapply(printed_rows(table), `[[`, "", "id"), show_best(x, metric = "rpd")$config_id)
 
   ## Skipped and failed configurations are counted; a skip only when there is one
   x$evaluation$results$status[c(1, 2)] <- "search_skipped"
   x$evaluation$results$status[3]       <- "failed"
 
-  expect_true("Search      6 succeeded, 2 search skipped, 1 failed; ranked by CV RMSE" %in% format(x))
+  expect_true(printed_field("Search", "6 succeeded, 2 search skipped, 1 failed; ranked by CV RMSE") %in% format(x))
 
   ## Nothing ranked: no table, and where to look
   x$evaluation$results$status <- "failed"
   lines <- format(x)
 
-  expect_true("Search      0 succeeded, 9 failed; ranked by CV RMSE" %in% lines)
+  expect_true(printed_field("Search", "0 succeeded, 9 failed; ranked by CV RMSE") %in% lines)
   expect_true("No configuration has a CV RMSE; collect_notes(x)" %in% lines)
-  expect_false(any(startsWith(lines, "Top ")))
+  expect_false(any(startsWith(lines, "Configurations, ranked")))
 
 })
 
@@ -648,7 +682,7 @@ test_that("print() shows the top five configurations unless n says, and names th
 
   expect_true(all(cli::ansi_nchar(narrow, type = "width") <= 50))
   expect_true("Not shown: Test RMSE, Test RPD; collect_metrics(x)" %in% narrow)
-  expect_match(narrow[startsWith(narrow, "Top 5")], "^Top 5 +CV RMSE$")
+  expect_match(narrow[which(narrow == "Configurations, ranked by CV RMSE") + 1], "^ +CV RMSE$")
 
 })
 
@@ -709,14 +743,14 @@ test_that("the Intervals line names the member predict() uses, and the members w
   x     <- flagged_fixture()
   lines <- format(x, width = Inf)
 
-  expect_true(paste0("Intervals   member 1: ", format_test_coverage(x$models$uq[[x$models$best_config]])) %in% lines)
+  expect_true(paste0(printed_field("Intervals", "member 1: "), format_test_coverage(x$models$uq[[x$models$best_config]])) %in% lines)
 
   ## The second member's bundle gone: the members without intervals named
   x$models$uq <- x$models$uq[x$models$best_config]
   lines <- format(x, width = Inf)
   at    <- which(startsWith(lines, "Intervals"))
 
-  expect_identical(lines[at + 1], "            member 2 has no intervals")
+  expect_identical(lines[at + 1], printed_field("", "member 2 has no intervals"))
 
   ## Sam's wording, on the numbers it was drawn from
   expect_identical(format_test_coverage(list(level_default = 0.9, test_coverage = 11 / 12, n_test = 12L,
@@ -761,7 +795,7 @@ test_that("each object prints no section of a later stage", {
   ## Nothing of validate() at print length until it has run; at summary
   ## length it says it has not
   expect_false(any(grepl("validate()", format(stages$configured), fixed = TRUE)))
-  expect_true("Checks      validate() not run" %in% format(summary(stages$configured)))
+  expect_true(printed_field("Checks", "validate() not run") %in% format(summary(stages$configured)))
 
   ## A selection only on an object drawn from a pool
   expect_false(any(grepl("^Selection", format(summary(stages$validated)))))
@@ -784,10 +818,10 @@ test_that("print() and summary() read a malformed object without refusing it", {
   ## A record set by hand without its table: the errors from passed alone
   no_table <- x
   no_table$validation$checks <- NULL
-  expect_true("Checks      validate(): 0 errors" %in% format(no_table))
+  expect_true(printed_field("Checks", "validate(): 0 errors") %in% format(no_table))
 
   no_table$validation$passed <- FALSE
-  expect_true("Checks      validate(): 1 or more errors; evaluate() would refuse" %in% format(no_table))
+  expect_true(printed_field("Checks", "validate(): 1 or more errors; evaluate() would refuse") %in% format(no_table))
 
   ## No config slot, no role map, a log that is not a table
   gone <- x
@@ -797,7 +831,7 @@ test_that("print() and summary() read a malformed object without refusing it", {
 
   expect_no_error(lines <- format(gone))
   expect_no_error(format(summary(gone)))
-  expect_false(any(grepl("^(Configured|Log) ", lines)))
+  expect_false(any(grepl("^(Configuration|Log) ", lines)))
 
   ## An evaluation whose tables cannot be read, or that names no best
   ## configuration: the counts, and no table
@@ -806,8 +840,8 @@ test_that("print() and summary() read a malformed object without refusing it", {
 
   expect_no_error(lines <- format(ev))
   expect_no_error(format(summary(ev)))
-  expect_true("Search      9 succeeded, 0 failed; ranked by CV RMSE" %in% lines)
-  expect_false(any(startsWith(lines, "Top ")))
+  expect_true(printed_field("Search", "9 succeeded, 0 failed; ranked by CV RMSE") %in% lines)
+  expect_false(any(startsWith(lines, "Configurations, ranked")))
   expect_null(summary(ev)$evaluation$metrics)
 
   ev <- evaluated_fixture()
@@ -816,10 +850,11 @@ test_that("print() and summary() read a malformed object without refusing it", {
   ev$config$tuning          <- NULL
 
   expect_no_error(lines <- format(ev))
-  expect_true("Validation  test set of NA samples (random split);" %in% lines)
+  expect_true(printed_field("Validation", "test set of NA samples (random split);") %in% lines)
 
   ## An ensemble slot whose tables cannot be read, whose bundle is not one,
-  ## or whose members' slot is gone: its readings as NA, and no table
+  ## or whose members' slot is gone: no readings to show, so no section, as
+  ## the Members section shows no table without its tables
   ens <- ensembled_fixture()
   ens$ensemble$weights        <- "not a table"
   ens$ensemble$member_metrics <- tibble::tibble(.metric = "rmse")
@@ -827,10 +862,9 @@ test_that("print() and summary() read a malformed object without refusing it", {
   ens$ensemble$uq             <- "not a bundle"
 
   expect_no_error(lines <- format(ens))
-  expect_no_error(format(summary(ens)))
+  expect_no_error(summed <- format(summary(ens)))
   expect_match(lines[1], "horizons_ensemble: weighted", fixed = TRUE)
-  expect_true("Ensemble    test RMSE NA, R2 NA, RPD NA" %in% lines)
-  expect_true("Intervals   none" %in% lines)
+  expect_false(any(startsWith(c(lines, summed), "Ensemble ")))
 
   ens$models <- NULL
 
@@ -847,8 +881,281 @@ test_that("the Checks line says evaluate() would refuse when a check is an error
   x$validation$checks$status[3]   <- "fail"
   x$validation$checks$severity[3] <- "ERROR"
 
-  expect_true("Checks      validate(): 1 error, 1 warning; evaluate() would refuse" %in% format(x))
-  expect_true("            failed: Sample size (warning), Outcome variance (error)" %in% format(summary(x)))
+  expect_true(printed_field("Checks", "validate(): 1 error, 1 warning; evaluate() would refuse") %in% format(x))
+  expect_true(printed_field("", "failed: Sample size (warning), Outcome variance (error)") %in% format(summary(x)))
+
+})
+
+
+## ---------------------------------------------------------------------------
+## What each line reads, on records the fixtures do not hold
+## ---------------------------------------------------------------------------
+
+test_that("summary() says an outlier check that did not run, rather than counting what it found", {
+
+  x <- print_stages()$validated
+
+  ## validate() records a check it could not run as "not run: <why>" and
+  ## stores no ids for it
+  x$validation$checks$value[x$validation$checks$check_id == "P006"] <- "not run: the outcome's IQR is zero"
+  x$validation$outliers$response_ids <- character(0)
+
+  s <- summary(x)
+
+  expect_true(printed_field("", "outliers flagged: 1 spectral, response not run (the outcome's IQR is zero); 0 removed") %in%
+                summary_lines(x))
+  expect_identical(s$checks$response_not_run, "the outcome's IQR is zero")
+  expect_identical(s$checks$n_response, NA_integer_)
+  expect_identical(s$checks$n_spectral, 1L)
+  expect_null(s$checks$spectral_not_run)
+
+})
+
+test_that("print() and summary() read a slot below config or validation that is not a list as absent", {
+
+  x <- print_stages()$validated
+  x$config$tuning     <- 5L
+  x$config$expansion  <- "not a list"
+  x$validation$outliers <- "not a list"
+
+  expect_no_error(format(x))
+  expect_no_error(format(summary(x)))
+
+  ## And a config slot that is not a list, on the modeled objects
+  for (obj in list(evaluated_fixture(), ens_fitted())) {
+
+    obj$config <- "not a list"
+
+    expect_no_error(format(obj))
+    expect_no_error(format(summary(obj)))
+
+  }
+
+})
+
+test_that("the header goes on a line of its own when it does not fit on the rule, rather than being cut", {
+
+  fx    <- ens_fitted()
+  lines <- format(fx, width = 50)
+
+  expect_match(lines[1], "^-- horizons_fit -+$")
+  expect_identical(lines[2], "3 members, the top 3 of 9 configurations, refit")
+  expect_true(all(cli::ansi_nchar(lines, type = "width") <= 50))
+
+  ## Where it fits, on the rule
+  expect_match(format(fx, width = 80)[1], "^-- horizons_fit: 3 members, the top 3 of 9 configurations, refit -+$")
+
+})
+
+test_that("print() refuses an n or width it cannot take as print()", {
+
+  x <- print_stages()$data
+
+  err <- tryCatch(print(x, width = 0), error = function(e) e)
+
+  expect_s3_class(err, "horizons_error_input")
+  expect_identical(rlang::call_name(err$call), "print")
+
+})
+
+test_that("summary() reads the response bound and the seed as the one readers do, on an evaluation run with the bound off", {
+
+  x <- evaluated_fixture()
+  x$evaluation$control$response_bound <- FALSE
+
+  s <- summary(x)
+
+  expect_null(s$validation$response_bound)
+  expect_true(any(grepl("response bound: not applied", format(s), fixed = TRUE)))
+
+  ## On, as the fixture ran: the bound it recorded
+  expect_identical(summary(evaluated_fixture())$validation$response_bound, evaluated_fixture()$evaluation$response_bound)
+
+  ## The seed is the root the object records last
+  for (obj in list(evaluated_fixture(), ens_fitted(), ensembled_fixture())) {
+    expect_identical(summary(obj)$validation$seed, recorded_seed(obj))
+  }
+
+})
+
+test_that("summary() of a fit whose members' CV ran on fewer rows than the search's gives both counts", {
+
+  fx   <- ens_fitted()
+  cv   <- fx$models$cv_predictions
+  held <- utils::head(unique(cv$sample_id), 9)
+
+  ## As if a calibration set of nine had been held out of the members' folds
+  fx$models$cv_predictions <- cv[!cv$sample_id %in% held, , drop = FALSE]
+
+  folds <- paste0("CV of ", count_of(fx$evaluation$scoring$settings$cv_folds, "fold"), " on ")
+
+  expect_true(printed_field("", paste0(folds, "43 for the search, 34 for the members")) %in% summary_lines(fx))
+
+  ## print() shows the members' table alone, and its count
+  expect_true(printed_field("", paste0(folds, "34")) %in% format(fx, width = Inf))
+
+  ## Counts that agree are said once
+  expect_true(printed_field("", paste0(folds, "43")) %in% summary_lines(ens_fitted()))
+
+})
+
+test_that("the members table's n counts the ranked members, which show_best() lists, and the others always show", {
+
+  ## Two ranked members and a failed one
+  x <- flagged_fixture()
+  x$models$results$cv_above_test <- FALSE
+  ranked <- ranked_ids(x$models, x$models$metric)
+  failed <- x$models$results$config_id[x$models$results$status == "failed"]
+
+  expect_length(ranked, 2L)
+
+  ## Every ranked member shown: no pointer, though a failed one follows
+  two <- format(x, n = 2, width = Inf)
+
+  expect_identical(vapply(printed_rows(two), `[[`, "", "id"), ranked)
+  expect_false(any(grepl("more: show_best", two, fixed = TRUE)))
+  expect_true(any(grepl(paste0("^ +", failed, " +failed$"), two)))
+
+  ## One ranked member cut: one more, which show_best() lists, and the
+  ## failed one still shown
+  one <- format(x, n = 1, width = Inf)
+
+  expect_true("1 more: show_best(x, n = Inf)" %in% one)
+  expect_true(any(grepl(paste0("^ +", failed, " +failed$"), one)))
+  expect_identical(length(ranked) - length(printed_rows(one)), 1L)
+
+})
+
+test_that("the CV above test line prints the test RPD the check compared, over the rows inside the training fences after a trim", {
+
+  fx     <- ens_fitted()
+  ranked <- ranked_ids(fx$models, fx$models$metric)
+  flag   <- ranked[2]
+  at     <- fx$models$results$config_id == flag
+
+  fx$models$results$cv_above_test[at] <- TRUE
+
+  ## A trim whose fences leave out the four highest test values, so the
+  ## check compared the test RPD over the other eight
+  preds <- fx$models$test_predictions[fx$models$test_predictions$config_id == flag, , drop = FALSE]
+  upper <- sort(preds$truth)[8]
+
+  fx$evaluation$response_trim <- list(outcome = "Bulk_C", method = "iqr", threshold = 1.5, fences_from = "training",
+                                      lower = min(preds$truth) - 1, upper = upper, n_training = 44L,
+                                      trimmed_ids = "a training row", skipped = NA_character_)
+
+  metrics  <- collect_metrics(ens_fitted())
+  inside   <- preds$truth <= upper
+  compared <- rpd_vec(preds$truth[inside], preds$.pred[inside])
+  table    <- reading_of(metrics, flag, "test", "rpd")
+  cv       <- reading_of(metrics, flag, "cv", "rpd")
+
+  ## The two readings differ at the decimals printed
+  expect_false(identical(fmt_num(compared, 2), fmt_num(table, 2)))
+
+  expect_true(paste0("CV above test: member 2 (test RPD ", fmt_num(compared, 2), ", CV RPD ", fmt_num(cv, 2), ")") %in%
+                format(fx, width = Inf))
+  expect_equal(summary(fx)$members$cv_above_test$test_rpd, compared)
+
+  ## Without a trim, the tables' test RPD, which the check compared
+  fx$evaluation$response_trim <- NULL
+
+  expect_true(paste0("CV above test: member 2 (test RPD ", fmt_num(table, 2), ", CV RPD ", fmt_num(cv, 2), ")") %in%
+                format(fx, width = Inf))
+
+})
+
+test_that("the Weight column is one column as long as the members, blank where a weight cannot be read", {
+
+  ## Only the weights unreadable: the members' readings still print, and no
+  ## member row carries the header's word
+  ens <- ensembled_fixture()
+  ens$ensemble$weights <- "not a table"
+
+  summed <- summary_lines(ens)
+  at     <- which(startsWith(summed, "Test ") & grepl("Weight", summed, fixed = TRUE))
+  rows   <- summed[at + 1:4]
+
+  expect_length(at, 1L)
+  expect_false(any(grepl("Weight", rows, fixed = TRUE)))
+  expect_identical(vapply(strsplit(trimws(rows), " {2,}"), length, integer(1)), rep(7L, 4))
+
+  ## A weight that is NA reads blank in both tables
+  ens <- ensembled_fixture()
+  ens$ensemble$weights$coef[1] <- NA
+  member <- ens$ensemble$weights$member[1]
+
+  printed <- grep(member, format(ens, width = Inf), value = TRUE, fixed = TRUE)
+  summed  <- grep(member, summary_lines(ens), value = TRUE, fixed = TRUE)
+
+  expect_false(any(grepl("\\bNA\\b", c(printed, summed))))
+
+})
+
+test_that("an ensemble's readings print without the columns only the bound's line reads", {
+
+  ## As an ensemble saved before the response bound's counts were recorded
+  old <- ensembled_fixture()
+  old$ensemble$metrics$n_bounded        <- NULL
+  old$ensemble$member_metrics$n_bounded <- NULL
+
+  lines <- format(old)
+
+  expect_true(printed_field("Ensemble", "test RMSE 2.100, R2 0.200, RPD 1.15") %in% lines)
+  expect_true(printed_field("", "best member 2.121, so the ensemble is 0.021 better") %in% lines)
+  expect_false(any(grepl("fell outside the response bound", lines, fixed = TRUE)))
+
+})
+
+test_that("the Ensemble line wraps with the hanging indent the other sections use", {
+
+  lines <- format(ensembled_fixture(), width = 60)
+  at    <- which(startsWith(lines, printed_field("", "best member")))
+
+  expect_length(at, 1L)
+  expect_identical(lines[at + 1], paste0(strrep(" ", PRINT_LABEL_WIDTH + 2), "better"))
+
+})
+
+test_that("a fit whose members are every configuration says so in its header", {
+
+  fx      <- ens_fitted()
+  members <- fx$models$results$config_id
+
+  every <- fx
+  every$evaluation$results <- every$evaluation$results[every$evaluation$results$config_id %in% members, , drop = FALSE]
+
+  expect_match(format(every, width = Inf)[1], "horizons_fit: 3 members, from all 3 configurations, refit", fixed = TRUE)
+
+  one <- every
+  one$models$results       <- one$models$results[1, , drop = FALSE]
+  one$evaluation$results   <- one$evaluation$results[1, , drop = FALSE]
+
+  expect_match(format(one, width = Inf)[1], "horizons_fit: 1 member, from 1 configuration, refit", fixed = TRUE)
+
+  ## Fewer members than configurations: the top of them
+  expect_match(format(fx, width = Inf)[1], "horizons_fit: 3 members, the top 3 of 9 configurations, refit", fixed = TRUE)
+
+})
+
+test_that("every label fits its column with room before its value", {
+
+  labels <- c("Data", "Selection", "Configuration", "Checks", "Validation", "Search", "Members", "Ensemble",
+              "Intervals", "Log")
+
+  expect_true(all(nchar(labels) + 2L <= PRINT_LABEL_WIDTH))
+  expect_true(printed_field("Configuration", "6 configurations: cubist, rf; 3 transformations, 1 preprocessing, 1 feature selection") %in%
+                format(print_stages()$configured, width = Inf))
+
+})
+
+test_that("the cli the package requires has what the printed lines and messages call", {
+
+  ## ansi_collapse()'s sep2 is cli 3.6.2's; DESCRIPTION requires at least it
+  expect_true("sep2" %in% names(formals(cli::ansi_collapse)))
+  imports <- read.dcf(system.file("DESCRIPTION", package = "horizons"), fields = "Imports")[1, "Imports"]
+
+  expect_match(imports, "cli \\(>= 3\\.6\\.2\\)")
 
 })
 
@@ -905,8 +1212,8 @@ test_that("print(width = ) sets the width, and Inf wraps nothing", {
   expect_true(all(cli::ansi_nchar(narrow, type = "width") <= 50))
   expect_identical(cli::ansi_nchar(narrow[1], type = "width"), 50L)
   expect_gt(length(narrow), length(wide))
-  expect_length(grep("^Configured ", wide), 1)
-  expect_false(any(grepl("^ {12}", wide)))
+  expect_length(grep("^Configuration ", wide), 1)
+  expect_false(any(startsWith(wide, strrep(" ", PRINT_LABEL_WIDTH))))
 
 })
 
@@ -938,7 +1245,7 @@ test_that("field_lines() pads the label to its column and indents every later li
 
   lines <- field_lines("Data", c("first value", "second value"), 80)
 
-  expect_identical(lines, c("Data        first value", "            second value"))
+  expect_identical(lines, c(printed_field("Data", "first value"), printed_field("", "second value")))
 
   ## A long value wraps within the width, a hung element further in
   wrapped <- field_lines("Log", paste(rep("word", 30), collapse = " "), 40, hang = 2L)

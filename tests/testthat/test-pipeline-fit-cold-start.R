@@ -199,12 +199,12 @@ describe("fit() - cold start from one configuration (#45)", {
     expect_true(any(grepl("re-tune: none, as fit() ran without a prior evaluate()", summary_lines(cold), fixed = TRUE)))
 
     ## The folds are the configured ones, since nothing was scored before
-    expect_true(paste0("            CV of ", count_of(obj$config$tuning$cv_folds, "fold"), " on ",
+    expect_true(paste0(printed_field("", "CV of "), count_of(obj$config$tuning$cv_folds, "fold"), " on ",
                        length(unique(cold$models$cv_predictions$sample_id))) %in% format(cold))
 
     ## A fit after evaluate() is headed by its members and the configurations
-    ## they were the top of
-    expect_match(format(warm)[1], "horizons_fit: 1 member, the top 1 of 1 configuration, refit", fixed = TRUE)
+    ## they came from, here every one
+    expect_match(format(warm)[1], "horizons_fit: 1 member, from 1 configuration, refit", fixed = TRUE)
     expect_false(any(grepl("without a prior evaluate()", format(warm), fixed = TRUE)))
 
   })

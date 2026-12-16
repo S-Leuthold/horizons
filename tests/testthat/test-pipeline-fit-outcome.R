@@ -328,7 +328,7 @@ describe("fit() - evaluate()'s response trim (#77)", {
 
     out <- format(summary(f))
 
-    expect_true(paste0("            ", length(trimmed), " training rows trimmed as response outliers") %in% out)
+    expect_true(paste0(printed_field("", ""), length(trimmed), " training rows trimmed as response outliers") %in% out)
     expect_false(any(grepl("trimmed as response outliers", format(f), fixed = TRUE)))
 
   })

@@ -1470,7 +1470,7 @@ test_that("summary.horizons_data shows no time for a log row without one, as on 
 
   out <- capture.output(summary(obj))
 
-  expect_true(any(startsWith(out, "            spectra(): Read 1 OPUS file from 1 path")))
+  expect_true(any(startsWith(out, printed_field("", "spectra(): Read 1 OPUS file from 1 path"))))
   expect_false(any(grepl("2026-10-21", out, fixed = TRUE)))
 
 })
@@ -3433,6 +3433,51 @@ test_that("summary.horizons_data reports rows removed since the draw", {
 })
 
 
+test_that("summary() reads the rows removed since the draw once, as a count, whatever the record holds", {
+
+  obj <- make_selected_object()
+  out <- subset_rows(obj, obj$data$analysis$sample_id[1:10])
+
+  s <- summary(out)
+
+  expect_equal(s$selection$rows_removed, 2)
+  expect_false("removed_suffix" %in% names(s$selection))
+
+  ## A count that is not a single number reads as none, and never stops
+  ## summary()
+  out$selection$rows_removed <- c(2L, 3L)
+
+  s     <- tryCatch(summary(out), error = function(e) e)
+  lines <- tryCatch(format(s), error = function(e) character(0))
+
+  expect_s3_class(s, "horizons_summary")
+  expect_equal(s$selection$rows_removed, 0)
+  expect_true(any(startsWith(lines, "Selection")))
+  expect_false(any(grepl("rows removed", lines, fixed = TRUE)))
+
+})
+
+
+test_that("print() and summary() give k per property when the draw had one for each", {
+
+  obj <- make_selected_object()
+  obj$selection$settings$k <- c(clay = 3L, oc = 5L)
+
+  printed <- format(obj, width = Inf)
+  summed  <- summary_lines(obj)
+
+  expect_true(any(grepl("), k per property: clay 3, oc 5; ", printed, fixed = TRUE)))
+  expect_true(any(grepl("; k per property: clay 3, oc 5", summed, fixed = TRUE)))
+  expect_false(any(grepl("k = clay", c(printed, summed), fixed = TRUE)))
+
+  ## One k for every property
+  obj$selection$settings$k <- c(clay = 4L, oc = 4L)
+
+  expect_true(any(grepl("), k = 4; ", format(obj, width = Inf), fixed = TRUE)))
+
+})
+
+
 test_that("summary.horizons_data has no selection block without a record", {
 
   obj    <- make_selected_object()
@@ -3573,8 +3618,8 @@ test_that("summary() gives models$best_config's test and CV metrics and every me
   at <- which(startsWith(out, "Intervals "))
 
   expect_identical(out[at + 0:1],
-                   c(paste0("Intervals   member 1: ", format_test_coverage(fx$models$uq[[fx$models$best_config]])),
-                     paste0("            member 2: ", format_test_coverage(fx$models$uq[[case$rival]]))))
+                   c(paste0(printed_field("Intervals", "member 1: "), format_test_coverage(fx$models$uq[[fx$models$best_config]])),
+                     paste0(printed_field("", "member 2: "), format_test_coverage(fx$models$uq[[case$rival]]))))
 
 })
 
@@ -3585,13 +3630,13 @@ test_that("print() reports the measured interval coverage of the member predict(
 
   lines <- format(fx, width = Inf)
 
-  expect_true(paste0("Intervals   member 1: ", format_test_coverage(fx$models$uq[[fx$models$best_config]])) %in% lines)
+  expect_true(paste0(printed_field("Intervals", "member 1: "), format_test_coverage(fx$models$uq[[fx$models$best_config]])) %in% lines)
   expect_false(any(grepl(format_test_coverage(fx$models$uq[[case$rival]]), lines, fixed = TRUE)))
 
   ## A bundle made before coverage was measured says so, with nominal
   fx$models$uq[[fx$models$best_config]][c("test_coverage", "test_mean_width", "n_test")] <- NULL
 
-  expect_true("Intervals   member 1: 90% intervals, not measured on the test values" %in% format(fx, width = Inf))
+  expect_true(printed_field("Intervals", "member 1: 90% intervals, not measured on the test values") %in% format(fx, width = Inf))
 
 })
 
@@ -3605,8 +3650,8 @@ test_that("print() and summary() report the first member with a bundle when the 
   fx   <- with_two_uq_bundles(case)
   fx$models$uq[[fx$models$best_config]] <- NULL
 
-  expected <- c(paste0("Intervals   member 2: ", format_test_coverage(fx$models$uq[[case$rival]])),
-                "            member 1 has no intervals")
+  expected <- c(paste0(printed_field("Intervals", "member 2: "), format_test_coverage(fx$models$uq[[case$rival]])),
+                printed_field("", "member 1 has no intervals"))
 
   for (out in list(format(fx, width = Inf), summary_lines(fx))) {
 
@@ -3619,7 +3664,7 @@ test_that("print() and summary() report the first member with a bundle when the 
   fx$models$uq <- NULL
 
   expect_false(any(startsWith(format(fx), "Intervals")))
-  expect_true("Intervals   no member has intervals" %in% format(summary(fx)))
+  expect_true(printed_field("Intervals", "no member has intervals") %in% format(summary(fx)))
 
 })
 
@@ -3694,7 +3739,7 @@ test_that("print() heads a fitted object with its class and its members, and sum
   expect_false(any(startsWith(out, "Search")))
 
   summed <- format(summary(fx))
-  top    <- summed[which(startsWith(summed, "Top 9")) + 1]
+  top    <- summed[which(startsWith(summed, "Configurations, ranked by CV RMSE")) + 2]
   se     <- metric_values(ev, "cv", "rmse", "std_err")[[ev$best_config]]
 
   expect_identical(strsplit(top, " {2,}")[[1]][1:3],
@@ -3716,8 +3761,8 @@ test_that("summary()'s search follows the rank metric, and the members' flags fi
   fx$evaluation$metric <- "mae"
   summed <- format(summary(fx))
 
-  expect_true("Search      9 succeeded, 0 failed; ranked by CV MAE" %in% summed)
-  expect_match(summed[startsWith(summed, "Top 9")], "^Top 9 +CV MAE +Test MAE +Test RPD$")
+  expect_true(printed_field("Search", "9 succeeded, 0 failed; ranked by CV MAE") %in% summed)
+  expect_match(summed[which(startsWith(summed, "Configurations, ranked by CV MAE")) + 1], "^ +CV MAE +Test MAE +Test RPD$")
   fx$evaluation$metric <- "rmse"
 
   ## Every member succeeded and none is flagged: no flag lines
@@ -3751,8 +3796,8 @@ test_that("summary()'s search follows the rank metric, and the members' flags fi
   fx$evaluation$results$status <- "search_skipped"
   summed <- format(summary(fx))
 
-  expect_true("Search      0 succeeded, 9 search skipped, 0 failed; ranked by CV RMSE" %in% summed)
-  expect_true(any(startsWith(summed, "Top 9")))
+  expect_true(printed_field("Search", "0 succeeded, 9 search skipped, 0 failed; ranked by CV RMSE") %in% summed)
+  expect_true("Configurations, ranked by CV RMSE" %in% summed)
 
 })
 

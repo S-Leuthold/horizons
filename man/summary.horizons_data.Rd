@@ -45,9 +45,10 @@ median spacing in cm-1, \code{NA} when unknown), \code{outcome}, \code{responses
 \code{first_ids} (the first three sample ids) and \code{memory} (the analysis
 table's size, an \code{object_size}).
 \item \code{selection}: the record of a \code{\link[=select_training]{select_training()}} draw, as text:
-\code{scope}, \code{groups}, \code{properties}, \code{k}, \code{target_rows}, \code{target_source},
-\code{pool_rows}, \code{drawn}, \code{space}, \code{metric} and \code{twins}, each "unknown"
-where the record lacks it; \code{n_membership}, the rows of the membership
+\code{scope}, \code{groups}, \code{properties}, \code{k} (as printed: "k = 50", or "k per
+property: clay 3, oc 5"), \code{target_rows}, \code{target_source}, \code{pool_rows},
+\code{drawn}, \code{space}, \code{metric} and \code{twins}, each "unknown" where the record
+lacks it; \code{n_membership}, the rows of the membership
 table, an integer, or "unknown"; and \code{rows_removed}, the rows that have
 left the object since the draw, a number, 0 when none have.
 \item \code{configuration}: \code{n_configs}, \code{outcome}, \code{outcome_range}, the values of
@@ -59,13 +60,18 @@ each axis of the grid (\code{models}, \code{transformations}, \code{preprocessin
 of checks, except \code{n_errors} is 0 when it passed), \code{failed} (each failed
 check and its severity), \code{checks} (the table of checks, \code{NULL} when the
 record has none), \code{n_spectral}, \code{n_response} and \code{n_removed} (outlier
-ids flagged and removed) and \code{response_trim} (the trim requested for
-\code{\link[=evaluate]{evaluate()}}, or \code{NULL}).
+ids flagged and removed; \code{n_spectral} or \code{n_response} is \code{NA} when that
+check did not run), \code{spectral_not_run} and \code{response_not_run} (why that
+check did not run, as \code{\link[=validate]{validate()}} recorded it, or \code{NULL} when it ran)
+and \code{response_trim} (the trim requested for \code{\link[=evaluate]{evaluate()}}, or \code{NULL}).
 \item \code{validation}: how the readings were measured: \code{scheme} ("random
-split"), \code{n_test}, \code{n_train} (after any response trim), \code{cv_folds},
-\code{cv_rows} (the rows the latest cross-validation ran on), \code{n_trimmed}
-(training rows trimmed as response outliers), \code{response_bound} (\code{NULL}
-when none was applied) and \code{seed}.
+split"), \code{n_test}, \code{n_train} (after any response trim, the rows
+\code{\link[=evaluate]{evaluate()}}'s cross-validation ran on), \code{cv_folds}, \code{cv_rows} (the rows
+the latest cross-validation ran on: the members' on a fitted object,
+fewer than \code{n_train} when a calibration set was held out), \code{n_trimmed}
+(training rows trimmed as response outliers), \code{response_bound} (the
+bound the latest readings were scored under, \code{NULL} when none was
+applied) and \code{seed} (the root the object records last).
 \item \code{evaluation}: \code{\link[=evaluate]{evaluate()}}'s results: \code{screened} (\code{FALSE} after
 \code{\link[=fit]{fit()}}'s cold start), \code{n_configs}, \code{counts} (configurations that
 succeeded, had their search skipped and failed), \code{metric},
@@ -78,7 +84,9 @@ every row), \code{search} (the search's record) and \code{runtime_secs}.
 member \link[=predict.horizons_fit]{predict()} uses by default on the fitted
 object), \code{metrics}, \code{notes} and \code{best} (as the accessors return them,
 every row), \code{results} (each member's status and its CV-above-test
-check), \code{search} (the re-tune's record), \code{intervals} (each member's
+check), \code{cv_above_test} (for each member the check flagged, \code{config_id}
+and the \code{test_rpd} and \code{cv_rpd} it compared; \code{NULL} when none was
+flagged), \code{search} (the re-tune's record), \code{intervals} (each member's
 measured interval coverage: \code{config_id}, \code{level_default},
 \code{test_coverage}, \code{test_mean_width}, \code{n_test}), \code{domain} (the members
 with an applicability domain) and \code{runtime_secs}.
@@ -107,13 +115,18 @@ and its step, the responses when an outcome is set, and the table's
 size in memory;
 \item under \strong{Selection}, every fact of the record: the properties, the
 targets' source, the pool's membership rows;
-\item under \strong{Configured}, the outcome and its range when it is not the
+\item under \strong{Configuration}, the outcome and its range when it is not the
 default, each axis's values and the tuning settings; before
 \code{\link[=configure]{configure()}}, "0 configurations" and the tuning defaults;
 \item under \strong{Checks}, the failed checks by name, the outliers flagged and
-removed and any response trim requested; "validate() not run" before
-it has;
-\item under \strong{Validation}, the training rows trimmed as response outliers,
+removed ("outliers flagged: 1 spectral, 0 response; 0 removed", with
+"response not run (the outcome's IQR is zero)" in place of a count for
+a check \code{\link[=validate]{validate()}} could not run) and any response trim requested;
+"validate() not run" before it has;
+\item under \strong{Validation}, on a fitted object whose members' cross-validation
+ran on fewer rows than the search's (a calibration set held out), both
+counts, each named by its table: "CV of 5 folds on 43 for the search, 34
+for the members"; then the training rows trimmed as response outliers,
 then "response bound: 40.2; seed: 42" ("response bound: not applied"
 when the readings were scored without it);
 \item under \strong{Search}, on any object \code{\link[=evaluate]{evaluate()}} ran on: how the Bayesian

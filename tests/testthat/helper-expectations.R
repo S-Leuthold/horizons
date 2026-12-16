@@ -234,3 +234,19 @@ summary_lines <- function(x) {
   format_facts(summary(x), "summary", Inf, Inf)
 
 }
+
+#' A labeled line as print() and summary() write it
+#'
+#' The label padded to the label column, `PRINT_LABEL_WIDTH` wide, then the
+#' value; `""` as the label for a line continuing the one above. The tests
+#' read the column's width from the package's one constant rather than
+#' spelling the padding out.
+#'
+#' @param label Character(1).
+#' @param value Character.
+#' @return Character, as long as `value`.
+printed_field <- function(label, value) {
+
+  paste0(formatC(label, width = -PRINT_LABEL_WIDTH), value)
+
+}
