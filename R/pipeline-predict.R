@@ -159,6 +159,9 @@ NULL
 #' made with `control_horizons(response_bound = FALSE)` is scored, and
 #' predicts, without it, raising no warning.
 #'
+#' @seealso [score_predictions()], which scores the predictions against
+#'   measured values.
+#'
 #' @examples
 #' \dontrun{
 #' fitted <- fit(evaluated, n_best = 5, compute_uq = TRUE)

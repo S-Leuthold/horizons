@@ -8,7 +8,7 @@
       x 0 of 3 samples matched on sample_id.
       i Horizons IDs: "S001", "S002", "S003".
       i Source IDs: "s001", "s002", "s003".
-      i This looks like a case mismatch: try `mutate(source, sample_id = tolower(sample_id))`.
+      i This looks like a case mismatch: try `mutate(source, sample_id = toupper(sample_id))`.
 
 # add_response() reports and records non-missing counts, not only key matches (#39)
 
@@ -32,4 +32,12 @@
       ! Response variables must hold plain numbers, not numbers carrying a class.
       x Carrying a class: SOC (measurement) and roots (count).
       i Convert them to plain numbers first, as `as.numeric()` does for most classes, and check the values they give.
+
+# add_response() refuses a by that names no column as an input error
+
+    Code
+      add_response(hd, lab, variable = "SOC", by = NULL)
+    Condition <horizons_error_input>
+      Error in `add_response()`:
+      ! `by` must be a single string, not `NULL`.
 

@@ -147,5 +147,7 @@ collect_metrics(f, from = "evaluate")
 }
 \seealso{
 \code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}}, whose "The results tables" sections
-describe each table and every value its columns take.
+describe each table and every value its columns take, and
+\code{\link[=score_predictions]{score_predictions()}}, which scores any predictions against measured
+values with the same metrics.
 }

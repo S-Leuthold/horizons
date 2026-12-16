@@ -51,6 +51,43 @@ test_that("subset_rows() leaves role_map and column counts untouched", {
 })
 
 
+test_that("subset_rows() keeps every scan of each id, ids in the order given and scans in table order", {
+
+  ## Arrange — before average(), the scans of a sample share its id, and they
+  ## need not sit together in the table: A is rows 1, 3 and 6, C rows 4 and 8
+  x <- make_replicate_object()
+
+  ## Act
+  out <- subset_rows(x, c("C", "A", "E"))
+
+  ## Assert — an id names a sample, so every scan of it is kept
+  expect_identical(out$data$analysis$sample_id, c("C", "C", "A", "A", "A", "E"))
+  expect_identical(out$data$analysis$scan, c(4L, 8L, 1L, 3L, 6L, 9L))
+  expect_identical(out$data$n_rows, 6L)
+  expect_identical(out$log, x$log)
+  expect_no_error(validate_horizons_data(out, stage = "raw"))
+
+})
+
+
+test_that("subset_rows() selects the rows match() selects when each id has one row", {
+
+  ## Arrange — the callers' case: select_training() passes the drawn ids of
+  ## an averaged pool, whose order its per-row columns are attached in
+  fx   <- select_fixture(n_pool = 40)
+  ids  <- fx$pool$data$analysis$sample_id
+  keep <- ids[c(31, 4, 17, 40, 1, 22)]
+
+  ## Act
+  out <- subset_rows(fx$pool, keep)
+
+  ## Assert — row for row, and nothing else on the object moves
+  expect_identical(out$data$analysis, fx$pool$data$analysis[match(keep, ids), , drop = FALSE])
+  expect_identical(out[names(out) != "data"], fx$pool[names(fx$pool) != "data"])
+
+})
+
+
 ## =============================================================================
 ## subset_rows() — Input validation
 ## =============================================================================

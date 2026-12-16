@@ -55,3 +55,7 @@ observed and predicted values, combining precision and accuracy. Ranges
 from -1 to 1, with 1 indicating perfect concordance.
 }
 }
+\seealso{
+\code{\link[=score_predictions]{score_predictions()}}, which scores a set of predictions with
+these and the package's other metrics in one table.
+}

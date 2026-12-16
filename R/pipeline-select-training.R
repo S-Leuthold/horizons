@@ -384,6 +384,9 @@
 #'   once (a cached library or similarity space rebuilt, a first-use space
 #'   not built).
 #'
+#' @seealso [keep_samples()] and [exclude_samples()], which remove drawn
+#'   samples by id and keep the record in `x$selection` true.
+#'
 #' @examples
 #' \dontrun{
 #' training <- targets |>

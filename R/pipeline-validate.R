@@ -134,6 +134,10 @@
 #'     Only spectral outliers are removed, so `reason` is `"spectral"`.
 #'   - `validation$timestamp`: when validation ran
 #'
+#' @seealso [exclude_samples()], which removes the samples you name, with
+#'   the reason for each recorded on the log, and [keep_samples()], which
+#'   keeps only the samples you name.
+#'
 #' @examples
 #' \dontrun{
 #' x |>

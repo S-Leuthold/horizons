@@ -175,3 +175,8 @@ x |> validate(remove_outliers = "spectral")
 }
 
 }
+\seealso{
+\code{\link[=exclude_samples]{exclude_samples()}}, which removes the samples you name, with
+the reason for each recorded on the log, and \code{\link[=keep_samples]{keep_samples()}}, which
+keeps only the samples you name.
+}

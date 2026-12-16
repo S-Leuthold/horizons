@@ -183,6 +183,9 @@
 #'     samples out, the quality check, the bands it correlated over and the
 #'     replicates it removed, and any flagged replicates left out
 #'
+#' @seealso [keep_samples()] and [exclude_samples()], which keep or remove
+#'   samples by id, every scan of each before averaging.
+#'
 #' @examples
 #' \dontrun{
 #' # Average the replicate scans, then standardize, as the pipeline runs

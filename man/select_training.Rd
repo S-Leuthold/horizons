@@ -436,3 +436,7 @@ predict(model, targets)
 }
 
 }
+\seealso{
+\code{\link[=keep_samples]{keep_samples()}} and \code{\link[=exclude_samples]{exclude_samples()}}, which remove drawn
+samples by id and keep the record in \code{x$selection} true.
+}

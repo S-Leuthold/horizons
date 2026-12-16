@@ -43,6 +43,38 @@ make_peak_spectra <- function(n, wn = seq(4000, 600, by = -2), noise = 0.005,
 
 
 ## ---------------------------------------------------------------------------
+## A raw object whose replicate scans share an id
+## ---------------------------------------------------------------------------
+
+#' A raw object, read by spectra() from a table, one row per scan of `ids`,
+#' so the replicate scans of a sample share its id and are not next to each
+#' other in the table: by default five samples, A to E, with three, two,
+#' two, one and one scans. An `NA` in `ids` leaves a row without a
+#' `sample_id`, as parse_ids(too_few = "na") does. The meta column `scan`
+#' holds each row's position in the table, so a test can see which rows a
+#' verb kept and in what order. Seeded on its own; the session's random
+#' stream is left as it was.
+make_replicate_object <- function(ids  = c("A", "B", "A", "C", "B", "A", "D", "C", "E"),
+                                  n_wn = 6L,
+                                  seed = 11L) {
+
+  withr::local_seed(seed)
+
+  wn_cols <- paste0("wn_", seq(4000, 600, length.out = n_wn))
+
+  df <- tibble::as_tibble(
+    matrix(stats::runif(length(ids) * n_wn, 0.2, 1.2), nrow = length(ids),
+           dimnames = list(NULL, wn_cols))
+  )
+  df$id   <- ids
+  df$scan <- seq_along(ids)
+
+  spectra(df, id_col = "id", wavelength_cols = wn_cols, verbose = FALSE)
+
+}
+
+
+## ---------------------------------------------------------------------------
 ## Synthetic spectra with an outcome every preprocessing keeps
 ## ---------------------------------------------------------------------------
 

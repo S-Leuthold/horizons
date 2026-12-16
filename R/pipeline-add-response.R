@@ -140,41 +140,11 @@ add_response <- function(x,
 
   check_arg(rlang::check_bool, verbose)
 
-  ## 1.2 source type check -----------------------------------------------------
+  ## 1.2-1.3 The source: a data frame, or a CSV file read -------------------
 
-  is_path   <- is.character(source) && length(source) == 1
-  is_tibble <- inherits(source, "data.frame")
-
-  if (!is_path && !is_tibble) {
-
-    abort_horizons(
-      "{.arg source} must be a data frame or the path of a CSV file, not {.obj_type_friendly {source}}.",
-      kind = "input"
-    )
-
-  }
-
-  ## 1.3 If path: validate file exists, read CSV, record source label ----------
-
-  if (is_path) {
-
-    if (!file.exists(source)) {
-
-      abort_horizons(c(
-        "The source file does not exist.",
-        "x" = "Path: {.file {source}}."
-      ), kind = "input")
-
-    }
-
-    source_label <- source
-    source       <- readr::read_csv(source, show_col_types = FALSE)
-
-  } else {
-
-    source_label <- "tibble"
-
-  }
+  read         <- read_response_source(source)
+  source       <- read$data
+  source_label <- read$label
 
   ## 1.4 variable is non-empty and unique ----------------------------------------
   ### rlang exports no checker for a character vector.
@@ -258,171 +228,19 @@ add_response <- function(x,
 
   }
 
-  ## 1.7 Parse `by` and validate join columns exist in both datasets -----------
-
-  ## Only single-column joins supported
-  if (length(by) > 1) {
-
-    abort_horizons(c(
-      "{.arg by} must name one join column, not {length(by)}.",
-      "x" = "Got: {.field {by}}.",
-      "i" = "Make a composite key column first, then join on it."
-    ), kind = "input")
-
-  }
-
-  ### A `by` of length one is named or not; it cannot be partly named.
-  if (!is.null(names(by)) && any(names(by) != "")) {
-
-    ## Named vector: c("horizons_col" = "source_col")
-    by_horizons <- names(by)
-    by_source   <- unname(by)
-
-  } else {
-
-    ## Simple string: same column name in both
-    by_horizons <- by
-    by_source   <- by
-
-  }
-
-  if (!by_horizons %in% names(x$data$analysis)) {
-
-    abort_horizons(c(
-      "The join column {.field {by_horizons}} is not in the horizons data.",
-      "i" = "Available: {.field {names(x$data$analysis)}}."
-    ), kind = "input")
-
-  }
-
-  if (!by_source %in% names(source)) {
-
-    abort_horizons(c(
-      "The join column {.field {by_source}} is not in the source data.",
-      "i" = "Available: {.field {names(source)}}."
-    ), kind = "input")
-
-  }
-
-  ## 1.7a A text key is read as text ------------------------------------------
-  ## A key is only compared as text, so a key of text of any class on either
-  ## side (a factor, ids built with glue, a meta column spectra() kept with
-  ## its class) is read as the plain text it holds before it is checked or
-  ## joined (plain_text()). A class left on it would ride into the joined
-  ## key, whose type is the two keys' common one, or have no common type with
-  ## the other side's text at all. The table's key is read so for the join
-  ## only; the object keeps its column as it is.
-
-  given_horizons_key <- x$data$analysis[[by_horizons]]
-  given_source_key   <- source[[by_source]]
-
-  horizons_key <- if (is_text(given_horizons_key)) plain_text(given_horizons_key) else given_horizons_key
-
-  if (is_text(given_source_key)) source[[by_source]] <- plain_text(given_source_key)
-  source_key <- source[[by_source]]
-
-  ## 1.7b The two keys join without a conversion ------------------------------
-  ## The join's own rule, checked on the keys alone, with no rows: dplyr joins
-  ## an integer key to a double one, but not text to a number. Converting one
-  ## here would not be exact (as.character(1e5) is "1e+05"), and %in% below
-  ## would convert silently, so it is refused. The keys keep their class with
-  ## no rows: `key[0]` drops a class that has no `[` method of its own, which
-  ## would hide it from this check and leave it to the join.
-
-  no_rows <- function(key) {
-    kept       <- attributes(key)
-    kept$names <- NULL
-    key        <- key[0]
-    attributes(key) <- kept
-    key
-  }
-
-  key_types_join <- rlang::try_fetch(
-    {
-      dplyr::left_join(tibble::tibble(key = no_rows(horizons_key)),
-                       tibble::tibble(key = no_rows(source_key)), by = "key")
-      TRUE
-    },
-    dplyr_error_join_incompatible_type = function(e) FALSE
-  )
-
-  if (!key_types_join) {
-
-    remedy <- if (is.character(horizons_key)) {
-      "Read the source's {.field {by_source}} as text, as {.code readr::read_csv(file, col_types = readr::cols({by_source} = \"c\"))} does, so each key is kept as written."
-    } else {
-      "Give {.field {by_source}} in the source the type {.field {by_horizons}} has in the horizons data before joining."
-    }
-
-    abort_horizons(c(
-      "The join keys hold different types, so no key can match exactly.",
-      "x" = "{.field {by_horizons}} is {.obj_type_friendly {given_horizons_key}} in the horizons data and {.field {by_source}} is {.obj_type_friendly {given_source_key}} in the source.",
-      "i" = remedy
-    ), kind = "input")
-
-  }
-
-  ## 1.8 No NA keys on either side --------------------------------------------
-  ## An NA key identifies no sample. Left in, an NA on each side would pass
-  ## the duplicate checks below and be joined to each other.
-
-  n_na_horizons <- sum(is.na(x$data$analysis[[by_horizons]]))
-  n_na_source   <- sum(is.na(source[[by_source]]))
-
-  if (n_na_horizons > 0 || n_na_source > 0) {
-
-    na_counts <- c(
-      if (n_na_horizons > 0) paste0(n_na_horizons, " in horizons data ('", by_horizons, "')"),
-      if (n_na_source > 0)   paste0(n_na_source, " in source ('", by_source, "')")
-    )
-
-    abort_horizons(c(
-      "NA values in join key: {paste(na_counts, collapse = ', ')}.",
-      "i" = "An NA key identifies no sample, so it cannot be joined.",
-      "i" = "Drop the rows without a key, or fill their keys in, then join."
-    ), kind = "input")
-
-  }
-
-  ## 1.9 No duplicate keys in source ------------------------------------------
-
-  source_keys    <- source[[by_source]]
-  source_dup_idx <- duplicated(source_keys)
-
-  if (any(source_dup_idx)) {
-
-    dup_vals   <- unique(source_keys[source_dup_idx])
-    dup_counts <- table(source_keys)[as.character(dup_vals)]
-    dup_strs   <- paste0('"', names(dup_counts), '" (', dup_counts, "x)")
-
-    abort_horizons(c(
-      "Duplicate values in source join key {.field {by_source}}.",
-      "x" = "Duplicated: {dup_strs}.",
-      "i" = "Each sample must appear exactly once in the source data."
-    ), kind = "input")
-
-  }
-
-  ## 1.10 No duplicate keys in horizons ------------------------------------------
+  ## 1.7-1.10 The key: one column on each side, read as the join reads it,
+  ## of types that join, with no NA and no repeat on either side, matching at
+  ## least one sample ---------------------------------------------------------
   ## The door validator refuses duplicate sample_ids, with average() as the
-  ## remedy, so this is reached only by a meta key.
+  ## remedy, so a repeat on the horizons side is reached only by a meta key.
+  ## The table's key is read for the join only; the object keeps its column
+  ## as it is.
 
-  horizons_keys    <- x$data$analysis[[by_horizons]]
-  horizons_dup_idx <- duplicated(horizons_keys)
-
-  if (any(horizons_dup_idx)) {
-
-    dup_vals   <- unique(horizons_keys[horizons_dup_idx])
-    dup_counts <- table(horizons_keys)[as.character(dup_vals)]
-    dup_strs   <- paste0('"', names(dup_counts), '" (', dup_counts, "x)")
-
-    abort_horizons(c(
-      "Duplicate values in horizons join key {.field {by_horizons}}.",
-      "x" = "Duplicated: {dup_strs}.",
-      "i" = "Each sample must have its own key value to join on."
-    ), kind = "input")
-
-  }
+  keys         <- check_join_keys(x$data$analysis, source, by)
+  by_horizons  <- keys$by_data
+  by_source    <- keys$by_source
+  horizons_key <- keys$data_key
+  source       <- keys$source
 
   ## ---------------------------------------------------------------------------
   ## Step 2: Prepare join
@@ -445,33 +263,8 @@ add_response <- function(x,
   n_unmatched  <- n_horizons - n_matched
   match_rate   <- n_matched / n_horizons
 
-  ## The case and whitespace hints, when either would match more samples ------
-
-  match_hints <- c(
-    if (sum(tolower(horizons_ids) %in% tolower(source_ids)) > n_matched) {
-      c("i" = "This looks like a case mismatch: try {.code mutate(source, {by_source} = tolower({by_source}))}.")
-    },
-    if (sum(trimws(horizons_ids) %in% trimws(source_ids)) > n_matched) {
-      c("i" = "This looks like a whitespace issue: try {.code mutate(source, {by_source} = trimws({by_source}))}.")
-    }
-  )
-
-  ## Zero matches: nothing to join ---------------------------------------------
-
-  if (n_matched == 0) {
-
-    h_preview <- paste0('"', utils::head(horizons_ids, 3), '"', collapse = ", ")
-    s_preview <- paste0('"', utils::head(source_ids, 3), '"', collapse = ", ")
-
-    abort_horizons(c(
-      "No sample in the horizons data matches the source.",
-      "x" = "0 of {n_horizons} samples matched on {.field {by_horizons}}.",
-      "i" = "Horizons IDs: {h_preview}{if (n_horizons > 3) ', ...' else ''}.",
-      "i" = "Source IDs: {s_preview}{if (length(source_ids) > 3) ', ...' else ''}.",
-      match_hints
-    ), kind = "input")
-
-  }
+  ## No match at all was refused with the key checks, with the case and
+  ## whitespace hints (keys$hints), which the under-half warning carries too.
 
   collector     <- log_open("add_response")
   unmatched_ids <- as.character(x$data$analysis$sample_id[!matched])
@@ -485,7 +278,7 @@ add_response <- function(x,
 
     log_warning(collector, "coverage", c(
       "{n_matched} of {n_horizons} samples matched the source, so {n_unmatched} {?has/have} no response values.",
-      match_hints
+      keys$hints
     ), ids = unmatched_ids)
 
   } else if (n_unmatched > 0) {
@@ -598,5 +391,345 @@ add_response <- function(x,
   ## ---------------------------------------------------------------------------
 
   x
+
+}
+
+
+## ---------------------------------------------------------------------------
+## The source and the key, shared with score_predictions()
+## ---------------------------------------------------------------------------
+
+#' Read the measured values a verb joins
+#'
+#' @description
+#' The one reading of a `source` argument, [add_response()]'s and
+#' [score_predictions()]'s: a data frame is taken as it is, ungrouped (dplyr
+#' groups, often left by `summarise()`, mean nothing to a table of measured
+#' values), and a single string is the path of a CSV file, read with
+#' `readr::read_csv()`. Anything else, or a path to no file, is refused as an
+#' input error.
+#'
+#' @param source The argument as given.
+#' @param call The frame the refusals report: the verb's.
+#' @return List: `data`, the table, and `label`, the file's path, or
+#'   `"tibble"` for a data frame.
+#' @keywords internal
+#' @noRd
+read_response_source <- function(source, call = rlang::caller_env()) {
+
+  is_path   <- is.character(source) && length(source) == 1
+  is_tibble <- inherits(source, "data.frame")
+
+  if (!is_path && !is_tibble) {
+
+    abort_horizons(
+      "{.arg source} must be a data frame or the path of a CSV file, not {.obj_type_friendly {source}}.",
+      kind = "input", call = call
+    )
+
+  }
+
+  if (!is_path) return(list(data = dplyr::ungroup(source), label = "tibble"))
+
+  if (!file.exists(source)) {
+
+    abort_horizons(c(
+      "The source file does not exist.",
+      "x" = "Path: {.file {source}}."
+    ), kind = "input", call = call)
+
+  }
+
+  list(data = readr::read_csv(source, show_col_types = FALSE), label = source)
+
+}
+
+#' Check that two tables join on one key, each row to one source row
+#'
+#' @description
+#' The one set of key checks behind every verb that joins measured values
+#' onto a table, [add_response()]'s and [score_predictions()]'s. `by` names
+#' one column, present on both sides. A key of text of any class on either
+#' side (a factor, ids built with glue, a meta column `spectra()` kept with
+#' its class) is read as the plain text it holds (`plain_text()`): a class
+#' left on it would ride into the joined key, whose type is the two keys'
+#' common one, or have no common type with the other side's text at all.
+#' Then the two keys must join without a conversion, neither may hold an
+#' `NA`, and the source's may not repeat a value; the table's may not
+#' either, unless the join is many-to-one. Last, at least one of the table's
+#' keys must match the source's; the refusal carries the case and whitespace
+#' hints (`key_match_hints()`), which are returned for [add_response()]'s
+#' under-half warning. Each refusal is an input error naming the side by its
+#' label.
+#'
+#' @param data The table joined onto.
+#' @param source The table holding the values joined.
+#' @param by The verb's `by`: one column name, or one named
+#'   (`c(table_col = "source_col")`) when the two sides name it differently.
+#' @param labels Character(2), named `data` and `source`: the words the
+#'   messages name each side by: `c(data = "horizons", source = "source")`
+#'   gives "the horizons data" and "the source".
+#' @param many_to_one Logical(1). `FALSE` (the default): the table's key
+#'   may not repeat either, [add_response()]'s rule for the object's table.
+#'   `TRUE`: the table's key may repeat, and each of its rows joins the one
+#'   source row of its sample: [score_predictions()]'s, whose predictions
+#'   hold a sample once per configuration under `predict(config = "all")`,
+#'   and once per scan when replicate scans are predicted one row each.
+#' @param call The frame the refusals report: the verb's.
+#' @return List: `by_data` and `by_source`, the key's column on each side;
+#'   `data_key`, the table's key as the join reads it; `source`, with its
+#'   key read so; and `hints`, the case and whitespace hints, empty when
+#'   neither would match more samples.
+#' @keywords internal
+#' @noRd
+check_join_keys <- function(data,
+                            source,
+                            by,
+                            labels      = c(data = "horizons", source = "source"),
+                            many_to_one = FALSE,
+                            call        = rlang::caller_env()) {
+
+  data_label   <- labels[["data"]]
+  source_label <- labels[["source"]]
+
+  ## The key names one column on each side -----------------------------------
+
+  if (length(by) > 1) {
+
+    abort_horizons(c(
+      "{.arg by} must name one join column, not {length(by)}.",
+      "x" = "Got: {.field {by}}.",
+      "i" = "Make a composite key column first, then join on it."
+    ), kind = "input", call = call)
+
+  }
+
+  ### NULL, character(0), NA or a number name no column; a named string passes.
+  check_arg(rlang::check_string, by, call = call)
+
+  ### A `by` of length one is named or not; it cannot be partly named.
+  if (!is.null(names(by)) && any(names(by) != "")) {
+
+    by_data   <- names(by)
+    by_source <- unname(by)
+
+  } else {
+
+    by_data   <- by
+    by_source <- by
+
+  }
+
+  if (!by_data %in% names(data)) {
+
+    abort_horizons(c(
+      "The join column {.field {by_data}} is not in the {data_label} data.",
+      "i" = "Available: {.field {names(data)}}."
+    ), kind = "input", call = call)
+
+  }
+
+  if (!by_source %in% names(source)) {
+
+    abort_horizons(c(
+      "The join column {.field {by_source}} is not in the {source_label} data.",
+      "i" = "Available: {.field {names(source)}}."
+    ), kind = "input", call = call)
+
+  }
+
+  ## A text key is read as text -----------------------------------------------
+
+  given_data_key   <- data[[by_data]]
+  given_source_key <- source[[by_source]]
+
+  data_key <- if (is_text(given_data_key)) plain_text(given_data_key) else given_data_key
+
+  if (is_text(given_source_key)) source[[by_source]] <- plain_text(given_source_key)
+  source_key <- source[[by_source]]
+
+  ## The two keys join without a conversion -----------------------------------
+  ## The join's own rule, checked on the keys alone, with no rows: dplyr joins
+  ## an integer key to a double one, but not text to a number. Converting one
+  ## here would not be exact (as.character(1e5) is "1e+05"), and %in% would
+  ## convert silently, so it is refused. The keys keep their class with no
+  ## rows: `key[0]` drops a class that has no `[` method of its own, which
+  ## would hide it from this check and leave it to the join.
+
+  no_rows <- function(key) {
+    kept       <- attributes(key)
+    kept$names <- NULL
+    key        <- key[0]
+    attributes(key) <- kept
+    key
+  }
+
+  key_types_join <- rlang::try_fetch(
+    {
+      dplyr::left_join(tibble::tibble(key = no_rows(data_key)),
+                       tibble::tibble(key = no_rows(source_key)), by = "key")
+      TRUE
+    },
+    dplyr_error_join_incompatible_type = function(e) FALSE
+  )
+
+  if (!key_types_join) {
+
+    remedy <- if (is.character(data_key)) {
+      "Read the {source_label}'s {.field {by_source}} as text, as {.code readr::read_csv(file, col_types = readr::cols({by_source} = \"c\"))} does, so each key is kept as written."
+    } else {
+      "Give {.field {by_source}} in the {source_label} the type {.field {by_data}} has in the {data_label} data before joining."
+    }
+
+    abort_horizons(c(
+      "The join keys hold different types, so no key can match exactly.",
+      "x" = "{.field {by_data}} is {.obj_type_friendly {given_data_key}} in the {data_label} data and {.field {by_source}} is {.obj_type_friendly {given_source_key}} in the {source_label}.",
+      "i" = remedy
+    ), kind = "input", call = call)
+
+  }
+
+  ## No NA keys on either side ------------------------------------------------
+  ## An NA key identifies no sample. Left in, an NA on each side would pass
+  ## the duplicate checks below and be joined to each other.
+
+  n_na_data   <- sum(is.na(given_data_key))
+  n_na_source <- sum(is.na(source_key))
+
+  if (n_na_data > 0 || n_na_source > 0) {
+
+    na_counts <- c(
+      if (n_na_data > 0)   paste0(n_na_data, " in ", data_label, " data ('", by_data, "')"),
+      if (n_na_source > 0) paste0(n_na_source, " in ", source_label, " ('", by_source, "')")
+    )
+
+    abort_horizons(c(
+      "NA values in join key: {paste(na_counts, collapse = ', ')}.",
+      "i" = "An NA key identifies no sample, so it cannot be joined.",
+      "i" = "Drop the rows without a key, or fill their keys in, then join."
+    ), kind = "input", call = call)
+
+  }
+
+  ## No repeated key in the source --------------------------------------------
+
+  source_dup_idx <- duplicated(source_key)
+
+  if (any(source_dup_idx)) {
+
+    dup_vals   <- unique(source_key[source_dup_idx])
+    dup_counts <- table(source_key)[as.character(dup_vals)]
+    dup_strs   <- paste0('"', names(dup_counts), '" (', dup_counts, "x)")
+
+    abort_horizons(c(
+      "Duplicate values in {source_label} join key {.field {by_source}}.",
+      "x" = "Duplicated: {dup_strs}.",
+      "i" = "Each sample must appear exactly once in the {source_label} data."
+    ), kind = "input", call = call)
+
+  }
+
+  ## No repeated key in the table, unless the join is many-to-one -------------
+
+  data_dup_idx <- if (many_to_one) FALSE else duplicated(given_data_key)
+
+  if (any(data_dup_idx)) {
+
+    dup_vals   <- unique(given_data_key[data_dup_idx])
+    dup_counts <- table(given_data_key)[as.character(dup_vals)]
+    dup_strs   <- paste0('"', names(dup_counts), '" (', dup_counts, "x)")
+
+    abort_horizons(c(
+      "Duplicate values in {data_label} join key {.field {by_data}}.",
+      "x" = "Duplicated: {dup_strs}.",
+      "i" = "Each sample must have its own key value to join on."
+    ), kind = "input", call = call)
+
+  }
+
+  ## No sample matched: nothing to join ---------------------------------------
+  ## The case and whitespace hints ride on this refusal and on add_response()'s
+  ## under-half warning.
+
+  data_ids <- unique(data_key)
+  hints    <- key_match_hints(data_ids, source_key, by_data, by_source, data_label)
+
+  if (!any(data_ids %in% source_key)) {
+
+    data_title   <- tools::toTitleCase(data_label)
+    source_title <- tools::toTitleCase(source_label)
+    d_preview    <- paste0('"', utils::head(data_ids, 3), '"', collapse = ", ")
+    s_preview    <- paste0('"', utils::head(source_key, 3), '"', collapse = ", ")
+
+    abort_horizons(c(
+      "No sample in the {data_label} data matches the {source_label}.",
+      "x" = "0 of {length(data_ids)} samples matched on {.field {by_data}}.",
+      "i" = "{data_title} IDs: {d_preview}{if (length(data_ids) > 3) ', ...' else ''}.",
+      "i" = "{source_title} IDs: {s_preview}{if (length(source_key) > 3) ', ...' else ''}.",
+      hints
+    ), kind = "input", call = call)
+
+  }
+
+  list(by_data = by_data, by_source = by_source, data_key = data_key, source = source, hints = hints)
+
+}
+
+#' Say when a case or whitespace difference would match more samples
+#'
+#' @description
+#' The hints a join's no-match refusal and [add_response()]'s under-half
+#' warning carry. The case hint names the change to the source's key that
+#' matches more samples, `tolower()` or `toupper()`; when the keys match only
+#' with case ignored on both sides, it says so without naming either. The
+#' whitespace hint, by the same rule, names `trimws()` on the source only
+#' when that matches more samples; when trimming the table's keys would, it
+#' says the spaces are there; and when only trimming both would, it says so.
+#'
+#' @param data_ids The table's keys, each once.
+#' @param source_ids The source's keys.
+#' @param by_data,by_source Character(1). The key's column in the table and
+#'   in the source, as the hints name them.
+#' @param data_label Character(1). The table, as the hints name it
+#'   (`"horizons"` gives "the horizons data").
+#' @return A named character vector of `"i"` bullets, empty when neither
+#'   difference would match more samples. The columns' names are written into
+#'   each bullet, with their braces doubled, so the bullets read the same in
+#'   whichever frame raises them.
+#' @keywords internal
+#' @noRd
+key_match_hints <- function(data_ids, source_ids, by_data, by_source, data_label) {
+
+  n_exact <- sum(data_ids %in% source_ids)
+  column  <- gsub("([{}])", "\\1\\1", by_source)
+  key     <- gsub("([{}])", "\\1\\1", by_data)
+
+  case_hint <- if (sum(tolower(data_ids) %in% tolower(source_ids)) > n_exact) {
+
+    n_lower <- sum(data_ids %in% tolower(source_ids))
+    n_upper <- sum(data_ids %in% toupper(source_ids))
+    change  <- if (n_lower >= n_upper) "tolower" else "toupper"
+
+    if (max(n_lower, n_upper) > n_exact) {
+      c("i" = paste0("This looks like a case mismatch: try {.code mutate(source, ", column, " = ", change, "(", column, "))}."))
+    } else {
+      c("i" = paste0("This looks like a case mismatch: {.field ", column, "} matches more samples with case ignored, so give the two keys the same case."))
+    }
+
+  }
+
+  whitespace_hint <- if (sum(trimws(data_ids) %in% trimws(source_ids)) > n_exact) {
+
+    if (sum(data_ids %in% trimws(source_ids)) > n_exact) {
+      c("i" = paste0("This looks like a whitespace issue: try {.code mutate(source, ", column, " = trimws(", column, "))}."))
+    } else if (sum(trimws(data_ids) %in% source_ids) > n_exact) {
+      c("i" = paste0("This looks like a whitespace issue: the spaces are in the ", data_label, " data's {.field ", key, "}, so trim them there."))
+    } else {
+      c("i" = paste0("This looks like a whitespace issue: {.field ", column, "} matches more samples with surrounding spaces ignored, so trim the spaces from both keys."))
+    }
+
+  }
+
+  c(case_hint, whitespace_hint)
 
 }
