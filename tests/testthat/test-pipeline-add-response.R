@@ -570,6 +570,18 @@ test_that("add_response() detects a whitespace pattern", {
                fixed = TRUE)
   expect_no_match(conditionMessage(err), "case mismatch", fixed = TRUE)
 
+  ## The spaces in the horizons ids: trimming the source, as the hint once
+  ## said whichever side held them, matches nothing
+  hd_spaced <- make_test_hd(c("S001 ", "S002 ", "S003 "))
+  lab_plain <- tibble::tibble(sample_id = c("S001", "S002", "S003"), SOC = c(1, 2, 3))
+
+  err <- tryCatch(add_response(hd_spaced, lab_plain, variable = "SOC"), error = identity)
+  expect_s3_class(err, "horizons_error_input")
+  expect_match(conditionMessage(err),
+               "This looks like a whitespace issue: the spaces are in the horizons data's sample_id, so trim them there.",
+               fixed = TRUE)
+  expect_no_match(conditionMessage(err), "trimws", fixed = TRUE)
+
 })
 
 test_that("add_response() carries its low-match hints in the warning, and the tree keeps its order (#91)", {

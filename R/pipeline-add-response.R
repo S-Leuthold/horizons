@@ -652,7 +652,7 @@ check_join_keys <- function(data,
   ## under-half warning.
 
   data_ids <- unique(data_key)
-  hints    <- key_match_hints(data_ids, source_key, by_source)
+  hints    <- key_match_hints(data_ids, source_key, by_data, by_source, data_label)
 
   if (!any(data_ids %in% source_key)) {
 
@@ -682,22 +682,27 @@ check_join_keys <- function(data,
 #' warning carry. The case hint names the change to the source's key that
 #' matches more samples, `tolower()` or `toupper()`; when the keys match only
 #' with case ignored on both sides, it says so without naming either. The
-#' whitespace hint names `trimws()`.
+#' whitespace hint, by the same rule, names `trimws()` on the source only
+#' when that matches more samples; when trimming the table's keys would, it
+#' says the spaces are there; and when only trimming both would, it says so.
 #'
 #' @param data_ids The table's keys, each once.
 #' @param source_ids The source's keys.
-#' @param by_source Character(1). The source's key column, as the hint names
-#'   it.
+#' @param by_data,by_source Character(1). The key's column in the table and
+#'   in the source, as the hints name them.
+#' @param data_label Character(1). The table, as the hints name it
+#'   (`"horizons"` gives "the horizons data").
 #' @return A named character vector of `"i"` bullets, empty when neither
-#'   difference would match more samples. The column's name is written into
-#'   each bullet, with its braces doubled, so the bullets read the same in
+#'   difference would match more samples. The columns' names are written into
+#'   each bullet, with their braces doubled, so the bullets read the same in
 #'   whichever frame raises them.
 #' @keywords internal
 #' @noRd
-key_match_hints <- function(data_ids, source_ids, by_source) {
+key_match_hints <- function(data_ids, source_ids, by_data, by_source, data_label) {
 
   n_exact <- sum(data_ids %in% source_ids)
   column  <- gsub("([{}])", "\\1\\1", by_source)
+  key     <- gsub("([{}])", "\\1\\1", by_data)
 
   case_hint <- if (sum(tolower(data_ids) %in% tolower(source_ids)) > n_exact) {
 
@@ -714,7 +719,15 @@ key_match_hints <- function(data_ids, source_ids, by_source) {
   }
 
   whitespace_hint <- if (sum(trimws(data_ids) %in% trimws(source_ids)) > n_exact) {
-    c("i" = paste0("This looks like a whitespace issue: try {.code mutate(source, ", column, " = trimws(", column, "))}."))
+
+    if (sum(data_ids %in% trimws(source_ids)) > n_exact) {
+      c("i" = paste0("This looks like a whitespace issue: try {.code mutate(source, ", column, " = trimws(", column, "))}."))
+    } else if (sum(trimws(data_ids) %in% source_ids) > n_exact) {
+      c("i" = paste0("This looks like a whitespace issue: the spaces are in the ", data_label, " data's {.field ", key, "}, so trim them there."))
+    } else {
+      c("i" = paste0("This looks like a whitespace issue: {.field ", column, "} matches more samples with surrounding spaces ignored, so trim the spaces from both keys."))
+    }
+
   }
 
   c(case_hint, whitespace_hint)

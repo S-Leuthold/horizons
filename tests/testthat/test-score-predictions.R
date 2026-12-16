@@ -810,6 +810,25 @@ describe("score_predictions() - refusals", {
                  fixed = TRUE)
     expect_no_match(conditionMessage(err), "case mismatch", fixed = TRUE)
 
+    ## Stray spaces in the predictions' ids: the hint says they are there, as
+    ## trimming the source would match nothing
+    predicted <- score_predicted()
+    predicted$sample_id <- paste0(predicted$sample_id, " ")
+
+    err <- tryCatch(score_predictions(predicted, truth = SOC, source = score_lab()), error = identity)
+    expect_match(conditionMessage(err),
+                 "This looks like a whitespace issue: the spaces are in the prediction data's sample_id, so trim them there.",
+                 fixed = TRUE)
+
+    ## Spaces on both sides: only trimming both matches
+    lab <- score_lab()
+    lab$sample_id <- paste0(" ", lab$sample_id)
+
+    err <- tryCatch(score_predictions(predicted, truth = SOC, source = lab), error = identity)
+    expect_match(conditionMessage(err),
+                 "This looks like a whitespace issue: sample_id matches more samples with surrounding spaces ignored, so trim the spaces from both keys.",
+                 fixed = TRUE)
+
   })
 
 })
