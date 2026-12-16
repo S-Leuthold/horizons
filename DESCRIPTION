@@ -119,6 +119,7 @@ Collate:
     'pipeline-add-response.R'
     'pipeline-configure.R'
     'pipeline-validate.R'
+    'pipeline-keep-samples.R'
     'evaluate-single-config.R'
     'pipeline-evaluate.R'
     'accessors.R'
