@@ -403,9 +403,11 @@ add_response <- function(x,
 #'
 #' @description
 #' The one reading of a `source` argument, [add_response()]'s and
-#' [score_predictions()]'s: a data frame is taken as it is, and a single
-#' string is the path of a CSV file, read with `readr::read_csv()`. Anything
-#' else, or a path to no file, is refused as an input error.
+#' [score_predictions()]'s: a data frame is taken as it is, ungrouped (dplyr
+#' groups, often left by `summarise()`, mean nothing to a table of measured
+#' values), and a single string is the path of a CSV file, read with
+#' `readr::read_csv()`. Anything else, or a path to no file, is refused as an
+#' input error.
 #'
 #' @param source The argument as given.
 #' @param call The frame the refusals report: the verb's.
@@ -427,7 +429,7 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 
   }
 
-  if (!is_path) return(list(data = source, label = "tibble"))
+  if (!is_path) return(list(data = dplyr::ungroup(source), label = "tibble"))
 
   if (!file.exists(source)) {
 

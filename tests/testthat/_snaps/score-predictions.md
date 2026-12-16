@@ -1,3 +1,13 @@
+# score_predictions() - grouped data / refuses a grouping column the output names its own
+
+    Code
+      score_predictions(grouped, truth = SOC)
+    Condition <horizons_error_input>
+      Error in `score_predictions()`:
+      ! `data` is grouped by a column the output names its own.
+      x Grouped by: group.
+      i Rename it before grouping, as `dplyr::rename()` does.
+
 # score_predictions() - refusals / refuses data that is not a data frame, or has no rows
 
     Code

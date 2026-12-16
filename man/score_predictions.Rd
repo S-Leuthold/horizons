@@ -15,7 +15,8 @@ score_predictions(
 }
 \arguments{
 \item{data}{A data frame of predictions, such as \code{\link[=predict]{predict()}}'s output,
-with at least one row.}
+with at least one row. A data frame grouped with \code{dplyr::group_by()} is
+scored group by group (Details).}
 
 \item{truth}{The column of measured values, bare or quoted: a column of
 \code{source} when \code{source} is given, else of \code{data}. It must hold plain
@@ -37,7 +38,8 @@ the value the column in \code{source}, as in \code{\link[=add_response]{add_resp
 or of \code{source}, to score by as well as over every row.}
 }
 \value{
-A tibble with one row per reading and metric:
+A tibble with one row per reading and metric, led by the grouping
+columns when \code{data} is grouped:
 \describe{
 \item{config_id}{The configuration, present when \code{data} has a
 \code{config_id} column.}
@@ -61,8 +63,8 @@ samples, with the metrics \code{evaluate()} and \code{fit()} store, plus the bia
 the RPIQ, and, when the predictions carry \code{predict()}'s interval and
 applicability-domain columns, the interval coverage and the share of
 samples out of domain. The readings come back as one long table, one row
-per metric, by configuration when the predictions hold several and by
-group when a grouping column is named.
+per metric, by configuration when the predictions hold several, and by
+group when a grouping column is named or \code{data} is grouped.
 }
 \details{
 \strong{Two ways in.} With \code{source = NULL}, \code{data} holds both columns: \code{truth}
@@ -98,6 +100,21 @@ with \code{group} given, a reading follows for each value of that column (a
 factor's in its level order, any other's sorted in byte order, the same
 in every locale), and a row whose group is \code{NA} counts in the first
 reading only.
+
+\strong{Grouped data.} A \code{data} grouped with \code{dplyr::group_by()} is scored one
+group at a time, as yardstick's metrics and \link[=horizons_metrics]{rpd()} score
+one: the grouping columns lead the output, and within each group the
+readings are what the call gives on that group's rows alone, by
+configuration and by \code{group} as above. A grouping by \code{config_id} is the
+split already made, so \code{config_id} appears once. The two ways of grouping
+differ in shape, not in numbers: \code{group_by(layer)} gives each layer's
+readings with \code{layer} as a leading column and no reading over every row, as
+yardstick does, while \code{group = "layer"} gives the reading over every row
+first and then each layer's, in the \code{group} column, as the results tables
+hold them. Each layer's readings are the same either way. A grouping column
+may not take a name the output gives its own columns (\code{group}, \code{.metric},
+\code{.estimate}, \code{n}). A grouped \code{source} is read ungrouped, as
+\code{\link[=add_response]{add_response()}} reads it.
 
 \strong{What is scored.} A pair with a missing value on either side (a sample
 not measured, a prediction \code{predict()} returned as \code{NA}, or one it

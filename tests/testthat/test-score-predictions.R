@@ -369,6 +369,126 @@ describe("score_predictions() - configurations and groups", {
 
 
 ## ---------------------------------------------------------------------------
+## Grouped data
+## ---------------------------------------------------------------------------
+
+## Two configurations of the eight samples, with different predictions, and
+## a site beside the layer
+score_two_configs <- function() {
+
+  first  <- score_predicted()
+  second <- score_predicted()
+  second$.pred <- second$.pred + c(0.3, -0.2, 0.5, 0.1, -0.4, 0.2, 0.6, -0.1)
+
+  dplyr::bind_rows(
+    tibble::add_column(first,  config_id = "cfg_b", site = rep(c("x", "y"), 4), .after = "sample_id"),
+    tibble::add_column(second, config_id = "cfg_a", site = rep(c("x", "y"), 4), .after = "sample_id")
+  )
+
+}
+
+describe("score_predictions() - grouped data", {
+
+  it("scores a data frame grouped by config_id rather than refusing it", {
+
+    ## dplyr::select() on a grouped table adds the grouping column back, so
+    ## .pred selected two columns and the call was refused for it
+    predicted <- score_two_configs()
+
+    grouped <- expect_no_error(
+      score_predictions(dplyr::group_by(predicted, config_id), truth = SOC, source = score_lab())
+    )
+
+    ## config_id once, leading, in the grouping's order
+    expect_named(grouped, c("config_id", "group", ".metric", ".estimate", "n"))
+    expect_identical(unique(grouped$config_id), c("cfg_a", "cfg_b"))
+
+    ## Each configuration's readings are the ungrouped call's
+    ungrouped <- score_predictions(predicted, truth = SOC, source = score_lab())
+    for (id in c("cfg_a", "cfg_b")) {
+      expect_identical(grouped[grouped$config_id == id, ], ungrouped[ungrouped$config_id == id, ])
+    }
+
+  })
+
+  it("reads a grouped source ungrouped", {
+
+    ## Lab values averaged with group_by() and summarise() arrive grouped
+    lab <- dplyr::group_by(score_lab(), sample_id)
+
+    got <- expect_no_error(score_predictions(score_predicted(), truth = SOC, source = lab, group = "layer"))
+    expect_identical(got, score_predictions(score_predicted(), truth = SOC, source = score_lab(), group = "layer"))
+
+  })
+
+  it("gives one set of readings per group, each the ungrouped call on that group's rows", {
+
+    predicted <- score_two_configs()
+    lab       <- score_lab()
+
+    grouped <- score_predictions(dplyr::group_by(predicted, site), truth = SOC, source = lab, group = "layer")
+
+    ## The grouping column leads, then what the ungrouped call returns
+    expect_named(grouped, c("site", "config_id", "group", ".metric", ".estimate", "n"))
+    expect_identical(unique(grouped$site), c("x", "y"))
+
+    for (s in c("x", "y")) {
+      want <- score_predictions(predicted[predicted$site == s, ], truth = SOC, source = lab, group = "layer")
+      expect_identical(grouped[grouped$site == s, -1], want)
+    }
+
+  })
+
+  it("agrees with group = on each group's numbers, and differs only in shape", {
+
+    pairs <- score_pairs()
+
+    by_dplyr <- score_predictions(dplyr::group_by(pairs, layer), truth = SOC)
+    by_arg   <- score_predictions(pairs, truth = SOC, group = "layer")
+
+    ## group_by() gives each layer only; group = gives every row, then each
+    expect_identical(unique(by_dplyr$layer), c("sub", "top"))
+    expect_identical(unique(by_arg$group), c(NA, "sub", "top"))
+
+    for (layer in c("sub", "top")) {
+      a <- by_dplyr[by_dplyr$layer == layer, ]
+      b <- by_arg[!is.na(by_arg$group) & by_arg$group == layer, ]
+      expect_identical(a$.metric, b$.metric)
+      expect_identical(a$.estimate, b$.estimate)
+      expect_identical(a$n, b$n)
+    }
+
+  })
+
+  it("gives a group kept empty by .drop = FALSE one reading, every value NA", {
+
+    pairs <- score_pairs()
+    pairs$layer <- factor(pairs$layer, levels = c("top", "sub", "deep"))
+
+    scores <- score_predictions(dplyr::group_by(pairs, layer, .drop = FALSE), truth = SOC)
+    deep   <- scores[scores$layer == "deep", ]
+
+    expect_identical(deep$.metric, SCORE_METRICS)
+    expect_true(all(is.na(deep$.estimate)))
+    expect_identical(unique(deep$n), 0L)
+
+  })
+
+  it("refuses a grouping column the output names its own", {
+
+    pairs <- score_pairs()
+    names(pairs)[names(pairs) == "layer"] <- "group"
+    grouped <- dplyr::group_by(pairs, group)
+
+    expect_error(score_predictions(grouped, truth = SOC), class = "horizons_error_input")
+    expect_snapshot(error = TRUE, cnd_class = TRUE, score_predictions(grouped, truth = SOC))
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
 ## Coverage and the out-of-domain share
 ## ---------------------------------------------------------------------------
 

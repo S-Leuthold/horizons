@@ -18,8 +18,8 @@
 #' the RPIQ, and, when the predictions carry `predict()`'s interval and
 #' applicability-domain columns, the interval coverage and the share of
 #' samples out of domain. The readings come back as one long table, one row
-#' per metric, by configuration when the predictions hold several and by
-#' group when a grouping column is named.
+#' per metric, by configuration when the predictions hold several, and by
+#' group when a grouping column is named or `data` is grouped.
 #'
 #' @details
 #' **Two ways in.** With `source = NULL`, `data` holds both columns: `truth`
@@ -55,6 +55,21 @@
 #' factor's in its level order, any other's sorted in byte order, the same
 #' in every locale), and a row whose group is `NA` counts in the first
 #' reading only.
+#'
+#' **Grouped data.** A `data` grouped with `dplyr::group_by()` is scored one
+#' group at a time, as yardstick's metrics and [rpd()][horizons_metrics] score
+#' one: the grouping columns lead the output, and within each group the
+#' readings are what the call gives on that group's rows alone, by
+#' configuration and by `group` as above. A grouping by `config_id` is the
+#' split already made, so `config_id` appears once. The two ways of grouping
+#' differ in shape, not in numbers: `group_by(layer)` gives each layer's
+#' readings with `layer` as a leading column and no reading over every row, as
+#' yardstick does, while `group = "layer"` gives the reading over every row
+#' first and then each layer's, in the `group` column, as the results tables
+#' hold them. Each layer's readings are the same either way. A grouping column
+#' may not take a name the output gives its own columns (`group`, `.metric`,
+#' `.estimate`, `n`). A grouped `source` is read ungrouped, as
+#' [add_response()] reads it.
 #'
 #' **What is scored.** A pair with a missing value on either side (a sample
 #' not measured, a prediction `predict()` returned as `NA`, or one it
@@ -107,7 +122,8 @@
 #'   a scored pair, and the share is 0.
 #'
 #' @param data A data frame of predictions, such as [predict()]'s output,
-#'   with at least one row.
+#'   with at least one row. A data frame grouped with `dplyr::group_by()` is
+#'   scored group by group (Details).
 #' @param truth The column of measured values, bare or quoted: a column of
 #'   `source` when `source` is given, else of `data`. It must hold plain
 #'   numbers.
@@ -123,7 +139,8 @@
 #' @param group `NULL` (the default), or the name of one column, of `data`
 #'   or of `source`, to score by as well as over every row.
 #'
-#' @return A tibble with one row per reading and metric:
+#' @return A tibble with one row per reading and metric, led by the grouping
+#'   columns when `data` is grouped:
 #'   \describe{
 #'     \item{config_id}{The configuration, present when `data` has a
 #'       `config_id` column.}
@@ -206,6 +223,28 @@ score_predictions <- function(data,
 
   check_arg(rlang::check_string, group, allow_null = TRUE)
 
+  ## The dplyr groups of `data` -------------------------------------------------
+  ### One set of readings per group, as yardstick's metrics give, with the
+  ### grouping columns leading. Every column is read from the ungrouped
+  ### table: dplyr::select() adds grouping columns back to what it selects.
+
+  grouped_by <- dplyr::group_vars(data)
+  group_keys <- if (length(grouped_by) > 0) dplyr::group_keys(data)
+  group_rows <- if (length(grouped_by) > 0) dplyr::group_rows(data)
+  data       <- dplyr::ungroup(data)
+
+  clash <- intersect(grouped_by, c("group", ".metric", ".estimate", "n"))
+
+  if (length(clash) > 0) {
+
+    abort_horizons(c(
+      "{.arg data} is grouped by {cli::qty(clash)}{?a column/columns} the output names {?its/their} own.",
+      "x" = "Grouped by: {.field {clash}}.",
+      "i" = "Rename {cli::qty(clash)}{?it/them} before grouping, as {.code dplyr::rename()} does."
+    ), kind = "input")
+
+  }
+
   estimate_col <- score_column(data, rlang::enquo(estimate), "estimate", "the prediction data")
 
   ## ---------------------------------------------------------------------------
@@ -286,12 +325,10 @@ score_predictions <- function(data,
   }
 
   ## ---------------------------------------------------------------------------
-  ## Step 3: One reading per configuration, and per group within it
+  ## Step 3: The readings, one set per dplyr group or one over every row
   ## ---------------------------------------------------------------------------
-
-  has_config <- "config_id" %in% names(scored)
-  configs    <- if (has_config) unique(scored$config_id) else NA
-  unit_of    <- if (has_config) match(scored$config_id, configs) else rep(1L, nrow(scored))
+  ## Within a dplyr group, the readings are what the ungrouped call gives on
+  ## its rows: one per configuration, each over every row and then per group.
 
   intervals <- if (all(c(".pred_lower", ".pred_upper") %in% names(scored))) {
     tibble::tibble(.pred_lower     = scored$.pred_lower,
@@ -299,9 +336,65 @@ score_predictions <- function(data,
                    .interval_width = scored$.pred_upper - scored$.pred_lower)
   }
 
+  if (is.null(group_keys)) {
+
+    return(score_units(scored, seq_len(nrow(scored)), truth_col, estimate_col, group, intervals))
+
+  }
+
+  per_group <- lapply(seq_len(nrow(group_keys)), function(i) {
+
+    readings <- score_units(scored, group_rows[[i]], truth_col, estimate_col, group, intervals)
+
+    ### A config_id grouping is the split score_units() already makes, so the
+    ### column is carried once, where the grouping puts it
+    if ("config_id" %in% grouped_by) readings$config_id <- NULL
+
+    dplyr::bind_cols(group_keys[rep(i, nrow(readings)), , drop = FALSE], readings)
+
+  })
+
+  dplyr::bind_rows(per_group)
+
+}
+
+
+## ---------------------------------------------------------------------------
+## Helpers
+## ---------------------------------------------------------------------------
+
+#' The readings of some rows: per configuration, over every row and per group
+#'
+#' @description
+#' One unit per `config_id` among `rows` (in order of first appearance), or
+#' one when the table has no such column. Within each, the reading over every
+#' row (`group` `NA`), then, when `group` is given, one per value of that
+#' column among the unit's rows: a factor's in its level order, any other's
+#' in radix (byte) order. A row whose group is `NA` is in the first reading
+#' only.
+#'
+#' @param scored The predictions with the measured values beside them.
+#' @param rows Integer. The rows of `scored` to read.
+#' @param truth_col,estimate_col Character(1). The two columns.
+#' @param group `NULL`, or Character(1), the column to score by.
+#' @param intervals `NULL`, or the interval columns of every row of `scored`
+#'   (`score_reading()`'s `intervals`).
+#' @return A tibble: `config_id` when `scored` has one, `group`, `.metric`,
+#'   `.estimate` and `n`. With no rows, one reading, every value `NA` and
+#'   `n` 0, its `config_id` `NA`.
+#' @keywords internal
+#' @noRd
+score_units <- function(scored, rows, truth_col, estimate_col, group, intervals) {
+
+  ### No rows (a dplyr group kept empty by .drop = FALSE) give one reading,
+  ### all NA, as yardstick gives an empty group
+  has_config <- "config_id" %in% names(scored)
+  configs    <- if (has_config && length(rows) > 0) unique(scored$config_id[rows]) else NA
+  unit_of    <- if (has_config) match(scored$config_id[rows], configs) else rep(1L, length(rows))
+
   readings <- lapply(seq_along(configs), function(i) {
 
-    unit_rows <- which(unit_of == i)
+    unit_rows <- rows[unit_of == i]
 
     ### The reading over every row, then one per group present in the unit
     group_rows <- list(unit_rows)
@@ -326,12 +419,12 @@ score_predictions <- function(data,
 
     unit_readings <- lapply(seq_along(group_rows), function(j) {
 
-      rows    <- group_rows[[j]]
+      rows_j  <- group_rows[[j]]
       reading <- score_reading(
-        truth     = scored[[truth_col]][rows],
-        estimate  = scored[[estimate_col]][rows],
-        intervals = if (!is.null(intervals)) intervals[rows, , drop = FALSE],
-        ad_flag   = if (".ad_flag" %in% names(scored)) scored$.ad_flag[rows]
+        truth     = scored[[truth_col]][rows_j],
+        estimate  = scored[[estimate_col]][rows_j],
+        intervals = if (!is.null(intervals)) intervals[rows_j, , drop = FALSE],
+        ad_flag   = if (".ad_flag" %in% names(scored)) scored$.ad_flag[rows_j]
       )
 
       tibble::add_column(reading, group = group_vals[[j]], .before = 1)
@@ -349,11 +442,6 @@ score_predictions <- function(data,
   dplyr::bind_rows(readings)
 
 }
-
-
-## ---------------------------------------------------------------------------
-## Helpers
-## ---------------------------------------------------------------------------
 
 #' The one column an argument names, holding plain numbers
 #'
