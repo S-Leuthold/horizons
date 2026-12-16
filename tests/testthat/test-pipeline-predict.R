@@ -345,6 +345,27 @@ describe("predict.horizons_fit() - config selection", {
 
 describe("predict.horizons_fit() - members by rank", {
 
+  it("uses show_best()'s first member by default, rank 1, where the evaluation ranked another member first", {
+
+    fx    <- ens_fitted()
+    new   <- ens_test_set()
+    first <- show_best(fx, n = 1)$config_id
+
+    ## The fixture's two rankings disagree (fixtures/README.md): the
+    ## evaluation put another of the members first
+    expect_true(fx$evaluation$best_config %in% names(fx$models$workflows))
+    expect_false(identical(first, fx$evaluation$best_config))
+
+    by_default <- predict(fx, new, interval = FALSE)
+
+    expect_identical(fx$models$best_config, first)
+    expect_identical(by_default, predict(fx, new, config = first, interval = FALSE))
+    expect_identical(by_default, predict(fx, new, config = 1, interval = FALSE))
+    expect_false(identical(by_default$.pred,
+                           predict(fx, new, config = fx$evaluation$best_config, interval = FALSE)$.pred))
+
+  })
+
   it("predicts a rank's member, numbered as show_best() lists the members, in one block", {
 
     fx     <- ens_fitted()
