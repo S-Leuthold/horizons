@@ -1442,7 +1442,7 @@ test_that("print() and summary() count the masked columns beside the predictors,
   printed <- capture.output(print(obj))
   summed  <- capture.output(summary(obj))
 
-  expect_true(any(grepl("Predictors: 8 (4000–3982 cm⁻¹, 2 masked)", printed, fixed = TRUE)))
+  expect_true(any(grepl("8 predictors (4000 to 3982 cm-1, 2 masked)", printed, fixed = TRUE)))
   expect_true(any(grepl("Predictors: 8 (2 masked)", summed, fixed = TRUE)))
   expect_true(any(grepl("Range: 4000–3982 cm⁻¹", summed, fixed = TRUE)))
 
@@ -1458,7 +1458,7 @@ test_that("print() and summary() give the axis's range for wavenumbers named in 
   printed <- capture.output(print(obj))
   summed  <- capture.output(summary(obj))
 
-  expect_true(any(grepl("Predictors: 3 (4000–3996 cm⁻¹)", printed, fixed = TRUE)))
+  expect_true(any(grepl("3 predictors (4000 to 3996 cm-1)", printed, fixed = TRUE)))
   expect_true(any(grepl("Range: 4000–3996 cm⁻¹", summed, fixed = TRUE)))
   expect_true(any(grepl("Step: 2 cm⁻¹", summed, fixed = TRUE)))
 

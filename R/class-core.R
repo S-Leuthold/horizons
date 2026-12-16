@@ -3608,32 +3608,19 @@ best_config_score <- function(evaluation, best_id, metric) {
 
 }
 
-#' Print method for horizons_data objects
+#' print() of an evaluated, fitted or ensembled object, as it was
 #'
 #' @description
-#' Displays a concise, tree-style summary of a horizons_data object. Shows
-#' key dimensions, the current pipeline stage and how many warnings and notes
-#' the log holds at a glance.
+#' The tree print() drew before its sections were built from facts
+#' (R/class-print.R). [format.horizons_data()] calls it for an object with
+#' results until the evaluated, fitted and ensembled sections are built
+#' there too.
 #'
-#' @details
-#' The print output adapts based on what's populated in the object:
-#'
-#' - **Empty objects** (no data and an empty log): Shows "(empty)" with a
-#'   hint to use `spectra()`
-#' - **Objects with data**: Shows sample count, predictor count, wavenumber
-#'   range, and the outcome and responses if present
-#' - **The log**: How many warnings and notes it holds; [summary()] lists
-#'   them
-#'
-#' The output uses the tree-style formatting of the verbs' progress output.
-#'
-#' @param x `horizons_data`. The object to print.
-#' @param ... Additional arguments (ignored, for S3 compatibility).
-#'
-#' @return `horizons_data`. The input object, returned invisibly.
-#'
-#' @export
-print.horizons_data <- function(x, ...) {
+#' @param x A horizons object with `evaluation$results`.
+#' @return `x`, invisibly; prints the tree.
+#' @keywords internal
+#' @noRd
+print_horizons_legacy <- function(x) {
 
   ## ---------------------------------------------------------------------------
   ## Header

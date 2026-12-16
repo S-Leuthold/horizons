@@ -3,37 +3,22 @@
     Code
       print(obj)
     Output
-      ── horizons_data ──
-      
-      (empty)
-      
+      -- horizons_data: empty --------------------------------------------------------
       Use spectra() to load data.
     Code
       print(logged)
     Output
-      ── horizons_data ──
-      
-      Log
-         └─ 1 warning, 1 note
-      
-      Use summary() for details.
+      -- horizons_data: 0 samples ----------------------------------------------------
+      Log         1 warning, 1 note; summary() for the full record
 
 # print.horizons_data shows the counts, the outcome and the log's warnings and notes
 
     Code
       print(obj)
     Output
-      ── horizons_data ──
-      
-      Data
-         ├─ Samples: 4
-         ├─ Predictors: 3 (4000–3996 cm⁻¹)
-         └─ Outcome: SOC
-      
-      Log
-         └─ 1 warning, 1 note
-      
-      Use summary() for details.
+      -- horizons_data: 4 samples ----------------------------------------------------
+      Data        4 samples, 3 predictors (4000 to 3996 cm-1), SOC
+      Log         1 warning, 1 note; summary() for the full record
 
 # summary.horizons_data of an empty object shows the tuning defaults, an empty log and spectra() as the next step
 
@@ -151,24 +136,12 @@
     Code
       print(obj)
     Output
-      ── horizons_data ──
-      
-      Data
-         ├─ Samples: 12
-         ├─ Predictors: 851 (4000–600 cm⁻¹)
-         └─ Responses: clay, oc
-      
-      Selection
-         ├─ Scope: batch (2 groups)
-         ├─ k: 3
-         ├─ Targets: 4 rows
-         ├─ Pool: 12 rows; drawn per property: clay 12/12, oc 12/12
-         └─ Space: PCA 12 components, mahalanobis; twins excluded: 0 flagged, 0 removed
-      
-      Log
-         └─ 0 warnings, 2 notes
-      
-      Use summary() for details.
+      -- horizons_data: 12 samples ---------------------------------------------------
+      Data        12 samples, 851 predictors (4000 to 600 cm-1), responses: clay, oc
+      Selection   batch scope (2 groups), k = 3; 4 target rows, 12 pool rows
+                  drawn per property: clay 12/12, oc 12/12
+                  space: PCA 12 components, mahalanobis; twins: 0 flagged, 0 removed
+      Log         0 warnings, 2 notes; summary() for the full record
 
 # summary.horizons_data mirrors the selection block and names it in the pipeline status
 

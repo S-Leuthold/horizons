@@ -1142,9 +1142,7 @@ test_that("print.horizons_data shows response info after add_response()", {
 
   ## Assert ----------------------------------------------------------------
 
-  expect_true(any(grepl("Responses", output)))
-  expect_true(any(grepl("SOC", output)))
-  expect_true(any(grepl("POM_C", output)))
+  expect_true(any(grepl("responses: SOC, POM_C", output, fixed = TRUE)))
 
 })
 
@@ -1160,7 +1158,7 @@ test_that("print.horizons_data omits response line when none exist", {
 
   ## Assert ----------------------------------------------------------------
 
-  expect_false(any(grepl("Responses", output)))
+  expect_false(any(grepl("responses", output, fixed = TRUE)))
 
 })
 

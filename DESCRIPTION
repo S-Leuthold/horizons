@@ -84,6 +84,7 @@ Collate:
     'zzz.R'
     'constants.R'
     'class-core.R'
+    'class-print.R'
     'metrics.R'
     'utils-errors.R'
     'utils-files.R'
