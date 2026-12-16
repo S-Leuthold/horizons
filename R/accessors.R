@@ -102,7 +102,9 @@ tune::show_best
 #' `control_horizons(keep_traces = TRUE)`).
 #'
 #' @seealso [evaluate()] and [fit()], whose "The results tables" sections
-#'   describe each table and every value its columns take.
+#'   describe each table and every value its columns take, and
+#'   [score_predictions()], which scores any predictions against measured
+#'   values with the same metrics.
 #'
 #' @examples
 #' \dontrun{

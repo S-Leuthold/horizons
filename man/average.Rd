@@ -219,3 +219,7 @@ hd |> average(on_all_outliers = "drop")
 }
 
 }
+\seealso{
+\code{\link[=keep_samples]{keep_samples()}} and \code{\link[=exclude_samples]{exclude_samples()}}, which keep or remove
+samples by id, every scan of each before averaging.
+}

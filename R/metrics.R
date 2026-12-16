@@ -29,6 +29,9 @@
 #' tibble in the standard `yardstick` format (`.metric`, `.estimator`,
 #' `.estimate`).
 #'
+#' @seealso [score_predictions()], which scores a set of predictions with
+#'   these and the package's other metrics in one table.
+#'
 #' @name horizons_metrics
 NULL
 

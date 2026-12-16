@@ -179,3 +179,7 @@ predict(fitted, new_spectra, config = "all")
 }
 
 }
+\seealso{
+\code{\link[=score_predictions]{score_predictions()}}, which scores the predictions against
+measured values.
+}

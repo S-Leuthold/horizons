@@ -72,12 +72,14 @@ To run the whole pipeline on synthetic spectra, with no data of your own, see [`
 - `parse_ids()` pulls sample identifiers out of OPUS file names, and `average()` averages replicate scans.
 - `standardize()` puts spectra on a common wavenumber grid.
 - `add_response()` joins laboratory measurements to the spectra.
+- `keep_samples()` and `exclude_samples()` keep or remove the samples you name, every scan of each, and `exclude_samples()` records the reason for each on the object's log.
 - `configure()` sets up the factorial comparison across models (random forest, Cubist, XGBoost, LightGBM, PLS regression, elastic net, SVM, neural network, MARS), spectral preprocessing (raw, Savitzky-Golay, SNV, first and second derivatives), feature selection (PCA, correlation, Boruta, CARS) and response transformations (log, log10, square root).
 - `validate()` checks the data and the grid before anything runs.
 - `evaluate()` tunes and cross-validates every configuration, in parallel on [mirai](https://mirai.r-lib.org) daemons.
 - `fit()` refits the best configurations, with conformal prediction intervals and an applicability-domain check.
 - `ensemble()` stacks fitted models into an ensemble.
 - `predict()` predicts new samples, with intervals and applicability flags.
+- `score_predictions()` scores predictions against measured values with the package's metrics, by configuration and by group.
 - `select_training()` draws a training set from a reference spectral library, such as the Kellogg Soil Survey Laboratory MIR library from the Open Soil Spectral Library, for samples without laboratory measurements of their own.
 
 ## Current development
