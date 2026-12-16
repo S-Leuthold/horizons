@@ -161,6 +161,10 @@
 #' ens <- ensemble(fitted, compute_uq = FALSE)
 #' }
 #'
+#' @seealso [print()][print.horizons_data()] and
+#'   [summary()][summary.horizons_data()], which show the ensemble's test
+#'   readings beside its members'.
+#'
 #' @export
 ensemble <- function(x,
                      method     = "penalized",
@@ -307,17 +311,8 @@ ensemble <- function(x,
     cat("\u2502\n")
     cat(paste0("\u2502  Method: ", method, "\n"))
     cat(paste0("\u2502  Members: ", length(members), "\n"))
-    ### The weighted meta-learner is tuned by nothing: optimize chooses its
-    ### weights
-    cat(paste0(
-      if (method == "weighted") "\u2502  Weights: " else "\u2502  Tuning: ",
-      if (method == "weighted") {
-        if (optimize) "inverse out-of-fold RMSE" else "equal"
-      } else {
-        if (optimize) "CV on out-of-fold matrix" else "fixed defaults"
-      },
-      "\n"
-    ))
+    weighting <- ensemble_weighting(method, optimize)
+    cat(paste0("\u2502  ", weighting[1], ": ", weighting[2], "\n"))
     if (par_by_user && debug) {
       cat("\u2502  Parallel: off, since debug runs in this session\n")
     }
@@ -494,6 +489,28 @@ ensemble <- function(x,
   signal_log(collector, x)
 
   x
+
+}
+
+#' How an ensemble's combination was set, in words
+#'
+#' @description
+#' The weighted meta-learner is tuned by nothing: `optimize` chooses its
+#' weights. The others are tuned by CV on the out-of-fold matrix, or take
+#' fixed defaults. `ensemble()`'s tree and `summary()` say it in these words.
+#'
+#' @param method Character(1). The meta-learner method.
+#' @param optimize Logical(1).
+#' @return Character(2): the label (`"Weights"` or `"Tuning"`) and its value.
+#' @keywords internal
+#' @noRd
+ensemble_weighting <- function(method, optimize) {
+
+  if (identical(method, "weighted")) {
+    c("Weights", if (optimize) "inverse out-of-fold RMSE" else "equal")
+  } else {
+    c("Tuning", if (optimize) "CV on out-of-fold matrix" else "fixed defaults")
+  }
 
 }
 

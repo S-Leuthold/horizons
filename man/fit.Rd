@@ -277,12 +277,14 @@ folds, or \code{fit()} refuses, as \code{evaluate()} does.
 \code{fit()} records its members' results as six tables on the \code{models} slot,
 the tables \code{\link[=evaluate]{evaluate()}} records on the \code{evaluation} slot (see "The results
 tables" there), each keyed by \code{config_id} and holding \code{outcome}, the
-outcome column's name. They hold the members only, in rank order:
+outcome column's name. They hold the members only, in the order \code{fit()}
+took them from the evaluation's ranking:
 \itemize{
 \item \code{results}: one row per member, with its \code{status} (\code{"success"}, or
 \code{"failed"}: see "Members that fail"), its CV-above-test check
 (\code{cv_above_test} and \code{cv_above_test_reason}; see Value) and
-\code{runtime_secs}.
+\code{runtime_secs}. \code{"success"} says only that the member was fitted and
+scored, not how good its model is; its metrics say that.
 \item \code{metrics}: eighteen rows for each member that succeeded, a
 cross-validated (\code{set} \code{"cv"}), a test-set (\code{"test"}) and a
 training-set (\code{"train"}) row for each metric, and none for one that
@@ -324,6 +326,14 @@ bound did not change it.
 \link[=evaluation_accessors]{collect_notes()} and
 \link[=evaluation_accessors]{show_best()} read the members' tables on a fitted
 object, and the evaluation's with \code{from = "evaluate"}.
+
+\code{models$best_config} is the member \code{\link[=predict]{predict()}} uses by default: the first
+by the members' own cross-validated value of \code{models$metric}, ties going
+to the first \code{config_id}, which is the first row of
+\link[=evaluation_accessors]{show_best()} on the fitted object; when no member
+has a value, the first member fitted. The members' own values are read at
+the hyperparameters each kept, on \code{fit()}'s folds, so this member can
+differ from \code{evaluate()}'s first choice among them.
 }
 
 \section{Members that fail}{
@@ -526,3 +536,9 @@ would otherwise be fitted to a constant. The message names the outcome,
 the value, how many rows have it and where the other rows went (#132).
 }
 
+\seealso{
+\link[=evaluation_accessors]{show_best()} and
+\link[=evaluation_accessors]{collect_metrics()}, which read the members'
+results tables; \link[=print.horizons_data]{print()} and
+\link[=summary.horizons_data]{summary()}, which show them.
+}

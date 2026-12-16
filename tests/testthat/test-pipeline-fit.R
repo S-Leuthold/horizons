@@ -211,7 +211,7 @@ describe("fit() - success path", {
 
   })
 
-  it("orders members by the cross-validated rank metric and records the top one as best_config, with the rank metric used", {
+  it("orders members by the evaluation's cross-validated rank metric, records the first by their own as best_config, and the rank metric used", {
 
     shared <- fit60()
     obj    <- shared$obj
@@ -225,9 +225,10 @@ describe("fit() - success path", {
 
     expect_equal(result$models$results$config_id, expected[seq_len(nrow(result$models$results))])
 
-    ## best_config is the durable ranking fact predict() reads; it must be the
-    ## first config in best-first workflow order, and a real fitted config.
-    expect_equal(result$models$best_config, names(result$models$workflows)[1])
+    ## best_config is the durable fact predict() reads: the first member by
+    ## the members' own cross-validated metric, show_best()'s first row, and
+    ## a real fitted config
+    expect_identical(result$models$best_config, show_best(result, n = 1)$config_id)
     expect_true(result$models$best_config %in% names(result$models$workflows))
     expect_true(is.character(result$models$metric))
 
@@ -456,12 +457,12 @@ describe("fit() - the members' results tables", {
     expect_identical(table_findings(models, obj$config$configs$config_id, "SOC", slot = "models"), character(0))
     expect_equal(nrow(res), min(2L, sum(obj$evaluation$results$status == "success")))
 
-    ## In rank order, the order fit() took them from the evaluation, and the
-    ## first that succeeded is best_config
+    ## In rank order, the order fit() took them from the evaluation; the
+    ## first by the members' own cross-validated metric is best_config
     ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(obj$evaluation, models$metric))$rows,
                                  models$metric)
     expect_identical(res$config_id, ranked$config_id[seq_len(nrow(res))])
-    expect_identical(models$best_config, res$config_id[res$status == "success"][1])
+    expect_identical(models$best_config, show_best(shared$fit, n = 1)$config_id)
 
     successes <- res$config_id[res$status == "success"]
 
@@ -2169,24 +2170,24 @@ describe("check_cv_above_test()", {
 
 describe("format_test_coverage()", {
 
-  it("reports the measured coverage, the row count and the nominal level", {
+  it("reports how many test values fell inside their intervals, of how many, at what level, and their mean width", {
 
     uq <- list(level_default = 0.9, test_coverage = 0.875, n_test = 48L,
                test_mean_width = 3.0412)
 
     expect_identical(
       format_test_coverage(uq),
-      "UQ coverage: 87.5% on 48 held-out test rows (nominal 90%, mean width 3.04)"
+      "42 of 48 test values (88%) fell inside their 90% intervals; mean width 3.04"
     )
 
   })
 
   it("says the coverage was not measured when it is missing", {
 
-    expect_match(format_test_coverage(list(level_default = 0.9)),
-                 "not measured (nominal 90%)", fixed = TRUE)
-    expect_match(format_test_coverage(list(level_default = 0.9, test_coverage = NA_real_)),
-                 "not measured", fixed = TRUE)
+    expect_identical(format_test_coverage(list(level_default = 0.9)),
+                     "90% intervals, not measured on the test values")
+    expect_identical(format_test_coverage(list(level_default = 0.9, test_coverage = NA_real_)),
+                     "90% intervals, not measured on the test values")
 
   })
 

@@ -1565,13 +1565,12 @@ test_that("summary.horizons_data produces output", {
 
   result <- spectra(test_data)
 
-  ## summary method uses cat() — capture stdout ------------------------------
+  ## The summary prints itself when shown ----------------------------------
 
   output <- capture.output(summary(result))
 
-  expect_true(any(grepl("horizons_data", output)))
-  expect_true(any(grepl("Samples", output)))
-  expect_true(any(grepl("Predictors", output)))
+  expect_true(any(grepl("horizons_data summary", output, fixed = TRUE)))
+  expect_true(any(grepl("1 sample, 1 predictor", output, fixed = TRUE)))
 
 })
 

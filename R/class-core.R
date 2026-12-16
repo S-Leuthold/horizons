@@ -1459,16 +1459,18 @@ check_selection_shape <- function(selection, sample_ids = NULL) {
 #'
 #' @details
 #' `print()` and `summary()` show the same facts at different depths, so
-#' they share this one renderer and cannot drift apart. `removed_suffix` is
-#' empty unless rows have left the object since the draw, in which case it
-#' names the count \u2014 the record describes a draw the object no longer
-#' matches exactly, and that should be visible.
+#' they share this one renderer and cannot drift apart. `rows_removed` is
+#' the rows that have left the object since the draw, 0 when none have (or
+#' the record does not hold a single count): the record describes a draw
+#' the object no longer matches exactly, and that should be visible.
 #'
 #' @param selection [List.] The record from `x$selection`.
 #'
-#' @return [List.] Character fields: `scope`, `groups`, `k`, `target_rows`,
+#' @return [List.] Character fields: `scope`, `groups`, `k` (the phrase as
+#'   printed: "k = 50", or "k per property: clay 3, oc 5"), `target_rows`,
 #'   `target_source`, `pool_rows`, `drawn`, `space`, `metric`, `twins`,
-#'   `removed_suffix`, `properties`, `n_membership`.
+#'   `properties`; `n_membership`, the membership table's rows (an integer)
+#'   or "unknown"; and `rows_removed`, a number.
 #'
 #' @seealso [print.horizons_data()], [summary.horizons_data()]
 #' @noRd
@@ -1499,15 +1501,15 @@ describe_selection <- function(selection) {
 
   k_str <- if (is.null(s$k) || !length(s$k)) {
 
-    "unknown"
+    "k = unknown"
 
   } else if (length(unique(s$k)) == 1L) {
 
-    as.character(s$k[[1]])
+    paste0("k = ", s$k[[1]])
 
   } else {
 
-    paste(paste0(names(s$k), " = ", s$k), collapse = ", ")
+    paste0("k per property: ", paste(paste(names(s$k), s$k), collapse = ", "))
 
   }
 
@@ -1555,13 +1557,9 @@ describe_selection <- function(selection) {
     } else {
       "unknown"
     },
-    removed_suffix = if (!is.null(removed) && length(removed) && removed > 0) {
-      paste0("; rows removed since the draw: ", removed)
-    } else {
-      ""
-    },
     properties     = or_unknown(s$properties),
-    n_membership   = if (is.data.frame(selection$membership)) nrow(selection$membership) else "unknown"
+    n_membership   = if (is.data.frame(selection$membership)) nrow(selection$membership) else "unknown",
+    rows_removed   = if (is.numeric(removed) && length(removed) == 1L && !is.na(removed)) removed else 0
   )
 
 }
@@ -2775,7 +2773,14 @@ response_bound_findings <- function(rb, rng) {
 #'    refused. Extra keys are tolerated. The run-provenance keys `workers`
 #'    and `layout` are checked as `evaluation`'s are.
 #' 2. **workflows**: a non-empty named list; `n_models` equals its length.
-#' 3. **best_config**: a length-1 character that is one of the workflow keys.
+#' 3. **best_config**: a length-1 character that is one of the workflow keys:
+#'    the member [predict()] uses by default, which [fit()] sets to the first
+#'    by the members' own cross-validated value of `metric` (the first row of
+#'    [show_best()][evaluation_accessors]), or to the first workflow, the
+#'    first in the evaluation's ranking, when none has a value. Once the
+#'    results tables hold, `best_config` must be that member
+#'    (`default_member()`): a fit made before the rule, whose `best_config`
+#'    is the evaluation's first member, is refused with the remedy.
 #' 4. **metric**: a length-1 character naming one of the metrics of
 #'    `METRICS`: the one the members were ranked, and re-tuned, by.
 #' 5. **predictor_schema**: a non-empty character vector (the training-axis
@@ -2995,9 +3000,34 @@ validate_horizons_fit <- function(x, call = rlang::caller_env()) {
 
   outcome_col <- x$data$role_map$variable[x$data$role_map$role %in% "outcome"]
 
-  errors <- c(errors, table_findings(md, config_ids = x$config$configs$config_id,
-                                     outcome = if (length(outcome_col) == 1L) outcome_col,
-                                     slot = "models"))
+  table_errors <- table_findings(md, config_ids = x$config$configs$config_id,
+                                 outcome = if (length(outcome_col) == 1L) outcome_col,
+                                 slot = "models")
+  errors <- c(errors, table_errors)
+
+  ## best_config is the member predict() uses by default, by the rule fit()
+  ## writes it with (default_member()): the first by the members' own
+  ## cross-validated metric, the first row show_best() lists and rank 1, or
+  ## the first workflow when none ranks. A fit made before that rule, or a
+  ## best_config set by hand, names another member, and predict()'s default
+  ## would differ from rank 1. Read once the tables the ranking reads hold.
+  rm_valid <- is.character(md[["metric"]]) && length(md[["metric"]]) == 1 && isTRUE(md[["metric"]] %in% names(METRICS))
+  bc_valid <- is.character(bc) && length(bc) == 1 && !is.na(bc) && wf_valid && bc %in% wf_keys
+
+  if (bc_valid && rm_valid && length(table_errors) == 0) {
+
+    expected <- default_member(md, md[["metric"]], wf_keys)
+
+    if (!identical(bc, expected)) {
+
+      label  <- metric_label(md[["metric"]])
+      errors <- c(errors, cli::format_inline(
+        "{.field best_config} ({bc}) is not the member {.fn predict} uses by default, {expected}: the first by the members' own cross-validated {label}, or the first workflow when none has one"
+      ))
+
+    }
+
+  }
 
   ## Every fitted workflow is a member that succeeded, which is what
   ## gather_members() and predict() take it for
@@ -3351,10 +3381,8 @@ is_ensembled <- function(x) {
 #'
 #' @description
 #' `TRUE` if [fit()] calibrated conformal UQ bundles that survive on the
-#' object — i.e. `x$models$uq` is a non-empty list. Formalizes the inline
-#' `!is.null(x$models$uq) && length(x$models$uq) > 0` test used by the print
-#' and summary methods. Safe on any object: a missing `models` slot answers
-#' `FALSE`.
+#' object — i.e. `x$models$uq` is a non-empty list. Safe on any object: a
+#' missing `models` slot answers `FALSE`.
 #'
 #' @details
 #' This checks the single-model UQ slot populated by [fit()] (per-config CQR
@@ -3403,99 +3431,6 @@ has_ad <- function(x) {
 }
 
 
-## ---------------------------------------------------------------------------
-## selected_member() \u2014 The fitted member print() and summary() report
-## ---------------------------------------------------------------------------
-
-#' Find the member fit() selected, for print() and summary()
-#'
-#' @description
-#' Returns the readings of `models$best_config`, the member `fit()` chose
-#' on cross-validated ranks and the one `predict()` uses by default, from
-#' its rows of the results tables, with the label `fit()`'s console gives
-#' it. The member with the
-#' lowest test error is never reported in its place: that is a best of N on
-#' the held-out rows, optimistic, and can name a different configuration.
-#'
-#' @param x A `horizons_fit`.
-#'
-#' @return `NULL` when `models$best_config` is unset or has no row in
-#'   `models$results`; otherwise a list with `id`, `test` and `cv` (its
-#'   test-set and cross-validated value of each metric of `METRICS`, named
-#'   by metric, from `models$metrics`), `cv_se` (the cross-validated values'
-#'   standard errors, likewise) and `label`: `"Cold-started"` after `fit()`'s
-#'   cold start, where nothing was ranked, else `"CV-selected"`.
-#'
-#' @seealso [print.horizons_data()], [summary.horizons_data()]
-#' @noRd
-selected_member <- function(x) {
-
-  best_id <- x$models$best_config
-  models  <- x$models
-
-  if (!is.character(best_id) || length(best_id) != 1L || is.na(best_id) ||
-      !is.data.frame(models$results) || !is.data.frame(models$metrics)) {
-
-    return(NULL)
-
-  }
-
-  if (!best_id %in% models$results$config_id) return(NULL)
-
-  values <- function(set, column = ".estimate") {
-    vapply(names(METRICS), function(m) unname(metric_values(models, set, m, column)[best_id]), numeric(1))
-  }
-
-  list(
-    id    = best_id,
-    test  = values("test"),
-    cv    = values("cv"),
-    cv_se = values("cv", "std_err"),
-    label = if (isFALSE(x$evaluation$screened)) "Cold-started" else "CV-selected"
-  )
-
-}
-
-
-#' The member whose measured interval coverage print() and summary() report
-#'
-#' @description
-#' The figure belongs to one member, so it is named: the member `fit()`
-#' selected when it has a UQ bundle, else the first that does.
-#'
-#' @param x A `horizons_fit` with at least one UQ bundle.
-#' @return Character(1), a `config_id` among `names(x$models$uq)`.
-#' @keywords internal
-#' @noRd
-uq_report_member <- function(x) {
-
-  best_id <- x$models$best_config
-
-  if (!is.null(best_id) && best_id %in% names(x$models$uq)) best_id else names(x$models$uq)[1]
-
-}
-
-#' The line print() and summary() report an ensemble's own intervals with
-#'
-#' @description
-#' The CV+ intervals `predict()` serves for an ensemble are its own, not its
-#' members', so they get a line of their own, with their measured coverage
-#' on the held-out test rows ([format_test_coverage()]), as a member's has.
-#'
-#' @param x A `horizons_ensemble`.
-#' @return Character(1).
-#' @keywords internal
-#' @noRd
-ensemble_uq_line <- function(x) {
-
-  uq <- x$ensemble$uq
-
-  paste0("Ensemble intervals (CV+): ",
-         if (is.null(uq)) cli::col_silver("disabled") else format_test_coverage(uq))
-
-}
-
-
 #' The source an object was read from, on one line
 #'
 #' @description
@@ -3515,82 +3450,12 @@ source_label <- function(source) {
 
 }
 
-#' print()'s line for the log: its warnings and notes, counted
-#'
-#' @description
-#' Reads the log as a table, as every reader of it does: no verb's row is
-#' singled out.
-#'
-#' @param log The object's log, shaped like [new_log()]'s.
-#' @return `NULL`, invisibly; prints the section.
-#' @keywords internal
-#' @noRd
-print_log_count <- function(log) {
-
-  if (!is.data.frame(log)) return(invisible(NULL))
-
-  n_warn <- sum(log$type == "warning", na.rm = TRUE)
-  n_note <- sum(log$type == "note", na.rm = TRUE)
-
-  cat(cli::style_bold("Log\n"))
-  cat(paste0("   \u2514\u2500 ", n_warn, " warning", if (n_warn != 1) "s", ", ",
-             n_note, " note", if (n_note != 1) "s", "\n"))
-  cat("\n")
-
-  invisible(NULL)
-
-}
-
-#' summary()'s section for the log: every row, in order
-#'
-#' @description
-#' One line per row: when its call ran, the verb, for a warning its topic,
-#' and the message, in the order the verbs wrote them. The data verbs' notes
-#' record how the object was made, so the section reads as its history, and
-#' its first time is when the object was made. Like [print_log_count()], it
-#' reads the log as a table. A row without a time (a log built by hand)
-#' shows none.
-#'
-#' @inheritParams print_log_count
-#' @return `NULL`, invisibly; prints the section.
-#' @keywords internal
-#' @noRd
-summary_log <- function(log) {
-
-  if (!is.data.frame(log)) return(invisible(NULL))
-
-  cat(cli::style_bold("Log\n"))
-
-  n <- nrow(log)
-
-  if (n == 0) {
-
-    cat(cli::col_silver("   \u2514\u2500 (empty)\n\n"))
-    return(invisible(NULL))
-
-  }
-
-  time  <- if ("time" %in% names(log)) format(log$time, "%Y-%m-%d %H:%M:%S") else rep(NA, n)
-  when  <- ifelse(is.na(time), "", paste0(time, " "))
-  lines <- paste0(when, log$verb, "()",
-                  ifelse(log$type == "warning", paste0(" warning (", log$topic, ")"), ""),
-                  ": ", log$message)
-
-  branch <- c(rep("\u251C\u2500", n - 1), "\u2514\u2500")
-
-  cat(paste0("   ", branch, " ", lines, "\n"), sep = "")
-  cat("\n")
-
-  invisible(NULL)
-
-}
-
-#' The best configuration's score, as print() and summary() show it
+#' The best configuration's score, as evaluate()'s tree shows it
 #'
 #' @description
 #' The CV value of the rank metric, which ranked it (#50), then its held-out
-#' test value, each labeled: one line both methods print, so the two cannot
-#' give one "Best" two unlabeled values.
+#' test value, each labeled, so the line cannot give one "Best" two
+#' unlabeled values.
 #'
 #' @param evaluation The `evaluation` slot, holding the results tables.
 #' @param best_id Character(1). The best configuration's id.
@@ -3605,799 +3470,5 @@ best_config_score <- function(evaluation, best_id, metric) {
 
   paste0("CV ", metric_label(metric), " = ", round(cv, 3),
          " (test ", metric_label(metric), " = ", round(test, 3), ")")
-
-}
-
-#' Print method for horizons_data objects
-#'
-#' @description
-#' Displays a concise, tree-style summary of a horizons_data object. Shows
-#' key dimensions, the current pipeline stage and how many warnings and notes
-#' the log holds at a glance.
-#'
-#' @details
-#' The print output adapts based on what's populated in the object:
-#'
-#' - **Empty objects** (no data and an empty log): Shows "(empty)" with a
-#'   hint to use `spectra()`
-#' - **Objects with data**: Shows sample count, predictor count, wavenumber
-#'   range, and the outcome and responses if present
-#' - **The log**: How many warnings and notes it holds; [summary()] lists
-#'   them
-#'
-#' The output uses the tree-style formatting of the verbs' progress output.
-#'
-#' @param x `horizons_data`. The object to print.
-#' @param ... Additional arguments (ignored, for S3 compatibility).
-#'
-#' @return `horizons_data`. The input object, returned invisibly.
-#'
-#' @export
-print.horizons_data <- function(x, ...) {
-
-  ## ---------------------------------------------------------------------------
-  ## Header
-  ## ---------------------------------------------------------------------------
-
-  ## Most-derived class first: horizons_ensemble inherits horizons_fit, so the
-  ## ensemble check must precede the fit check or an ensemble mislabels as a fit.
-  class_label <- if (inherits(x, "horizons_ensemble")) {
-    "horizons_ensemble"
-  } else if (inherits(x, "horizons_fit")) {
-    "horizons_fit"
-  } else if (inherits(x, "horizons_eval")) {
-    "horizons_eval"
-  } else {
-    "horizons_data"
-  }
-
-  cat(cli::style_bold(paste0("\u2500\u2500 ", class_label, " \u2500\u2500\n\n")))
-
-  ## ---------------------------------------------------------------------------
-  ## Check if truly empty (no data and nothing on the log)
-  ## ---------------------------------------------------------------------------
-
-  has_data <- !is.null(x$data$analysis)
-  has_log  <- is.data.frame(x$log) && nrow(x$log) > 0
-
-  if (!has_data && !has_log) {
-
-    cat(cli::col_silver("(empty)\n\n"))
-    cat(cli::col_silver("Use spectra() to load data.\n"))
-    return(invisible(x))
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Data section
-  ## ---------------------------------------------------------------------------
-
-  if (has_data) {
-
-    cat(cli::style_bold("Data\n"))
-
-    # Samples
-    cat(paste0("   \u251C\u2500 Samples: ", x$data$n_rows, "\n"))
-
-    # Determine which optional sections follow Samples
-    has_responses <- !is.null(x$data$n_responses) && x$data$n_responses > 0
-    has_outcome   <- any(x$data$role_map$role == "outcome")
-
-    # Predictors with wavenumber range
-    if (!is.null(x$data$n_predictors) && x$data$n_predictors > 0) {
-
-      ## The range is the axis's, masked bands included, read as every
-      ## reader reads it (axis_wavenumbers()), and the masked columns are
-      ## counted beside the predictors
-      axis_wn        <- axis_wavenumbers(x)
-      axis_wn        <- axis_wn[!is.na(axis_wn)]
-      n_masked       <- length(masked_columns(x$data$role_map))
-      masked_str     <- if (n_masked > 0) paste0(", ", n_masked, " masked") else ""
-
-      has_more <- has_outcome || has_responses
-      branch   <- if (has_more) "\u251C\u2500" else "\u2514\u2500"
-
-      if (length(axis_wn) > 0) {
-
-        wn_range  <- range(axis_wn)
-        range_str <- paste0(" (", wn_range[2], "\u2013", wn_range[1], " cm\u207B\u00B9", masked_str, ")")
-        cat(paste0("   ", branch, " Predictors: ", x$data$n_predictors, range_str, "\n"))
-
-      } else {
-
-        cat(paste0("   ", branch, " Predictors: ", x$data$n_predictors,
-                   if (n_masked > 0) paste0(" (", n_masked, " masked)"), "\n"))
-
-      }
-    }
-
-    # Outcome (promoted response)
-    if (has_outcome) {
-
-      outcome_var <- x$data$role_map$variable[x$data$role_map$role == "outcome"]
-      branch      <- if (has_responses) "\u251C\u2500" else "\u2514\u2500"
-      cat(paste0("   ", branch, " Outcome: ", outcome_var, "\n"))
-
-    }
-
-    # Responses
-    if (has_responses) {
-
-      response_vars <- x$data$role_map$variable[x$data$role_map$role == "response"]
-      cat(paste0("   \u2514\u2500 Responses: ", paste(response_vars, collapse = ", "), "\n"))
-
-    }
-
-    cat("\n")
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Selection section (rows drawn from a pool by select_training())
-  ## ---------------------------------------------------------------------------
-
-  if (!is.null(x$selection)) {
-
-    sel <- describe_selection(x$selection)
-
-    cat(cli::style_bold("Selection\n"))
-    cat(paste0("   \u251c\u2500 Scope: ", sel$scope, " (", sel$groups, ")\n"))
-    cat(paste0("   \u251c\u2500 k: ", sel$k, "\n"))
-    cat(paste0("   \u251c\u2500 Targets: ", sel$target_rows, " rows\n"))
-    cat(paste0("   \u251c\u2500 Pool: ", sel$pool_rows, " rows; drawn per property: ", sel$drawn, "\n"))
-    cat(paste0("   \u2514\u2500 Space: ", sel$space, ", ", sel$metric,
-               "; twins excluded: ", sel$twins, sel$removed_suffix, "\n"))
-    cat("\n")
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Evaluation section (horizons_eval and beyond)
-  ## ---------------------------------------------------------------------------
-
-  has_eval <- !is.null(x$evaluation$results)
-
-  ## fit()'s cold start (#45) records its one configuration without
-  ## evaluating it, so there is no success count or winner to report.
-  if (has_eval && isFALSE(x$evaluation$screened)) {
-
-    cat(cli::style_bold("Evaluation\n"))
-    n_cold <- nrow(x$evaluation$results)
-    cat(paste0("   \u2514\u2500 Configs evaluated: none (fit() started cold from ",
-               n_cold, " configuration", if (n_cold != 1) "s", ")\n"))
-    cat("\n")
-
-  } else if (has_eval) {
-
-    cat(cli::style_bold("Evaluation\n"))
-
-    eval_res  <- x$evaluation$results
-    n_success <- sum(eval_res$status == "success", na.rm = TRUE)
-    n_total   <- nrow(eval_res)
-
-    ## The Best line prints only when a configuration succeeded and is the
-    ## best. Whichever line is last closes the branch; the Best line used to
-    ## stay open on a fitted object, and Successful did whenever nothing
-    ## succeeded.
-    best_id   <- x$evaluation$best_config
-    metric    <- x$evaluation[["metric"]] %||% DEFAULT_METRIC
-    show_best <- n_success > 0 && length(best_id) == 1 && isTRUE(best_id %in% eval_res$config_id)
-
-    cat(paste0("   \u251C\u2500 Configs evaluated: ", n_total, "\n"))
-    cat(paste0("   ", if (show_best) "\u251C\u2500" else "\u2514\u2500",
-               " Successful: ", n_success, "\n"))
-
-    ## Best config
-    if (show_best) {
-
-      ## Ranking is on the CV metric (#50), which the eval validator
-      ## requires; the held-out test value goes beside it.
-      cat(paste0("   \u2514\u2500 Best: ", best_id, " \u2014 ",
-                 best_config_score(x$evaluation, best_id, metric), "\n"))
-
-    }
-
-    cat("\n")
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Models section (horizons_fit)
-  ## ---------------------------------------------------------------------------
-
-  has_models <- !is.null(x$models$workflows)
-
-  if (has_models) {
-
-    cat(cli::style_bold("Models\n"))
-
-    n_models <- x$models$n_models %||% length(x$models$workflows)
-    cat(paste0("   \u251C\u2500 Fitted: ", n_models, "\n"))
-
-    ## The member fit() selected on CV ranks, with its test metrics (#136)
-    sel <- selected_member(x)
-
-    if (!is.null(sel)) {
-
-      cat(paste0(
-        "   \u251C\u2500 ", sel$label, ": ", sel$id,
-        " \u2014 test RMSE = ", round(sel$test[["rmse"]], 3),
-        ", RPD = ", round(sel$test[["rpd"]], 2), "\n"
-      ))
-
-    }
-
-    ## UQ status, with the measured coverage of one member's intervals, and
-    ## an ensemble's own intervals after it
-    uq_present  <- has_uq(x)
-    is_ensemble <- inherits(x, "horizons_ensemble")
-    branch      <- if (is_ensemble) "\u251C\u2500" else "\u2514\u2500"
-    stem        <- if (is_ensemble) "\u2502" else " "
-
-    if (uq_present) {
-
-      uq_id <- uq_report_member(x)
-
-      cat(paste0("   ", branch, " UQ: ", cli::col_green("enabled"),
-                 " (", length(x$models$uq), " configs)\n"))
-      cat(paste0("   ", stem, "     \u2514\u2500 ", uq_id, ": ",
-                 format_test_coverage(x$models$uq[[uq_id]]), "\n"))
-
-    } else {
-
-      cat(paste0("   ", branch, " UQ: ", cli::col_silver("disabled"), "\n"))
-
-    }
-
-    if (is_ensemble) cat(paste0("   \u2514\u2500 ", ensemble_uq_line(x), "\n"))
-
-    cat("\n")
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Log section: what the verbs reported, counted
-  ## ---------------------------------------------------------------------------
-
-  print_log_count(x$log)
-
-  ## ---------------------------------------------------------------------------
-  ## Status hint
-  ## ---------------------------------------------------------------------------
-
-  cat(cli::col_silver("Use summary() for details.\n"))
-
-  invisible(x)
-
-}
-
-
-#' Summary method for horizons_data objects
-#'
-#' @description
-#' Displays a comprehensive, detailed summary of a horizons_data object. Shows
-#' data characteristics, configuration status, every row of the log, and
-#' pipeline state. Designed for scientists who want to see the complete
-#' picture.
-#'
-#' @details
-#' The summary output provides significantly more detail than `print()`:
-#'
-#' - **Data section**: Sample ID preview, wavenumber range and step size,
-#'   response names, outcome variable, memory footprint
-#' - **Selection section**: Scope and groups, properties, k, pool size, rows
-#'   drawn per property, similarity space and metric, twins excluded, and any
-#'   rows removed since the draw (present only for objects from
-#'   `select_training()`)
-#' - **Configuration section**: Tuning parameter defaults, config count, and
-#'   the outcome range when it is not the default `c(0, Inf)`
-#' - **Validation section**: Whether validation has run, pass/fail status
-#' - **Evaluation section**: The configurations' outcomes and the rank
-#'   metric, then the best configuration with its model, its cross-validated
-#'   value of the rank metric (which ranked it) beside its held-out test
-#'   value, as `print()` shows them, and its other test metrics
-#' - **Log section**: Every row of the log, in order: when its call ran, the
-#'   verb, for a warning its topic, and the message. The data verbs' notes
-#'   record how the object was made, from the source onward
-#' - **Pipeline status**: Current stage and next step guidance, noting when
-#'   the rows were drawn from a pool
-#'
-#' Uses tree-style formatting consistent with the rest of the package.
-#'
-#' @param object `horizons_data`. The object to summarize.
-#' @param ... Additional arguments (ignored, for S3 compatibility).
-#'
-#' @return `horizons_data`. The input object, returned invisibly.
-#'
-#' @export
-summary.horizons_data <- function(object, ...) {
-
-  x <- object
-
-  ## ---------------------------------------------------------------------------
-  ## Header
-  ## ---------------------------------------------------------------------------
-
-  header_line <- paste0(rep("\u2500", 79), collapse = "")
-  ## Most-derived class first: horizons_ensemble inherits horizons_fit, so the
-  ## ensemble check must precede the fit check or an ensemble mislabels as a fit.
-  class_label <- if (inherits(x, "horizons_ensemble")) {
-    "horizons_ensemble"
-  } else if (inherits(x, "horizons_fit")) {
-    "horizons_fit"
-  } else if (inherits(x, "horizons_eval")) {
-    "horizons_eval"
-  } else {
-    "horizons_data"
-  }
-
-  header_text <- paste0("\u2500\u2500 ", class_label, " summary ")
-  pad_len     <- max(0, 80 - nchar(header_text))
-  cat(cli::style_bold(paste0(header_text,
-      paste0(rep("\u2500", pad_len), collapse = ""), "\n\n")))
-
-  ## ---------------------------------------------------------------------------
-  ## Data section
-  ## ---------------------------------------------------------------------------
-
-  has_data <- !is.null(x$data$analysis)
-
-  if (has_data) {
-
-    cat(cli::style_bold("Data\n"))
-
-    ## Samples with preview ----
-
-    sample_ids   <- x$data$analysis$sample_id
-    n_to_show    <- min(3, length(sample_ids))
-    preview      <- paste(sample_ids[1:n_to_show], collapse = ", ")
-    if (length(sample_ids) > 3) preview <- paste0(preview, ", ...")
-
-    cat(paste0("   \u251C\u2500 Samples: ", x$data$n_rows, "\n"))
-    cat(paste0("   \u2502     \u2514\u2500 First: ", preview, "\n"))
-
-    ## Determine which optional sections exist ----
-
-    has_responses  <- !is.null(x$data$n_responses) && x$data$n_responses > 0
-    has_outcome    <- any(x$data$role_map$role == "outcome")
-
-    ## Predictors with range and step ----
-
-    if (!is.null(x$data$n_predictors) && x$data$n_predictors > 0) {
-
-      ## The range and step are the axis's, masked bands included, read as
-      ## every reader reads it (axis_wavenumbers()), and the masked columns
-      ## are counted beside the predictors
-      axis_wn        <- axis_wavenumbers(x)
-      axis_wn        <- axis_wn[!is.na(axis_wn)]
-      n_masked       <- length(masked_columns(x$data$role_map))
-
-      cat(paste0("   \u251C\u2500 Predictors: ", x$data$n_predictors,
-                 if (n_masked > 0) paste0(" (", n_masked, " masked)"), "\n"))
-
-      if (length(axis_wn) > 1) {
-
-        wn_range <- range(axis_wn)
-
-        ### The axis's spacing as every other reader takes it, the median
-        ### step, so a drifted first step does not stand for the axis
-        wn_step <- axis_spacing_cm(x)
-
-        cat(paste0("   \u2502     ", if (is.na(wn_step)) "\u2514" else "\u251C",
-                   "\u2500 Range: ", wn_range[2], "\u2013", wn_range[1], " cm\u207B\u00B9\n"))
-        if (!is.na(wn_step)) cat(paste0("   \u2502     \u2514\u2500 Step: ", wn_step, " cm\u207B\u00B9\n"))
-
-      }
-    }
-
-    ## Responses with names ----
-
-    if (has_responses) {
-
-      response_vars <- x$data$role_map$variable[x$data$role_map$role == "response"]
-      resp_list     <- paste(response_vars, collapse = ", ")
-
-      cat(paste0("   \u251C\u2500 Responses: ", resp_list, "\n"))
-
-    }
-
-    ## Outcome ----
-
-    if (has_outcome) {
-
-      outcome_vars <- x$data$role_map$variable[x$data$role_map$role == "outcome"]
-      outcome_list <- paste(outcome_vars, collapse = ", ")
-
-      cat(paste0("   \u251C\u2500 Outcome: ", outcome_list, "\n"))
-
-    }
-
-    ## Memory footprint ----
-    ## The tree's last line, so every line above it is a middle branch.
-
-    mem_bytes <- object.size(x$data$analysis)
-    mem_str   <- format(mem_bytes, units = "auto")
-
-    cat(paste0("   \u2514\u2500 Memory: ", mem_str, "\n"))
-
-    cat("\n")
-
-  } else {
-
-    cat(cli::style_bold("Data\n"))
-    cat(cli::col_silver("   \u2514\u2500 (no data loaded)\n\n"))
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Selection section (rows drawn from a pool by select_training())
-  ## ---------------------------------------------------------------------------
-
-  if (!is.null(x$selection)) {
-
-    sel <- describe_selection(x$selection)
-
-    cat(cli::style_bold("Selection\n"))
-    cat(paste0("   \u251c\u2500 Scope: ", sel$scope, " (", sel$groups, ")\n"))
-    cat(paste0("   \u251c\u2500 Properties: ", sel$properties, "\n"))
-    cat(paste0("   \u251c\u2500 k: ", sel$k, "\n"))
-    cat(paste0("   \u251c\u2500 Targets: ", sel$target_rows, " rows (source: ", sel$target_source, ")\n"))
-    cat(paste0("   \u251c\u2500 Pool: ", sel$pool_rows, " rows\n"))
-    cat(paste0("   \u2502     \u251c\u2500 Drawn per property: ", sel$drawn, "\n"))
-    cat(paste0("   \u2502     \u2514\u2500 Membership rows: ", sel$n_membership, "\n"))
-    cat(paste0("   \u251c\u2500 Space: ", sel$space, "\n"))
-    cat(paste0("   \u2502     \u2514\u2500 Metric: ", sel$metric, "\n"))
-
-    cat(paste0("   \u2514\u2500 Twins excluded: ", sel$twins, "\n"))
-
-    ## Rows can leave after the draw (validate(remove_outliers = TRUE)); the
-    ## record is recomputed for them, and the gap is worth naming.
-    if (nzchar(sel$removed_suffix)) {
-
-      cat(cli::col_yellow(paste0("         \u2514\u2500 Rows removed since the draw: ",
-                                 x$selection$rows_removed, "\n")))
-
-    }
-
-    cat("\n")
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Configuration section
-  ## ---------------------------------------------------------------------------
-
-  cat(cli::style_bold("Configuration\n"))
-
-  n_configs <- if (!is.null(x$config$n_configs)) x$config$n_configs else 0
-
-  if (n_configs > 0 && !is.null(x$config$expansion)) {
-
-    ## Configured — show expansion axes
-    exp <- x$config$expansion
-
-    cat(paste0("   \u251C\u2500 Configs defined: ", n_configs, "\n"))
-    cat(paste0("   \u251C\u2500 Outcome: ", exp$outcome, "\n"))
-
-    ## The range only when it is not the default (#76). Read raw and checked,
-    ## so a summary of an object without one prints rather than aborts.
-    range_rec <- x$config$outcome_range
-
-    if (is.numeric(range_rec) && !identical(as.double(range_rec), DEFAULT_OUTCOME_RANGE)) {
-      cat(paste0("   \u251C\u2500 Outcome range: ", format_outcome_range(range_rec), "\n"))
-    }
-
-    cat(paste0("   \u251C\u2500 Models: ", paste(exp$models, collapse = ", "), "\n"))
-    cat(paste0("   \u251C\u2500 Preprocessing: ", paste(exp$preprocessing, collapse = ", "), "\n"))
-    cat(paste0("   \u251C\u2500 Transformations: ", paste(exp$transformations, collapse = ", "), "\n"))
-    cat(paste0("   \u251C\u2500 Feature selection: ", paste(exp$feature_selection, collapse = ", "), "\n"))
-
-    cat(paste0("   \u2514\u2500 Tuning:\n"))
-    cat(paste0("         \u251C\u2500 Grid size: ", x$config$tuning$grid_size, "\n"))
-    cat(paste0("         \u251C\u2500 Bayesian iterations: ", x$config$tuning$bayesian_iter, "\n"))
-    cat(paste0("         \u2514\u2500 CV folds: ", x$config$tuning$cv_folds, "\n"))
-
-  } else {
-
-    ## Not configured yet
-    cat(paste0("   \u251C\u2500 Configs defined: ", n_configs, "\n"))
-    cat(paste0("   \u2514\u2500 Tuning defaults:\n"))
-    cat(paste0("         \u251C\u2500 Grid size: ", x$config$tuning$grid_size, "\n"))
-    cat(paste0("         \u251C\u2500 Bayesian iterations: ", x$config$tuning$bayesian_iter, "\n"))
-    cat(paste0("         \u2514\u2500 CV folds: ", x$config$tuning$cv_folds, "\n"))
-
-  }
-
-  cat("\n")
-
-  ## ---------------------------------------------------------------------------
-  ## Validation section
-  ## ---------------------------------------------------------------------------
-
-  cat(cli::style_bold("Validation\n"))
-
-  if (is.null(x$validation$passed)) {
-
-    cat(cli::col_silver(paste0("   \u2514\u2500 Status: not run\n")))
-
-  } else if (x$validation$passed) {
-
-    cat(cli::col_green(paste0("   \u2514\u2500 Status: passed\n")))
-
-  } else {
-
-    cat(cli::col_red(paste0("   \u2514\u2500 Status: failed\n")))
-
-  }
-
-  cat("\n")
-
-  ## ---------------------------------------------------------------------------
-  ## Evaluation section (horizons_eval and beyond)
-  ## ---------------------------------------------------------------------------
-
-  has_eval <- !is.null(x$evaluation$results)
-
-  ## fit()'s cold start (#45) records its one configuration without
-  ## evaluating it, so there are no results, rank metric or runtime to report.
-  if (has_eval && isFALSE(x$evaluation$screened)) {
-
-    cat(cli::style_bold("Evaluation\n"))
-    n_cold <- nrow(x$evaluation$results)
-    cat(paste0("   \u2514\u2500 Configs evaluated: none (fit() started cold from ",
-               n_cold, " configuration", if (n_cold != 1) "s", ")\n"))
-    cat("\n")
-
-  } else if (has_eval) {
-
-    cat(cli::style_bold("Evaluation\n"))
-
-    eval_res  <- x$evaluation$results
-    n_success <- sum(eval_res$status == "success", na.rm = TRUE)
-    n_skipped <- sum(eval_res$status == "search_skipped", na.rm = TRUE)
-    n_failed  <- sum(eval_res$status == "failed", na.rm = TRUE)
-    n_total   <- nrow(eval_res)
-
-    cat(paste0("   \u251C\u2500 Configs evaluated: ", n_total, "\n"))
-    cat(paste0("   \u251C\u2500 Results: ",
-               cli::col_green(paste0(n_success, " success")), ", ",
-               n_skipped, " search skipped, ",
-               cli::col_red(paste0(n_failed, " failed")), "\n"))
-
-    metric <- x$evaluation[["metric"]] %||% DEFAULT_METRIC
-    cat(paste0("   \u251C\u2500 Rank metric: ", metric_label(metric), "\n"))
-
-    ## Best config with metrics. NA when no configuration has the ranking
-    ## metric, which the eval validator allows.
-    if (n_success > 0 && !is.null(x$evaluation$best_config) && !is.na(x$evaluation$best_config)) {
-
-      best_id <- x$evaluation$best_config
-
-      if (best_id %in% eval_res$config_id) {
-
-        ## Look up model display name from configs
-        cfg_row    <- x$config$configs[x$config$configs$config_id == best_id, ]
-        model_name <- if (nrow(cfg_row) > 0) model_label(cfg_row$model) else {
-          best_id
-        }
-
-        cat(paste0("   \u251C\u2500 Best: ", best_id, " (", model_name, ")\n"))
-
-        ## The rank metric's CV value, which ranked it, and its test value,
-        ## as print() shows them, whatever the metric; then the other key
-        ## test metrics, labeled as test metrics
-        lines <- best_config_score(x$evaluation, best_id, metric)
-
-        metric_cols <- setdiff(c("rmse", "rpd", "rsq_trad", "ccc"), metric)
-
-        if (length(metric_cols) > 0) {
-
-          metric_strs <- vapply(metric_cols, function(m) {
-            paste0(metric_label(m), " = ", round(metric_values(x$evaluation, "test", m)[[best_id]], 3))
-          }, character(1))
-
-          lines <- c(lines, paste0("Test ", paste(metric_strs, collapse = ", ")))
-
-        }
-
-        if (length(lines) > 0) {
-
-          branch <- c(rep("\u251C\u2500", length(lines) - 1), "\u2514\u2500")
-          cat(paste0("   \u2502     ", branch, " ", lines, "\n"), sep = "")
-
-        }
-
-      }
-
-    }
-
-    ## Runtime
-    if (!is.null(x$evaluation$runtime_secs)) {
-
-      cat(paste0("   \u2514\u2500 Runtime: ", round(x$evaluation$runtime_secs, 1), " sec\n"))
-
-    } else {
-
-      cat(paste0("   \u2514\u2500 Timestamp: ",
-                 format(x$evaluation$timestamp, "%Y-%m-%d %H:%M:%S"), "\n"))
-
-    }
-
-    cat("\n")
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Models section (horizons_fit)
-  ## ---------------------------------------------------------------------------
-
-  has_models <- !is.null(x$models$workflows)
-
-  if (has_models) {
-
-    cat(cli::style_bold("Models (fit)\n"))
-
-    n_models  <- x$models$n_models %||% length(x$models$workflows)
-    fit_res   <- x$models$results
-
-    cat(paste0("   \u251C\u2500 Fitted models: ", n_models, "\n"))
-
-    if (!is.null(fit_res)) {
-
-      n_success  <- sum(fit_res$status == "success", na.rm = TRUE)
-      n_above    <- sum(fit_res$cv_above_test, na.rm = TRUE)
-      n_failed   <- sum(fit_res$status == "failed", na.rm = TRUE)
-
-      cat(paste0("   \u251C\u2500 Results: ",
-                 cli::col_green(paste0(n_success, " success")),
-                 if (n_above > 0) paste0(" (", cli::col_yellow(paste0(n_above, " CV above test")), ")") else "",
-                 if (n_failed > 0) paste0(", ", cli::col_red(paste0(n_failed, " failed"))) else "",
-                 "\n"))
-
-      ## The member fit() selected on CV ranks, with its test metrics (#136)
-      sel <- selected_member(x)
-
-      if (!is.null(sel)) {
-
-        cat(paste0("   \u251C\u2500 ", sel$label, ": ", sel$id, "\n"))
-        cat(paste0("   \u2502     \u251C\u2500 Test RMSE = ", round(sel$test[["rmse"]], 3),
-                   ", RPD = ", round(sel$test[["rpd"]], 2),
-                   ", R\u00B2 = ", round(sel$test[["rsq_trad"]], 3), "\n"))
-        cat(paste0("   \u2502     \u2514\u2500 CV RMSE = ",
-                   round(sel$cv[["rmse"]], 3), " \u00B1 ",
-                   round(sel$cv_se[["rmse"]], 3), "\n"))
-
-      }
-
-    }
-
-    ## Split info
-    if (!is.null(x$evaluation$split)) {
-
-      n_train <- x$evaluation$n_train
-      n_test  <- x$evaluation$n_test
-
-      ## After a response trim (#77) the CV above ran on trimmed training
-      ## rows and the test metrics on untrimmed ones; say so beside the pair.
-      n_trimmed <- length(x$evaluation$response_trim$trimmed_ids)
-
-      cat(paste0("   \u251C\u2500 Split: ", n_train, " train / ", n_test, " test",
-                 if (n_trimmed > 0) {
-                   paste0(" (", n_trimmed, " training row", if (n_trimmed != 1) "s",
-                          " trimmed)")
-                 } else "",
-                 "\n"))
-
-    }
-
-    ## UQ status
-    uq_present <- has_uq(x)
-
-    if (uq_present) {
-
-      ## One member's measured coverage, named, since the figure belongs to
-      ## one config and not to all of them
-      uq_id <- uq_report_member(x)
-
-      cat(paste0("   \u251C\u2500 UQ: ", cli::col_green("enabled"),
-                 " (", length(x$models$uq), " configs)\n"))
-      cat(paste0("   \u2502     \u2514\u2500 ", uq_id, ": ",
-                 format_test_coverage(x$models$uq[[uq_id]]), "\n"))
-
-    } else {
-
-      cat(paste0("   \u251C\u2500 UQ: ", cli::col_silver("disabled"), "\n"))
-
-    }
-
-    ## An ensemble's own intervals, which are what predict() serves for it
-    if (inherits(x, "horizons_ensemble")) {
-
-      cat(paste0("   \u251C\u2500 ", ensemble_uq_line(x), "\n"))
-
-    }
-
-    ## Runtime
-    if (!is.null(x$models$runtime_secs)) {
-
-      runtime_str <- if (x$models$runtime_secs > 60) {
-        paste0(round(x$models$runtime_secs / 60, 1), " min")
-      } else {
-        paste0(round(x$models$runtime_secs, 1), " sec")
-      }
-
-      cat(paste0("   \u2514\u2500 Runtime: ", runtime_str, "\n"))
-
-    } else {
-
-      cat(paste0("   \u2514\u2500 Timestamp: ",
-                 format(x$models$timestamp, "%Y-%m-%d %H:%M:%S"), "\n"))
-
-    }
-
-    cat("\n")
-
-  }
-
-  ## ---------------------------------------------------------------------------
-  ## Log section: every row, in order
-  ## ---------------------------------------------------------------------------
-
-  summary_log(x$log)
-
-  ## ---------------------------------------------------------------------------
-  ## Pipeline status
-  ## ---------------------------------------------------------------------------
-
-  cat(cli::style_bold("Pipeline Status\n"))
-
-  ## Selection is a state, not a step: a selected object is a training set
-  ## drawn from a pool, and the next step is the same one it would otherwise
-  ## be. Naming it keeps the status honest about what the rows are.
-  if (!is.null(x$selection)) {
-
-    sel_state <- describe_selection(x$selection)
-
-    cat(paste0("   \u251c\u2500 Rows: drawn from a pool by select_training() (scope: ",
-               sel_state$scope, ")\n"))
-
-  }
-
-  # Determine next step based on object state
-  if (!has_data) {
-
-    next_step <- "spectra()"
-
-  } else if (is.null(x$config$configs) || x$config$n_configs == 0) {
-
-    next_step <- "configure()"
-
-  } else if (is.null(x$evaluation$results)) {
-
-    ## validate() is an optional pre-flight report (#132): suggested only
-    ## before evaluate(), never in place of the next step of an evaluated or
-    ## fitted object that skipped it.
-    next_step <- if (is.null(x$validation$passed)) "validate()" else "evaluate()"
-
-  } else if (is.null(x$models$workflows)) {
-
-    next_step <- "fit()"
-  } else {
-
-    next_step <- "predict()"
-
-  }
-
-  cat(paste0("   \u2514\u2500 Next step: ", next_step, "\n"))
-
-  cat("\n")
-
-  ## ---------------------------------------------------------------------------
-  ## Footer
-  ## ---------------------------------------------------------------------------
-
-  cat(paste0(rep("\u2500", 80), collapse = ""), "\n")
-
-  invisible(x)
 
 }

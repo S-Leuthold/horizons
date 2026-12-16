@@ -535,7 +535,6 @@ describe("fit() rebuilt by hand", {
     expect_false(anyDuplicated(sort(cv_rmse)[1:3]) > 0)
     expect_identical(fitted$models$metric, "rmse")
     expect_identical(fitted$models$results$config_id, best)
-    expect_identical(fitted$models$best_config, best[1])
 
   })
 
@@ -576,7 +575,7 @@ describe("fit() rebuilt by hand", {
 
   })
 
-  it("predicts each fit row out of fold as the rebuild does, and scores the folds so", {
+  it("predicts each fit row out of fold as the rebuild does, scores the folds so, and takes the member first by that CV RMSE as predict()'s default", {
 
     skip_unless_slow_tier()
 
@@ -592,6 +591,8 @@ describe("fit() rebuilt by hand", {
     ## No re-tune ran, so each member is fitted at evaluate()'s count
     expect_identical(fitted$models$search$retune_moved, c(FALSE, FALSE))
     expect_true(all(is.na(fitted$models$search$start_grid_size)))
+
+    hand_cv_rmse <- numeric(0)
 
     for (id in res$config_id) {
 
@@ -615,7 +616,14 @@ describe("fit() rebuilt by hand", {
       expect_lt(abs(metric_of(fitted$models, "rmse", "cv", id) - fold_rmse), 1e-8, label = id)
       expect_lt(abs(metric_of(fitted$models, "rpd", "cv", id) - fold_rpd), 1e-8, label = id)
 
+      hand_cv_rmse[id] <- fold_rmse
+
     }
+
+    ## The member predict() uses by default is the first by the members' own
+    ## CV RMSE, rebuilt by hand, whatever order the evaluation ranked them in
+    expect_false(anyDuplicated(hand_cv_rmse) > 0)
+    expect_identical(fitted$models$best_config, names(which.min(hand_cv_rmse)))
 
   })
 

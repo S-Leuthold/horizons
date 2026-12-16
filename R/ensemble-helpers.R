@@ -26,8 +26,10 @@
 #'   \describe{
 #'     \item{members}{Character vector of member `config_id`s.}
 #'     \item{workflows}{Named list of fitted workflows, one per member.}
-#'     \item{best_config}{The top-ranked single config (the baseline the
-#'       ensemble's improvement is measured against).}
+#'     \item{best_config}{The fitted object's `models$best_config`, the
+#'       member [predict()] uses by default, carried for reference. The
+#'       ensemble's improvement is measured against the member with the best
+#'       test value, not against it.}
 #'     \item{rank_metric}{The metric the object was ranked by.}
 #'   }
 #'
@@ -935,7 +937,12 @@ stored_readings <- function(score) {
 #'   the training fences is rarely inside its interval.
 #' @param ... Not used; present for S3 method consistency. A `level` passed
 #'   here is ignored with a warning (see Details), and any other argument is
-#'   an error.
+#'   an error. An ensemble predicts as a whole, every member combined by its
+#'   meta-learner, so it takes neither of the arguments only a fitted object
+#'   takes, `config` and `abstain_ood`: either passed is refused, in those
+#'   words, with an error of class `horizons_error_input`. One member's
+#'   predictions come from the fitted object the ensemble was built from,
+#'   through [predict.horizons_fit()]'s `config`.
 #'
 #' @return A tibble, one row per row of `new_data`, in its order (zero rows
 #'   give zero rows with the same columns):
@@ -1013,7 +1020,9 @@ predict.horizons_ensemble <- function(object,
   check_arg(rlang::check_bool, interval, allow_null = TRUE)
 
   ## Nothing in `...` is used. A `level` warns, naming the level the CV+
-  ## bundle was calibrated at; anything else aborts (#141).
+  ## bundle was calibrated at; an argument only a fitted object takes
+  ## (`config`, `abstain_ood`) is refused as such, since an ensemble
+  ## predicts as a whole; anything else aborts (#141).
   check_predict_dots(..., .level_default = object$ensemble$uq$level_default,
                      .collector = collector)
 

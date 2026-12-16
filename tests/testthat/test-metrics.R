@@ -638,10 +638,20 @@ describe("metric_label()", {
 
   it("prints rsq_trad as R², and every other metric in upper case", {
 
+    withr::local_options(cli.unicode = TRUE)
+
     expect_identical(metric_label(names(METRICS)),
                      c("RMSE", "RRMSE", "R\u00B2", "CCC", "RPD", "MAE"))
     expect_identical(metric_change_line("rmse", "rsq_trad", retune = FALSE),
                      "Ranking by R\u00B2, where evaluate() tuned by RMSE: each member keeps the hyperparameters RMSE chose.")
+
+  })
+
+  it("prints rsq_trad as R2 where the console cannot show Unicode", {
+
+    withr::local_options(cli.unicode = FALSE)
+
+    expect_identical(metric_label(names(METRICS)), c("RMSE", "RRMSE", "R2", "CCC", "RPD", "MAE"))
 
   })
 

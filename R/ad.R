@@ -148,11 +148,14 @@ compute_ad_metadata <- function(feature_matrix) {
 #' estimate `ad_metadata`. The OOD cutoff is the conformal
 #' `k = min(ceiling(level * (n_calib + 1)), n_calib)`-th smallest calibration
 #' distance, the order statistic capped at the largest, so a fresh
-#' in-distribution sample is flagged with probability about
-#' `(n_calib + 1 - k) / (n_calib + 1)`: at most `1 - level` once `n_calib`
-#' reaches `level / (1 - level)` (99 rows at the default 0.99). Below that
-#' the cap binds, the cutoff is the largest calibration distance, and the
-#' rate is `1 / (n_calib + 1)`, above nominal: about 3% at 30 rows.
+#' in-distribution sample is flagged with probability
+#' `(n_calib + 1 - k) / (n_calib + 1)` on average over calibration draws.
+#' While the cap binds, up to 198 rows at the default 0.99, the cutoff is
+#' the largest calibration distance and the rate is `1 / (n_calib + 1)`:
+#' above nominal below 99 rows (about 3% at 30), 1% at 99 and 0.5% at 198.
+#' From 199 rows it is between 0.67% and 1%, so it is at most `1 - level`
+#' once `n_calib` reaches `level / (1 - level)`. One fit's own rate varies
+#' around the average, widely at small `n_calib`.
 #'
 #' @details
 #' Thresholding on the training rows' own distances is self-referential and

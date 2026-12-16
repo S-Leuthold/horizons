@@ -127,6 +127,11 @@
 #'   `"search_skipped"` (scored, its Bayesian search skipped because its best
 #'   grid RPD fell below `prune_threshold`), `"failed"` (see "Failed
 #'   configurations") or, on [fit()]'s cold start, `"not_evaluated"`.
+#'   `"success"` says only that the configuration ran and was scored, not
+#'   how good its model is: a configuration below `prune_threshold` is a
+#'   success when there was no Bayesian search to skip. Its metrics say how
+#'   good it is. `"search_skipped"` says, in addition, that its best grid
+#'   RPD fell below the threshold.
 #' * `metrics`: eighteen rows for each scored configuration, a
 #'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
 #'   training-set (`"train"`) row for each metric (`.metric`, `.estimate`),
@@ -690,7 +695,9 @@
 #'   since both were built on the evaluation it replaces.
 #'
 #' @seealso [collect_metrics()][evaluation_accessors], [collect_notes()][evaluation_accessors]
-#'   and [show_best()][evaluation_accessors], which read the results tables.
+#'   and [show_best()][evaluation_accessors], which read the results tables;
+#'   [print()][print.horizons_data()] and [summary()][summary.horizons_data()],
+#'   which show them.
 #'
 #' @export
 evaluate <- function(x,
@@ -1603,7 +1610,7 @@ evaluate <- function(x,
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 Test metrics: ",
             "RPD = ", round(test("rpd"), 2),
-            ", R\u00B2 = ", round(test("rsq_trad"), 2),
+            ", ", metric_label("rsq_trad"), " = ", round(test("rsq_trad"), 2),
             ", RMSE = ", round(test("rmse"), 3), "\n"
           ))
 
@@ -3696,29 +3703,79 @@ rank_configs_by_cv <- function(frame, metric) {
 
 }
 
+#' The configurations of one slot's tables, in rank order
+#'
+#' @description
+#' The configurations [ranking_candidates()] keeps, ordered by
+#' [rank_configs_by_cv()], those without a cross-validated value of `metric`
+#' left out: the order [show_best()][evaluation_accessors] lists them in. On
+#' a fitted object's tables it is the members' own ranking, whose first is
+#' `models$best_config` and whose positions are the ranks
+#' `predict(config = )` takes.
+#'
+#' @param tables The results tables: `x$evaluation` or `x$models`.
+#' @param metric Bare metric name.
+#' @return Character, best first; empty when no candidate has a value.
+#' @keywords internal
+#' @noRd
+ranked_ids <- function(tables, metric) {
+
+  rank_configs_by_cv(ranking_candidates(ranking_frame(tables, metric))$rows, metric)$config_id
+
+}
+
+#' The member predict() uses by default
+#'
+#' @description
+#' The one rule for `models$best_config`, which [fit()] writes and the fit
+#' validator holds: the first fitted member by the members' own
+#' cross-validated value of `metric` ([ranked_ids()], the first row of
+#' [show_best()][evaluation_accessors]), or, when no member has a value,
+#' the first of `members`, the order `fit()` holds them in (the
+#' evaluation's ranking).
+#'
+#' @param tables The members' results tables: `x$models`.
+#' @param metric Bare metric name: `models$metric`.
+#' @param members Character. The fitted members, in the order `fit()` holds
+#'   them.
+#' @return Character(1); `NA` when `members` is empty.
+#' @keywords internal
+#' @noRd
+default_member <- function(tables, metric, members) {
+
+  ranked <- intersect(ranked_ids(tables, metric), members)
+
+  if (length(ranked) > 0) ranked[1] else members[1]
+
+}
+
 #' Record the configurations a ranking left out
 #'
 #' @description
 #' The one record of [rank_configs_by_cv()]'s left-out configurations, which
-#' `evaluate()` and `fit()` both write: a `skipped` warning naming them,
-#' raised at the verb's end.
+#' `evaluate()` and `fit()` both write, for the candidates and for the
+#' members: a `skipped` warning naming them, raised at the verb's end.
 #'
 #' @param collector The verb's collector, from `log_open()`.
 #' @param candidates The rows that were ranked.
 #' @param ranked What [rank_configs_by_cv()] returned for them.
 #' @param metric Bare metric name.
+#' @param noun Character(1). What a row is: `"configuration"` or
+#'   `"member"`.
 #' @return The ids left out, invisibly.
 #' @keywords internal
 #' @noRd
-log_unranked <- function(collector, candidates, ranked, metric) {
+log_unranked <- function(collector, candidates, ranked, metric, noun = "configuration") {
 
   label    <- metric_label(metric)
   unranked <- setdiff(candidates$config_id, ranked$config_id)
+  n        <- length(unranked)
+  rows     <- if (n == 1) noun else paste0(noun, "s")
 
-  if (length(unranked) > 0) {
+  if (n > 0) {
 
     log_warning(collector, "skipped", c(
-      "{length(unranked)} configuration{?s} left out of the ranking, with no cross-validated {label}.",
+      "{n} {rows} left out of the ranking, with no cross-validated {label}.",
       "i" = "Left out: {.val {unranked}}."
     ), ids = unranked)
 

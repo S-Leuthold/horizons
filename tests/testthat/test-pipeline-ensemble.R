@@ -2325,42 +2325,44 @@ describe("combine_ensemble_metamodel() - row alignment", {
 describe("print() and summary() of an ensemble - its own intervals", {
 
   ## The intervals predict() serves for an ensemble are its CV+ ones, not its
-  ## members', so they get a line of their own with their measured coverage
-  ## on the held-out test rows beside nominal, through the one formatter
-  ## (its wording is tested with it)
-  line_of <- function(uq) paste0("Ensemble intervals (CV+): ", format_test_coverage(uq))
+  ## members', so the Ensemble section gives them a line of their own, with
+  ## their measured coverage on the held-out test rows beside nominal,
+  ## through the one formatter (its wording is tested with it)
+  line_of <- function(uq) paste0(printed_field("Intervals", ""), format_test_coverage(uq))
 
-  it("reports the CV+ intervals' measured coverage beside nominal, after the members' UQ line", {
+  ## The first line after the Ensemble section's own lines
+  after_ensemble <- function(lines) {
+    at   <- which(startsWith(lines, "Ensemble "))
+    rest <- lines[-seq_len(at)]
+    rest[!startsWith(rest, " ")][1]
+  }
+
+  it("reports the CV+ intervals' measured coverage beside nominal, under the ensemble's readings", {
 
     ens <- ens_built("weighted")
     uq  <- ens$ensemble$uq
 
-    printed <- utils::capture.output(print(ens))
-    summed  <- utils::capture.output(summary(ens))
-
     expect_identical(uq$n_test, 12L)
-    expect_identical(which(printed == paste0("   └─ ", line_of(uq))),
-                     which(grepl("├─ UQ: ", printed, fixed = TRUE)) + 1L)
-    expect_identical(which(summed == paste0("   ├─ ", line_of(uq))),
-                     which(grepl("├─ UQ: ", summed, fixed = TRUE)) + 1L)
+    expect_identical(after_ensemble(format(ens, width = Inf)), line_of(uq))
+    expect_identical(after_ensemble(summary_lines(ens)), line_of(uq))
 
   })
 
-  it("says the ensemble's intervals are disabled when it has none", {
+  it("says the ensemble has no intervals when it has none", {
 
     ens0 <- ens_built("weighted", compute_uq = FALSE)
 
-    expect_true("   └─ Ensemble intervals (CV+): disabled" %in% utils::capture.output(print(ens0)))
-    expect_true("   ├─ Ensemble intervals (CV+): disabled" %in% utils::capture.output(summary(ens0)))
+    expect_identical(after_ensemble(format(ens0)), printed_field("Intervals", "none"))
+    expect_identical(after_ensemble(summary_lines(ens0)), printed_field("Intervals", "none"))
 
   })
 
-  it("reports a fit's members without an ensemble line", {
+  it("reports a fit's members without an Ensemble section", {
 
     fitted <- ens_fitted()
 
-    expect_false(any(grepl("Ensemble intervals", utils::capture.output(print(fitted)), fixed = TRUE)))
-    expect_false(any(grepl("Ensemble intervals", utils::capture.output(summary(fitted)), fixed = TRUE)))
+    expect_false(any(startsWith(format(fitted), "Ensemble")))
+    expect_false(any(startsWith(summary_lines(fitted), "Ensemble")))
 
   })
 

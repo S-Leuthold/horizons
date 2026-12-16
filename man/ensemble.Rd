@@ -171,3 +171,8 @@ ens <- ensemble(fitted, compute_uq = FALSE)
 }
 
 }
+\seealso{
+\link[=print.horizons_data]{print()} and
+\link[=summary.horizons_data]{summary()}, which show the ensemble's test
+readings beside its members'.
+}

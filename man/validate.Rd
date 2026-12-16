@@ -46,8 +46,9 @@ both the whole-table flags and the training-partition fences
 \value{
 \code{horizons_data}. Same object with \code{validation} section populated:
 \itemize{
-\item \code{validation$passed}: \code{TRUE} if no ERROR checks failed. A record of
-this report; no modeling verb reads it
+\item \code{validation$passed}: \code{TRUE} if no ERROR checks failed (the report's
+PASSED; see Details). A record of this
+report; no modeling verb reads it
 \item \code{validation$checks}: tibble of check results
 \item \code{validation$outliers}: the ids this call flagged (\code{spectral_ids},
 and \code{response_ids}, flagged on the whole table for information and
@@ -99,6 +100,17 @@ set to \code{FALSE}.
 \item \strong{WARNING}: Noteworthy. Does not affect \code{passed}.
 \item \strong{INFO}: Descriptive/detection results. Does not affect \code{passed}.
 }
+
+\strong{The report's status line:} "Status: FAILED" when an ERROR check
+failed, so \code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}} would refuse the object as it stands;
+"Status: PASSED with warnings" when none did and a WARNING check failed;
+"Status: PASSED" when no ERROR or WARNING check failed. PASSED says only
+that none of the ERROR checks failed. It says nothing about how good the
+data are or how well models will fit them, and a training part can still
+be refused once rows leave it after the split (see \strong{The rows counted}
+above). \code{validation$passed} records the same verdict, \code{FALSE} for FAILED;
+\link[=print.horizons_data]{print()} and \link[=summary.horizons_data]{summary()}
+show the failed checks counted by severity rather than the verdict.
 
 \strong{Outlier detection:}
 

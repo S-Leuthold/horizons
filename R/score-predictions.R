@@ -123,7 +123,15 @@
 #'   the measured rows with a prediction, so under `abstain_ood = TRUE`,
 #'   which leaves an out-of-domain row's prediction `NA`, the difference
 #'   between the two counts is the rows `predict()` abstained on, when every
-#'   row has a flag.
+#'   row has a flag. The flag also falls on some samples that are like the
+#'   training rows, at a rate set by the size of [fit()]'s calibration set:
+#'   on average one in `m + 1` of them for a calibration set of `m` rows, up
+#'   to 198 (3% at the default minimum of 30), and at most 1% from 99 rows
+#'   on (see
+#'   `.ad_flag` in [predict()][predict.horizons_fit]). For one fit the rate
+#'   varies around that average, widely when the calibration set is small,
+#'   so a share a few times the average is not on its own evidence that the
+#'   samples are unlike the training rows.
 #'
 #' @param data A data frame of predictions, such as [predict()]'s output,
 #'   with at least one row. A data frame grouped with `dplyr::group_by()` is

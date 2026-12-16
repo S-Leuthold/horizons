@@ -397,7 +397,9 @@ make_original_scale_metric <- function(name, vec_fn, direction, transformation,
 #'
 #' @description
 #' Upper case, as RMSE and RPD are written, except `rsq_trad`, which is
-#' printed as R squared. The one place a printed metric's name comes from.
+#' printed as R squared: "R\u00B2", or "R2" where the console cannot show
+#' Unicode (cli's superscript two and its fallback). The one place a printed
+#' metric's name comes from.
 #'
 #' @param metric Character. Names from `names(METRICS)`.
 #' @return Character, as long as `metric`.
@@ -406,7 +408,7 @@ make_original_scale_metric <- function(name, vec_fn, direction, transformation,
 metric_label <- function(metric) {
 
   labels <- toupper(metric)
-  labels[metric == "rsq_trad"] <- "R\u00B2"
+  labels[metric == "rsq_trad"] <- paste0("R", cli::symbol$sup_2)
 
   labels
 

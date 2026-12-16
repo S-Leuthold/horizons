@@ -31,7 +31,12 @@ the training fences is rarely inside its interval.}
 
 \item{...}{Not used; present for S3 method consistency. A \code{level} passed
 here is ignored with a warning (see Details), and any other argument is
-an error.}
+an error. An ensemble predicts as a whole, every member combined by its
+meta-learner, so it takes neither of the arguments only a fitted object
+takes, \code{config} and \code{abstain_ood}: either passed is refused, in those
+words, with an error of class \code{horizons_error_input}. One member's
+predictions come from the fitted object the ensemble was built from,
+through \code{\link[=predict.horizons_fit]{predict.horizons_fit()}}'s \code{config}.}
 }
 \value{
 A tibble, one row per row of \code{new_data}, in its order (zero rows

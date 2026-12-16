@@ -304,15 +304,27 @@ describe("predict.horizons_fit() - config selection", {
 
   })
 
-  it("refuses a config that is not a single string, as predict()", {
+  it("refuses a config that names no member, or puts \"best\" or \"all\" beside others, as predict()", {
 
-    err <- expect_error(predict(fitted_fixture, new_df, config = c("best", "all")),
-                        class = "horizons_error_input")
-    expect_match(conditionMessage(err), "`config` must be a single string", fixed = TRUE)
-    expect_identical(rlang::call_name(err$call), "predict")
+    ## "best" and "all" stand alone
+    for (bad in list(c("best", "all"), c("cfg_001", "best"), c("all", "cfg_001"))) {
+      err <- expect_error(predict(fitted_fixture, new_df, config = bad), class = "horizons_error_input",
+                          label = deparse1(bad))
+      expect_match(conditionMessage(err), "`config` takes \"best\" or \"all\" on its own, not beside other members.",
+                   fixed = TRUE, label = deparse1(bad))
+      expect_identical(rlang::call_name(err$call), "predict", label = deparse1(bad))
+    }
 
-    expect_error(predict(fitted_fixture, new_df, config = 1L),
-                 class = "horizons_error_input")
+    ## Ranks are whole numbers of at least 1, and ids are strings that are
+    ## not NA; anything else says what config takes
+    for (bad in list(TRUE, 1.5, 0, -1, NA_real_, Inf, numeric(0), NULL, NA_character_, character(0),
+                     c("cfg_001", NA), factor("cfg_001"))) {
+      err <- expect_error(predict(fitted_fixture, new_df, config = bad), class = "horizons_error_input",
+                          label = deparse1(bad))
+      expect_match(gsub("\\s+", " ", conditionMessage(err)), "or ranks, whole numbers of at least 1", fixed = TRUE,
+                   label = deparse1(bad))
+      expect_identical(rlang::call_name(err$call), "predict", label = deparse1(bad))
+    }
 
   })
 
@@ -322,6 +334,219 @@ describe("predict.horizons_fit() - config selection", {
       predict(fitted_fixture, new_df, config = "nonsense"),
       "not among the fitted models", class = "horizons_error_input"
     )
+
+  })
+
+  it("names every unknown id, and lists what config takes as one list read with \"or\"", {
+
+    fx  <- ens_fitted()
+    ids <- names(fx$models$workflows)
+
+    err <- expect_error(predict(fx, ens_test_set(), config = c(ids[1], "nonsense", "other")),
+                        class = "horizons_error_input")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+
+    expect_match(msg, "Configs \"nonsense\" and \"other\" are not among the fitted models.", fixed = TRUE)
+    expect_match(msg, paste0("Available: ", paste0("\"", ids, "\"", collapse = ", "), ", \"best\", or \"all\"; ",
+                             "or ranks, as `show_best()` numbers the members."), fixed = TRUE)
+    expect_identical(rlang::call_name(err$call), "predict")
+
+  })
+
+})
+
+
+## ---------------------------------------------------------------------------
+## Members by rank
+## ---------------------------------------------------------------------------
+## config takes ranks, the members' places as show_best() lists them, by
+## their own cross-validated metric. The stored fixture has three members
+## with distinct predictions, so a rank that reached the wrong member would
+## show.
+
+describe("predict.horizons_fit() - members by rank", {
+
+  it("uses show_best()'s first member by default, rank 1, where the evaluation ranked another member first", {
+
+    fx    <- ens_fitted()
+    new   <- ens_test_set()
+    first <- show_best(fx, n = 1)$config_id
+
+    ## The fixture's two rankings disagree (fixtures/README.md): the
+    ## evaluation put another of the members first
+    expect_true(fx$evaluation$best_config %in% names(fx$models$workflows))
+    expect_false(identical(first, fx$evaluation$best_config))
+
+    by_default <- predict(fx, new, interval = FALSE)
+
+    expect_identical(fx$models$best_config, first)
+    expect_identical(by_default, predict(fx, new, config = first, interval = FALSE))
+    expect_identical(by_default, predict(fx, new, config = 1, interval = FALSE))
+    expect_false(identical(by_default$.pred,
+                           predict(fx, new, config = fx$evaluation$best_config, interval = FALSE)$.pred))
+
+  })
+
+  it("predicts a rank's member, numbered as show_best() lists the members, in one block", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+
+    expect_length(ranked, 3L)
+
+    for (k in seq_along(ranked)) {
+
+      by_rank <- predict(fx, new, config = k, interval = FALSE)
+
+      expect_identical(by_rank, predict(fx, new, config = ranked[k], interval = FALSE), label = k)
+      expect_false("config_id" %in% names(by_rank), label = k)
+
+    }
+
+    ## A rank given as an integer is the same rank
+    expect_identical(predict(fx, new, config = 2L, interval = FALSE),
+                     predict(fx, new, config = 2, interval = FALSE))
+
+  })
+
+  it("predicts several ranks as the long output, one block per member in the order given", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+    all    <- predict(fx, new, config = "all", interval = FALSE)
+
+    two <- predict(fx, new, config = c(3, 1), interval = FALSE)
+
+    expect_identical(names(two), names(all))
+    expect_identical(two$config_id, rep(ranked[c(3, 1)], each = nrow(new)))
+    expect_identical(two, dplyr::bind_rows(all[all$config_id == ranked[3], ], all[all$config_id == ranked[1], ]))
+
+  })
+
+  it("predicts several members by id as it does by rank, one rule for both", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+
+    by_rank <- predict(fx, new, config = c(3, 1), interval = FALSE)
+    by_id   <- tryCatch(predict(fx, new, config = ranked[c(3, 1)], interval = FALSE), error = function(e) e)
+
+    expect_identical(by_id, by_rank)
+
+  })
+
+  it("reads a member named twice once, by rank or by id", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+
+    twice_rank <- tryCatch(predict(fx, new, config = c(2, 1, 2), interval = FALSE), error = function(e) e)
+    twice_id   <- tryCatch(predict(fx, new, config = ranked[c(2, 1, 2)], interval = FALSE), error = function(e) e)
+    once       <- tryCatch(predict(fx, new, config = c(1, 1), interval = FALSE), error = function(e) e)
+
+    expect_identical(twice_rank, predict(fx, new, config = c(2, 1), interval = FALSE))
+    expect_identical(twice_id, predict(fx, new, config = c(2, 1), interval = FALSE))
+    expect_identical(once, predict(fx, new, config = 1, interval = FALSE))
+
+  })
+
+  it("predicts \"all\" in the members' own ranking, the members without a rank after the ranked ones", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+
+    ## The fixture holds its members in the evaluation's order, which is not
+    ## their own ranking (fixtures/README.md)
+    expect_false(identical(names(fx$models$workflows), ranked))
+
+    all <- predict(fx, new, config = "all", interval = FALSE)
+
+    expect_identical(unique(all$config_id), ranked)
+    expect_identical(all, predict(fx, new, config = seq_along(ranked), interval = FALSE))
+
+    ## The second has no cross-validated RMSE, so it has no rank and comes last
+    fx$models <- set_cv_value(fx$models, "rmse", NA_real_, ranked[2])
+
+    expect_identical(unique(predict(fx, new, config = "all", interval = FALSE)$config_id), ranked[c(1, 3, 2)])
+
+  })
+
+  it("refuses a rank past the ranked members, naming how many there are", {
+
+    fx  <- ens_fitted()
+    new <- ens_test_set()
+
+    err <- expect_error(predict(fx, new, config = 4), class = "horizons_error_input")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+    expect_match(msg, "`config` asks for rank 4, but the fit has 3 ranked members.", fixed = TRUE)
+    expect_match(msg, "Ranks number the members 1 to 3, as `show_best()` lists them, by their own cross-validated RMSE.",
+                 fixed = TRUE)
+    expect_identical(rlang::call_name(err$call), "predict")
+
+    err <- expect_error(predict(fx, new, config = c(1, 4, 5)), class = "horizons_error_input")
+    expect_match(gsub("\\s+", " ", conditionMessage(err)), "asks for ranks 4 and 5, but the fit has 3 ranked members",
+                 fixed = TRUE)
+
+  })
+
+  it("gives a member without a cross-validated value of the metric no rank, and names it when a rank runs past", {
+
+    fx     <- ens_fitted()
+    new    <- ens_test_set()
+    ranked <- show_best(fx, n = Inf)$config_id
+
+    ## The second has no cross-validated RMSE, so the third moves up to 2
+    fx$models <- set_cv_value(fx$models, "rmse", NA_real_, ranked[2])
+    fx        <- validate_horizons_fit(fx)
+
+    expect_identical(show_best(fx, n = Inf)$config_id, ranked[c(1, 3)])
+    expect_identical(predict(fx, new, config = 2, interval = FALSE),
+                     predict(fx, new, config = ranked[3], interval = FALSE))
+
+    err <- expect_error(predict(fx, new, config = 3), class = "horizons_error_input")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+    expect_match(msg, "asks for rank 3, but the fit has 2 ranked members.", fixed = TRUE)
+    expect_match(msg, paste0("A member without a cross-validated RMSE has no rank; `config` takes its id: \"",
+                             ranked[2], "\"."), fixed = TRUE)
+
+  })
+
+  it("refuses on an ensemble, which predicts as a whole, each argument only a fitted object takes, in those words", {
+
+    ens <- ens_built("weighted", compute_uq = FALSE)
+    new <- ens_test_set()
+
+    fit_only <- c(lapply(list(2, c(1, 2), "best", "all", ens$ensemble$weights$member[1]),
+                         function(value) list(config = value)),
+                  list(list(abstain_ood = TRUE), list(abstain_ood = FALSE)))
+
+    for (args in fit_only) {
+
+      label <- deparse1(args)
+      err   <- expect_error(rlang::inject(predict(ens, new, !!!args)), class = "horizons_error_input", label = label)
+      msg   <- gsub("\\s+", " ", conditionMessage(err))
+
+      expect_match(msg, paste0("An ensemble predicts as a whole, from all its members, so it takes no `", names(args),
+                               "`."), fixed = TRUE, label = label)
+      expect_match(msg, "on the fitted object the ensemble was built from", fixed = TRUE, label = label)
+      expect_false(grepl("misspell", msg, fixed = TRUE), label = label)
+      expect_identical(rlang::call_name(err$call), "predict", label = label)
+
+    }
+
+    ## Both at once, in one refusal; an argument no method takes is still a
+    ## misspelling
+    err <- expect_error(predict(ens, new, config = 1, abstain_ood = TRUE, confg = 2), class = "horizons_error_input")
+    msg <- gsub("\\s+", " ", conditionMessage(err))
+
+    expect_match(msg, "so it takes no `config` and `abstain_ood`.", fixed = TRUE)
+    expect_match(msg, "Unknown: `confg`.", fixed = TRUE)
+    expect_match(msg, "Did you misspell an argument name?", fixed = TRUE)
 
   })
 

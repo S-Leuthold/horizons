@@ -24,7 +24,7 @@ Remotes:
     spectral-cockpit/opusreader2
 Imports:
     butcher,
-    cli (>= 3.4.0),
+    cli (>= 3.6.2),
     cluster,
     corpcor,
     data.table,
@@ -84,6 +84,7 @@ Collate:
     'zzz.R'
     'constants.R'
     'class-core.R'
+    'class-print.R'
     'metrics.R'
     'utils-errors.R'
     'utils-files.R'

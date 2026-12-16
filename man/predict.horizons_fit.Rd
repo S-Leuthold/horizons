@@ -25,13 +25,31 @@ alignment is the caller's responsibility (see Details). The columns the
 models read must hold plain numbers, as \code{spectra()} requires of a data
 frame: a list column, or numbers carrying a class, is refused.}
 
-\item{config}{Which fitted model to use. One of:
+\item{config}{Which fitted members to use. One of:
 \itemize{
-\item \code{"best"} (default): the top-ranked config by the object's rank metric.
-\item a \code{config_id} string: a specific fitted model.
-\item \code{"all"}: every successfully fitted model (long output, one block per
-config, with a \code{config_id} column).
-}}
+\item \code{"best"} (default): \code{models$best_config}, the member first by the
+members' own cross-validated value of the metric they were ranked by
+(\code{models$metric}), the first row of
+\link[=evaluation_accessors]{show_best()} on the object: rank 1. It can
+differ from \code{evaluate()}'s first choice among the members (see "The
+results tables" in \code{\link[=fit]{fit()}}).
+\item one or more \code{config_id}s: those members, in the order given.
+\item one or more ranks, whole numbers, as \code{show_best(object, n = Inf)}
+and \code{print()} number the members: \code{config = 2} is the second,
+\code{config = c(1, 4)} the first and the fourth, in the order given. A
+member without a cross-validated value of the metric has no rank
+(\code{show_best()} leaves it out); its \code{config_id} reaches it. A rank past
+the ranked members, or a number that is not a whole number of at
+least 1, is refused with an error of class \code{horizons_error_input}.
+\item \code{"all"}: every fitted member, the ranked ones first in rank order,
+then any without a rank, in the order \code{fit()} holds them.
+}
+
+\code{"best"} and \code{"all"} stand alone. A member named twice, by id or by
+rank, is predicted once. One member gives one block of predictions;
+more than one, or \code{"all"}, gives the long output, one block per member
+with a \code{config_id} column. An ensemble predicts as a whole and takes no
+\code{config} (see \code{\link[=predict.horizons_ensemble]{predict.horizons_ensemble()}}).}
 
 \item{interval}{Conformal prediction intervals. \code{NULL} (the default):
 intervals for each configuration that has a UQ bundle (\code{fit(compute_uq = TRUE)}), and none, silently, for one that has none; the interval columns
@@ -62,12 +80,13 @@ here is ignored with a warning (see Details), and any other argument is
 an error.}
 }
 \value{
-A tibble in long format, one row per row of \code{new_data} (per config
-when \code{config = "all"}), in its order; zero rows of \code{new_data} give zero
-rows with the same columns:
+A tibble in long format, one row per row of \code{new_data} (per
+member when \code{config} is \code{"all"} or names more than one), in its order;
+zero rows of \code{new_data} give zero rows with the same columns:
 \describe{
 \item{sample_id}{Sample identifier from \code{new_data}.}
-\item{config_id}{Config used (present when \code{config = "all"}).}
+\item{config_id}{The member used (present when \code{config} is \code{"all"}
+or names more than one member).}
 \item{.pred}{Point prediction, original response scale.}
 \item{.pred_lower}{Lower interval bound, original scale: present when
 \code{interval = TRUE}, or \code{NULL} and a configuration predicted has a UQ
@@ -81,14 +100,27 @@ none, as under \code{config = "all"}, or where the AD could not be
 computed.}
 \item{.ad_flag}{Applicability-domain bin: \code{Q1}-\code{Q4} (within domain,
 increasing distance) or \code{OOD} (out-of-domain); present and \code{NA} as
-\code{.ad_distance} is.}
+\code{.ad_distance} is. \code{OOD} means farther than the cutoff \code{\link[=fit]{fit()}} set
+from its held-out calibration rows (the 0.99 quantile of their
+distances), so it also flags some samples that are like the
+training rows. With \code{m} calibration rows, up to 198, the cutoff is
+the largest calibration distance and one in \code{m + 1} of them is
+flagged on average: 3\% at 30 rows, the fewest \code{fit()} calibrates on
+by default (\code{control_horizons(min_calib_rows = )}), 1\% at 99 and
+0.5\% at 198. From 199 rows the average is between 0.67\% and 1\%. The
+calibration set is about a fifth of the training part. These are
+averages over calibration draws: one fit's own rate varies around
+them, widely when the calibration set is small (at 30 rows, one fit
+in ten flags fewer than 0.35\% and one in ten more than 7.4\%).}
 }
 }
 \description{
 Generates predictions for new spectra using the model(s) trained by
-\code{\link[=fit]{fit()}}. By default it uses the single best-ranked configuration; pass
-\code{config} to select a specific model or to return predictions from every
-fitted model. When uncertainty quantification was computed during \code{fit()}
+\code{\link[=fit]{fit()}}. By default it uses the member ranked first by the members' own
+cross-validated metric, the first row of
+\link[=evaluation_accessors]{show_best()}; pass \code{config} to select other
+members, by id or by rank, or to return predictions from every fitted
+member. When uncertainty quantification was computed during \code{fit()}
 (\code{compute_uq = TRUE}), prediction intervals are returned by default.
 }
 \details{
@@ -173,6 +205,10 @@ predict(fitted, new_spectra)
 
 # A specific config, point predictions only
 predict(fitted, new_spectra, config = "cubist_log_snv_cars", interval = FALSE)
+
+# The second member as show_best(fitted) ranks them, then the first and third
+predict(fitted, new_spectra, config = 2)
+predict(fitted, new_spectra, config = c(1, 3))
 
 # Every fitted model
 predict(fitted, new_spectra, config = "all")

@@ -30,7 +30,7 @@
       │  ├─ Ensemble RPD: 1.87
       │  ├─ Improvement over best member: +0.0412
       │  ├─ UQ: CV+ conformal (n_calib = 24)
-      │  │  └─ UQ coverage: 83.3% on 12 held-out test rows (nominal 90%, mean width 3.04)
+      │  │  └─ 10 of 12 test values (83%) fell inside their 90% intervals; mean width 3.04
       │  └─ Runtime: 12.4s
       │
       └─ Class: horizons_fit → horizons_ensemble
@@ -52,7 +52,7 @@
       │  ├─ Improvement over best member: +0.0412
       │  ├─ UQ: CV+ conformal (n_calib = 24)
       │  │  ├─ Stratified CV+ folds failed, retrying without strata
-      │  │  └─ UQ coverage: 83.3% on 12 held-out test rows (nominal 90%, mean width 3.04)
+      │  │  └─ 10 of 12 test values (83%) fell inside their 90% intervals; mean width 3.04
       │  └─ Runtime: 12.4s
       │
       └─ Class: horizons_fit → horizons_ensemble

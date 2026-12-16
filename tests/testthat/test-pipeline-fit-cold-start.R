@@ -188,39 +188,24 @@ describe("fit() - cold start from one configuration (#45)", {
 
   })
 
-  ## The Evaluation section of print() or summary(): the lines after its
-  ## heading, up to the blank line that ends it.
-  evaluation_section <- function(out) {
-    start <- which(out == "Evaluation")[1]
-    end   <- start + which(out[-seq_len(start)] == "")[1]
-    out[(start + 1):(end - 1)]
-  }
+  it("prints and summarizes the record as fit() run without a prior evaluate(), with no search", {
 
-  it("prints and summarizes the record as unevaluated, and nothing else", {
+    header <- "horizons_fit: 1 member; fit() ran without a prior evaluate()"
 
-    only_line <- "   └─ Configs evaluated: none (fit() started cold from 1 configuration)"
+    ## The header says it; there is no search to count, rank or time
+    expect_match(format(cold)[1], header, fixed = TRUE)
+    expect_match(format(summary(cold))[1], sub(":", " summary:", header, fixed = TRUE), fixed = TRUE)
+    expect_false(any(startsWith(c(format(cold), format(summary(cold))), "Search")))
+    expect_true(any(grepl("re-tune: none, as fit() ran without a prior evaluate()", summary_lines(cold), fixed = TRUE)))
 
-    ## No success count, results, rank metric or runtime to contradict it
-    expect_identical(evaluation_section(utils::capture.output(print(cold))), only_line)
-    expect_identical(evaluation_section(utils::capture.output(summary(cold))), only_line)
-    expect_false(any(grepl("none (fit() started cold", utils::capture.output(print(warm)),
-                           fixed = TRUE)))
+    ## The folds are the configured ones, since nothing was scored before
+    expect_true(paste0(printed_field("", "CV of "), count_of(obj$config$tuning$cv_folds, "fold"), " on ",
+                       length(unique(cold$models$cv_predictions$sample_id))) %in% format(cold))
 
-  })
-
-  it("closes print()'s evaluation branch on its last line, cold or not", {
-
-    ## A fitted object's Best line used to stay open (├─)
-    warm_section <- evaluation_section(utils::capture.output(print(warm)))
-    expect_match(warm_section[length(warm_section)], "^   └─ Best: ")
-    expect_false(any(grepl("└─", warm_section[-length(warm_section)], fixed = TRUE)))
-
-    ## Nothing succeeded: Successful is the last line, and used to stay open
-    none_succeeded <- ev
-    none_succeeded$evaluation$results$status <- "search_skipped"
-
-    none_section <- evaluation_section(utils::capture.output(print(none_succeeded)))
-    expect_identical(none_section[length(none_section)], "   └─ Successful: 0")
+    ## A fit after evaluate() is headed by its members and the configurations
+    ## they came from, here every one
+    expect_match(format(warm)[1], "horizons_fit: 1 member, from 1 configuration, refit", fixed = TRUE)
+    expect_false(any(grepl("without a prior evaluate()", format(warm), fixed = TRUE)))
 
   })
 

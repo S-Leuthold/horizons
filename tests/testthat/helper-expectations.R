@@ -196,3 +196,57 @@ expect_fits_nontrivial <- function(x) {
   invisible(act$val)
 
 }
+
+#' summary()'s lines with the values that change between runs replaced
+#'
+#' summary() prints the time each log row's call ran, the package version
+#' spectra()'s note names, the analysis table's size in memory and each
+#' verb's runtime, which change between runs, releases and R versions. A
+#' snapshot keeps each line and replaces its value. Each pattern matches the
+#' value's own form, so a value printed in some other form fails the
+#' snapshot. A log message long enough to wrap is wrapped where its real
+#' version falls, so a test whose message carries the package's version
+#' fixes it on the object first.
+#'
+#' @param lines Character: the printed lines.
+#'
+#' @return `lines`, with `<time>`, `<version>`, `<size>` and `<runtime>` in
+#'   place.
+scrub_summary <- function(lines) {
+
+  lines <- sub("^( +)[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} ", "\\1<time> ", lines)
+  lines <- sub("(with horizons) [0-9]+(\\.[0-9]+)+\\.$", "\\1 <version>.", lines)
+  lines <- sub("(runtime:) [0-9]+\\.[0-9] (sec|min)$", "\\1 <runtime>", lines)
+  sub("(memory:) [0-9.]+ (bytes|Kb|Mb|Gb)$", "\\1 <size>", lines)
+
+}
+
+#' summary()'s lines with nothing wrapped
+#'
+#' What printing the summary shows on a console wide enough for every line,
+#' so a test can find a line whole.
+#'
+#' @param x A horizons object.
+#'
+#' @return Character, one element per line.
+summary_lines <- function(x) {
+
+  format_facts(summary(x), "summary", Inf, Inf)
+
+}
+
+#' A labeled line as print() and summary() write it
+#'
+#' The label padded to the label column, `PRINT_LABEL_WIDTH` wide, then the
+#' value; `""` as the label for a line continuing the one above. The tests
+#' read the column's width from the package's one constant rather than
+#' spelling the padding out.
+#'
+#' @param label Character(1).
+#' @param value Character.
+#' @return Character, as long as `value`.
+printed_field <- function(label, value) {
+
+  paste0(formatC(label, width = -PRINT_LABEL_WIDTH), value)
+
+}

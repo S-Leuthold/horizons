@@ -138,15 +138,21 @@ apply_response_bound <- function(values, upper_bound) {
 #' ensemble follow, so the stored metrics are scored as `predict()` serves:
 #' `models$response_bound` when the setting is on, `NULL` (no bound) when it
 #' is off. A fit whose recorded control lacks the field (one made before it
-#' existed) applies the bound.
+#' existed) applies the bound. Given `evaluation` as the slot, the same
+#' rule reads the bound `evaluate()`'s readings were scored under, which it
+#' records whether or not it applied it.
 #'
 #' @param object A `horizons_fit`.
+#' @param slot The slot whose bound and setting are read: `object$models`
+#'   (the default) or `object$evaluation`.
 #' @return Single numeric, or `NULL`.
 #' @keywords internal
 #' @noRd
-served_response_bound <- function(object) {
+served_response_bound <- function(object, slot = object$models) {
 
-  if (!isFALSE(object$models$control$response_bound)) object$models$response_bound
+  control <- if (is.list(slot$control)) slot$control
+
+  if (!isFALSE(control$response_bound)) slot$response_bound
 
 }
 

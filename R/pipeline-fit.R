@@ -156,12 +156,14 @@
 #' `fit()` records its members' results as six tables on the `models` slot,
 #' the tables [evaluate()] records on the `evaluation` slot (see "The results
 #' tables" there), each keyed by `config_id` and holding `outcome`, the
-#' outcome column's name. They hold the members only, in rank order:
+#' outcome column's name. They hold the members only, in the order `fit()`
+#' took them from the evaluation's ranking:
 #'
 #' * `results`: one row per member, with its `status` (`"success"`, or
 #'   `"failed"`: see "Members that fail"), its CV-above-test check
 #'   (`cv_above_test` and `cv_above_test_reason`; see Value) and
-#'   `runtime_secs`.
+#'   `runtime_secs`. `"success"` says only that the member was fitted and
+#'   scored, not how good its model is; its metrics say that.
 #' * `metrics`: eighteen rows for each member that succeeded, a
 #'   cross-validated (`set` `"cv"`), a test-set (`"test"`) and a
 #'   training-set (`"train"`) row for each metric, and none for one that
@@ -202,6 +204,14 @@
 #' [collect_notes()][evaluation_accessors] and
 #' [show_best()][evaluation_accessors] read the members' tables on a fitted
 #' object, and the evaluation's with `from = "evaluate"`.
+#'
+#' `models$best_config` is the member [predict()] uses by default: the first
+#' by the members' own cross-validated value of `models$metric`, ties going
+#' to the first `config_id`, which is the first row of
+#' [show_best()][evaluation_accessors] on the fitted object; when no member
+#' has a value, the first member fitted. The members' own values are read at
+#' the hyperparameters each kept, on `fit()`'s folds, so this member can
+#' differ from `evaluate()`'s first choice among them.
 #'
 #' @section Members that fail:
 #' Each member is one unit: a failure in any step of its re-tune, its
@@ -483,6 +493,11 @@
 #'     member's is `NA` too.
 #'
 #'   The check reads RPD whatever `metric` ranks by.
+#'
+#' @seealso [show_best()][evaluation_accessors] and
+#'   [collect_metrics()][evaluation_accessors], which read the members'
+#'   results tables; [print()][print.horizons_data()] and
+#'   [summary()][summary.horizons_data()], which show them.
 #'
 #' @export
 fit <- function(x,
@@ -1503,12 +1518,40 @@ fit <- function(x,
   total_runtime <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
 
   ## Persist the facts fit() computed so predict() reads them rather than
-  ## re-deriving. workflows_list is named in best-first order, so its first name
-  ## is the top fitted config. predictor_schema is the training-axis predictor
-  ## column set predict() validates new_data against (no need to re-introspect a
-  ## butchered recipe at predict time).
-  best_config      <- if (length(workflows_list) > 0) names(workflows_list)[1] else NA_character_
+  ## re-deriving. best_config, predict()'s default member, is the first by
+  ## the members' own cross-validated value of the metric: the order
+  ## show_best() lists them in and predict(config = ) numbers them by, which
+  ## can differ from the order evaluate() ranked them in. With no member
+  ## holding a value, it is the first in the evaluation's ranking
+  ## (default_member(), the rule the validator holds). predictor_schema is
+  ## the training-axis predictor column set predict() validates new_data
+  ## against (no need to re-introspect a butchered recipe at predict time).
+  best_config      <- default_member(tables, rank_metric, names(workflows_list))
+  member_ranked    <- length(intersect(ranked_ids(tables, rank_metric), names(workflows_list))) > 0
   predictor_schema <- role_map$variable[role_map$role == "predictor"]
+
+  ## A member the members' ranking leaves out (no cross-validated value of
+  ## the metric on fit()'s folds) is said once, as the candidates' ranking
+  ## says its own; and when none ranks, that predict()'s default was chosen
+  ## on no metric. A cold start ranked nothing to begin with.
+  if (!cold_start) {
+
+    member_rows <- ranking_candidates(ranking_frame(tables, rank_metric))$rows
+
+    log_unranked(collector, member_rows, rank_configs_by_cv(member_rows, rank_metric), rank_metric, noun = "member")
+
+    if (!member_ranked) {
+
+      label <- metric_label(rank_metric)
+
+      log_warning(collector, "quality", c(
+        "No member has a cross-validated {label}, so none is ranked, and {.fn predict} uses {.val {best_config}}, the first member in the evaluation's ranking.",
+        "i" = "{.arg config} reaches the members by their ids; {.fn fit} with another {.arg metric} ranks them by it."
+      ), ids = best_config)
+
+    }
+
+  }
 
   ## Did the training rows come from select_training()? If so the calibration
   ## split below was drawn from rows chosen for proximity to the targets, so
@@ -1638,15 +1681,25 @@ fit <- function(x,
 
     }
 
-    ## The CV-selected member's test RPD. The best test RPD across members
-    ## would be a best-of-N on the held-out rows, and could name a different
-    ## config from models$best_config. A cold start selected nothing.
+    ## The test RPD of models$best_config, the member selected on its own
+    ## cross-validated value and predict()'s default. The best test RPD
+    ## across members would be a best-of-N on the held-out rows, and could
+    ## name a different member. When no member ranks, it was chosen on no
+    ## metric, and the line says so rather than "CV-selected".
     if (!is.na(best_config)) {
 
       best_rpd <- unname(metric_values(tables, "test", "rpd")[best_config])
 
+      chosen <- if (cold_start) {
+        "Cold-started: "
+      } else if (member_ranked) {
+        "CV-selected: "
+      } else {
+        paste0("Default, as no member has a CV ", metric_label(rank_metric), ": ")
+      }
+
       cat(paste0(
-        "\u2502  \u251C\u2500 ", if (cold_start) "Cold-started: " else "CV-selected: ",
+        "\u2502  \u251C\u2500 ", chosen,
         best_config,
         " (test RPD ", round(best_rpd, 2), ")\n"
       ))
@@ -2017,7 +2070,7 @@ render_member_block <- function(member, last, cold_start, final_bayesian_iter) {
     cat(paste0(
       "\u2502  ", cont, "\u251C\u2500 Test: ",
       "RPD = ", round(value("test", "rpd"), 2),
-      ", R\u00B2 = ", round(value("test", "rsq_trad"), 2),
+      ", ", metric_label("rsq_trad"), " = ", round(value("test", "rsq_trad"), 2),
       ", RMSE = ", round(value("test", "rmse"), 3), "\n"
     ))
 
@@ -2045,7 +2098,7 @@ render_member_block <- function(member, last, cold_start, final_bayesian_iter) {
     if (!is.null(member$uq)) {
 
       cat(paste0(
-        "\u2502  ", cont, "\u251C\u2500 ",
+        "\u2502  ", cont, "\u251C\u2500 Intervals: ",
         format_test_coverage(member$uq), "\n"
       ))
 
@@ -2787,29 +2840,33 @@ log_calibration_skip <- function(collector, compute_uq, compute_ad, n_calib,
 
 #' Describe a UQ bundle's measured coverage on the held-out test rows
 #'
-#' The one line every place that reports intervals uses: `fit()`'s tree for
-#' each member, `ensemble()`'s tree, and `print()` and `summary()` for a
-#' member's intervals and an ensemble's.
+#' The one wording every place that reports intervals uses: `fit()`'s tree
+#' for each member, `ensemble()`'s tree, and `print()` and `summary()` for a
+#' member's intervals and an ensemble's, each with its own label in front:
+#' how many test values fell inside their intervals, of how many, as a
+#' share, at the intervals' level, and the intervals' mean width.
 #'
 #' @param uq A member's UQ bundle or an ensemble's CV+ bundle, carrying
 #'   `test_coverage`, `test_mean_width`, `n_test` and `level_default`. A
 #'   bundle without them (built by hand) reads as unmeasured.
-#' @return Character(1).
+#' @return Character(1), e.g. `"11 of 12 test values (92%) fell inside their
+#'   90% intervals; mean width 9.29"`.
 #' @keywords internal
 #' @noRd
 format_test_coverage <- function(uq) {
 
   nominal <- round(uq$level_default * 100, 0)
 
-  if (is.null(uq$test_coverage) || !is.finite(uq$test_coverage)) {
+  if (is.null(uq$test_coverage) || !isTRUE(is.finite(uq$test_coverage))) {
 
-    return(paste0("UQ coverage on held-out test rows: not measured (nominal ",
-                  nominal, "%)"))
+    return(paste0(nominal, "% intervals, not measured on the test values"))
 
   }
 
-  paste0("UQ coverage: ", round(uq$test_coverage * 100, 1), "% on ",
-         uq$n_test, " held-out test rows (nominal ", nominal,
-         "%, mean width ", signif(uq$test_mean_width, 3), ")")
+  ## The share is of the test values scored, so the count inside is whole
+  inside <- round(uq$test_coverage * uq$n_test)
+
+  paste0(inside, " of ", uq$n_test, " test values (", round(uq$test_coverage * 100), "%) fell inside their ",
+         nominal, "% intervals; mean width ", signif(uq$test_mean_width, 3))
 
 }
