@@ -473,7 +473,7 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 #' onto a table, [add_response()]'s and [score_predictions()]'s. `by` names
 #' one column, present on both sides. A key of text of any class on either
 #' side (a factor, ids built with glue, a meta column `spectra()` kept with
-#' its class) is read as the plain text it holds ([plain_text()]): a class
+#' its class) is read as the plain text it holds (`plain_text()`): a class
 #' left on it would ride into the joined key, whose type is the two keys'
 #' common one, or have no common type with the other side's text at all.
 #' Then the two keys must join without a conversion, neither may hold an
