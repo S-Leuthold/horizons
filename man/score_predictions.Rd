@@ -53,8 +53,9 @@ measured value of 0 for \code{rrmse}, no row to count for \code{coverage} or
 \item{n}{Integer. The rows the reading counts, rows and not
 samples: the complete pairs for the first eight metrics; for
 \code{coverage}, the rows with a measured value and both bounds; for
-\code{ood_share}, the complete pairs with a flag. So \code{n} can differ
-between the rows of one reading.}
+\code{ood_share}, the rows with a measured value and a flag, whether or
+not they have a prediction. So \code{n} can differ between the rows of
+one reading.}
 }
 }
 \description{
@@ -161,10 +162,14 @@ inside their interval, over the rows with a measured value and both
 bounds. Compare it with the level the intervals were calibrated at in
 \code{\link[=fit]{fit()}}, 0.90 by default.
 \item \code{ood_share}, only when \code{data} has \code{.ad_flag}, as \code{predict()} returns it
-with an applicability domain: the share of the scored pairs flagged
-\code{"OOD"} (out of domain), over the pairs whose flag is not \code{NA}. Under
-\code{abstain_ood = TRUE} an out-of-domain prediction is \code{NA}, so it is not
-a scored pair, and the share is 0.
+with an applicability domain: the share of the measured rows that
+\code{predict()} flagged \code{"OOD"} (out of domain), whether or not it gave
+them a prediction. It is read over the rows with a measured value and a
+flag, and its \code{n} counts those rows. The other readings' \code{n} counts only
+the measured rows with a prediction, so under \code{abstain_ood = TRUE},
+which leaves an out-of-domain row's prediction \code{NA}, the difference
+between the two counts is the rows \code{predict()} abstained on, when every
+row has a flag.
 }
 }
 \examples{

@@ -116,10 +116,14 @@
 #'   bounds. Compare it with the level the intervals were calibrated at in
 #'   [fit()], 0.90 by default.
 #' * `ood_share`, only when `data` has `.ad_flag`, as `predict()` returns it
-#'   with an applicability domain: the share of the scored pairs flagged
-#'   `"OOD"` (out of domain), over the pairs whose flag is not `NA`. Under
-#'   `abstain_ood = TRUE` an out-of-domain prediction is `NA`, so it is not
-#'   a scored pair, and the share is 0.
+#'   with an applicability domain: the share of the measured rows that
+#'   `predict()` flagged `"OOD"` (out of domain), whether or not it gave
+#'   them a prediction. It is read over the rows with a measured value and a
+#'   flag, and its `n` counts those rows. The other readings' `n` counts only
+#'   the measured rows with a prediction, so under `abstain_ood = TRUE`,
+#'   which leaves an out-of-domain row's prediction `NA`, the difference
+#'   between the two counts is the rows `predict()` abstained on, when every
+#'   row has a flag.
 #'
 #' @param data A data frame of predictions, such as [predict()]'s output,
 #'   with at least one row. A data frame grouped with `dplyr::group_by()` is
@@ -154,8 +158,9 @@
 #'     \item{n}{Integer. The rows the reading counts, rows and not
 #'       samples: the complete pairs for the first eight metrics; for
 #'       `coverage`, the rows with a measured value and both bounds; for
-#'       `ood_share`, the complete pairs with a flag. So `n` can differ
-#'       between the rows of one reading.}
+#'       `ood_share`, the rows with a measured value and a flag, whether or
+#'       not they have a prediction. So `n` can differ between the rows of
+#'       one reading.}
 #'   }
 #'
 #' @references
@@ -551,8 +556,9 @@ check_group_column <- function(group, data, measured, call = rlang::caller_env()
 #' equals the stored one on the same pairs. The bias and the RPIQ are scored
 #' on the same complete pairs, `NA` below two as the six are. The coverage
 #' is `interval_coverage()`'s, over the rows with a measured value and both
-#' bounds; the out-of-domain share is over the complete pairs whose flag is
-#' not `NA`.
+#' bounds; the out-of-domain share is over the rows with a measured value
+#' and a flag, whether or not they have a prediction, so it counts the rows
+#' `predict()` abstained on.
 #'
 #' @param truth,estimate Numeric. The measured values and the predictions.
 #' @param intervals `NULL`, or a tibble of `.pred_lower`, `.pred_upper` and
@@ -591,7 +597,9 @@ score_reading <- function(truth, estimate, intervals = NULL, ad_flag = NULL) {
 
   if (!is.null(ad_flag)) {
 
-    flagged <- complete & !is.na(ad_flag)
+    ### Measured rows, predicted or not: under abstain_ood = TRUE an
+    ### out-of-domain row's prediction is NA, and it still counts here
+    flagged <- !is.na(truth) & !is.na(ad_flag)
 
     reading <- tibble::add_row(reading, .metric = "ood_share",
                                .estimate = if (any(flagged)) mean(ad_flag[flagged] == "OOD") else NA_real_,

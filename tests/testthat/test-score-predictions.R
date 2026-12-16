@@ -520,20 +520,43 @@ describe("score_predictions() - coverage and the out-of-domain share", {
 
   })
 
-  it("adds the out-of-domain share only when .ad_flag exists, over the scored pairs with a flag", {
+  it("adds the out-of-domain share only when .ad_flag exists, over the measured rows with a flag", {
 
     pairs <- score_pairs()
     expect_false("ood_share" %in% score_predictions(pairs, truth = SOC)$.metric)
 
     pairs$.ad_flag <- c("Q1", "OOD", "Q2", NA, "Q4", "OOD", "Q1", "Q3")
     pairs$.pred[6] <- NA
+    pairs$SOC[8]   <- NA
 
     scores <- score_predictions(pairs, truth = SOC)
     row    <- scores[scores$.metric == "ood_share", ]
 
+    ## Seven measured rows, one without a flag: six, two of them OOD, one of
+    ## those with no prediction
     expect_identical(scores$.metric, c(SCORE_METRICS, "ood_share"))
     expect_identical(row$n, 6L)
-    expect_equal(row$.estimate, 1 / 6)
+    expect_equal(row$.estimate, 2 / 6)
+
+  })
+
+  it("counts the rows predict() abstained on in the out-of-domain share", {
+
+    ## Under abstain_ood = TRUE, predict() leaves an out-of-domain row's
+    ## prediction and bounds NA; the share was over complete pairs only, so
+    ## it could only be 0
+    pairs <- score_pairs()
+    pairs$.ad_flag <- c("Q1", "OOD", "Q2", "OOD", "Q3", "Q1", "OOD", "Q2")
+    pairs$.pred[pairs$.ad_flag == "OOD"] <- NA
+
+    scores <- score_predictions(pairs, truth = SOC)
+    row    <- scores[scores$.metric == "ood_share", ]
+
+    expect_equal(row$.estimate, 3 / 8)
+    expect_identical(row$n, 8L)
+
+    ## The other readings count the five rows with a prediction
+    expect_identical(scores$n[scores$.metric == "rmse"], 5L)
 
   })
 
