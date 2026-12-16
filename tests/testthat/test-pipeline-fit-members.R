@@ -1182,9 +1182,12 @@ describe("fit() - the member predict() uses by default", {
 
   }
 
-  ## The warnings of one class a fit_with_cv() result raised, and the line of
-  ## its tree that names predict()'s default
-  warned_of <- function(fitted, class) Filter(function(w) inherits(w, class), attr(fitted, "warned"))
+  ## The messages of the warnings of one class a fit_with_cv() result
+  ## raised, and the line of its tree that names predict()'s default
+  warned_of <- function(fitted, class) {
+    vapply(Filter(function(w) inherits(w, class), attr(fitted, "warned")),
+           function(w) gsub("\\s+", " ", conditionMessage(w)), character(1))
+  }
   default_line <- function(fitted) grep("(CV-selected|Default, as no member)", attr(fitted, "tree"), value = TRUE)
 
   it("is the first member by the members' own cross-validated metric, show_best()'s first row, where the evaluation ranked another first", {
@@ -1220,9 +1223,8 @@ describe("fit() - the member predict() uses by default", {
     ## and the default is still chosen on CV
     skipped <- warned_of(fitted, "horizons_warning_skipped")
     expect_length(skipped, 1L)
-    expect_match(gsub("\\s+", " ", conditionMessage(skipped[[1]])),
-                 "1 member left out of the ranking, with no cross-validated RMSE.", fixed = TRUE)
-    expect_match(conditionMessage(skipped[[1]]), "cfg_002", fixed = TRUE)
+    expect_true(any(grepl("1 member left out of the ranking, with no cross-validated RMSE.", skipped, fixed = TRUE)))
+    expect_true(any(grepl("Left out: \"cfg_002\"", skipped, fixed = TRUE)))
     expect_length(warned_of(fitted, "horizons_warning_quality"), 0L)
     expect_match(default_line(fitted), "CV-selected: cfg_003", fixed = TRUE)
 
@@ -1239,11 +1241,10 @@ describe("fit() - the member predict() uses by default", {
     skipped <- warned_of(fitted, "horizons_warning_skipped")
     quality <- warned_of(fitted, "horizons_warning_quality")
     expect_length(skipped, 1L)
-    expect_match(gsub("\\s+", " ", conditionMessage(skipped[[1]])), "3 members left out of the ranking", fixed = TRUE)
+    expect_true(any(grepl("3 members left out of the ranking", skipped, fixed = TRUE)))
     expect_length(quality, 1L)
-    expect_match(gsub("\\s+", " ", conditionMessage(quality[[1]])),
-                 "No member has a cross-validated RMSE, so none is ranked, and `predict()` uses \"cfg_001\"",
-                 fixed = TRUE)
+    expect_true(any(grepl("No member has a cross-validated RMSE, so none is ranked, and `predict()` uses \"cfg_001\"",
+                          quality, fixed = TRUE)))
     expect_match(default_line(fitted), "Default, as no member has a CV RMSE: cfg_001", fixed = TRUE)
     expect_false(any(grepl("CV-selected", attr(fitted, "tree"), fixed = TRUE)))
 

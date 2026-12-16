@@ -2951,8 +2951,10 @@ test_that("validate_horizons_fit refuses a best_config that is not the first by 
   expect_true(old$models$best_config %in% names(old$models$workflows))
   expect_false(identical(old$models$best_config, show_best(fx, n = 1)$config_id))
 
-  err <- expect_error(validate_horizons_fit(old), class = "horizons_error_validation")
-  msg <- gsub("\\s+", " ", conditionMessage(err))
+  err <- tryCatch(validate_horizons_fit(old), horizons_error_validation = function(e) e)
+  msg <- gsub("\\s+", " ", if (inherits(err, "condition")) conditionMessage(err) else "")
+
+  expect_s3_class(err, "horizons_error_validation")
 
   expect_match(msg, paste0("best_config (", fx$evaluation$best_config, ") is not the member `predict()` uses by default, ",
                            show_best(fx, n = 1)$config_id, ": the first by the members' own cross-validated RMSE"),
