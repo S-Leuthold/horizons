@@ -220,3 +220,17 @@ scrub_summary <- function(lines) {
   sub("(memory:) [0-9.]+ (bytes|Kb|Mb|Gb)$", "\\1 <size>", lines)
 
 }
+
+#' summary()'s lines with nothing wrapped
+#'
+#' What printing the summary shows on a console wide enough for every line,
+#' so a test can find a line whole.
+#'
+#' @param x A horizons object.
+#'
+#' @return Character, one element per line.
+summary_lines <- function(x) {
+
+  format_facts(summary(x), "summary", Inf, Inf)
+
+}

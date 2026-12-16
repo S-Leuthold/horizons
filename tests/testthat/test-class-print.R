@@ -83,11 +83,40 @@ evaluated_fixture <- function() {
 
 }
 
+## The stored fixture with every flag the members' lines report set by
+## hand: its second member flagged CV above test, its first with two test
+## predictions the response bound changed, its third failed, and intervals
+## on the first two, the second's listed first
+flagged_fixture <- function() {
+
+  fx     <- ens_fitted()
+  ranked <- ranked_ids(fx$models, fx$models$metric)
+  at     <- function(id) fx$models$results$config_id == id
+  m      <- fx$models$metrics
+
+  fx$models$results$cv_above_test[at(ranked[2])]        <- TRUE
+  fx$models$results$cv_above_test_reason[at(ranked[2])] <-
+    "test RPD 1.130 (95% bootstrap interval [0.812, 1.302], 12 test rows) is below the CV mean RPD 1.410"
+  fx$models$metrics$n_bounded[m$config_id == ranked[1] & m$set == "test"] <- 2L
+  fx$models$results$status[at(ranked[3])] <- "failed"
+  fx$models$workflows[[ranked[3]]]        <- NULL
+
+  fx$models$uq <- stats::setNames(
+    list(list(level_default = 0.9, test_coverage = 11 / 12, test_mean_width = 9.2867, n_test = 12L),
+         list(level_default = 0.9, test_coverage = 0.75, test_mean_width = 7.5, n_test = 12L)),
+    ranked[c(2, 1)]
+  )
+
+  fx
+
+}
+
 ## The labels a later stage prints, which an earlier one must not
 LATER_LABELS <- c(data       = "^(Configured|Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   configured = "^(Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
                   validated  = "^(Validation|Search|Members|Ensemble|Intervals)( |,)",
-                  evaluated  = "^(Configured|Members|Ensemble|Intervals)( |,)")
+                  evaluated  = "^(Configured|Members|Ensemble|Intervals)( |,)",
+                  fitted     = "^(Configured|Search|Ensemble)( |,)")
 
 ## Printed numbers equal the table's to the decimals printed
 expect_as_printed <- function(printed, values, digits) {
@@ -161,6 +190,29 @@ test_that("print() and summary() of an evaluated object add how it was validated
 })
 
 
+test_that("print() and summary() of a fitted object show its members, ranked by their own CV", {
+
+  x <- ens_fitted()
+
+  expect_snapshot({
+    print(x)
+    summary(x)
+  }, transform = scrub_summary)
+
+})
+
+test_that("print() and summary() of a fitted object give each flag's line where it fires", {
+
+  x <- flagged_fixture()
+
+  expect_snapshot({
+    print(x)
+    summary(x)
+  }, transform = scrub_summary)
+
+})
+
+
 ## ---------------------------------------------------------------------------
 ## What the methods return
 ## ---------------------------------------------------------------------------
@@ -201,7 +253,8 @@ test_that("summary() holds each section's facts, with the log and the checks as 
   x <- print_stages()$validated
   s <- summary(x)
 
-  expect_named(s, c("class", "data", "selection", "configuration", "checks", "validation", "evaluation", "log"))
+  expect_named(s, c("class", "data", "selection", "configuration", "checks", "validation", "evaluation", "members",
+                    "log"))
   expect_identical(s$class, "horizons_data")
   expect_null(s$selection)
   expect_identical(s$log, x$log)
@@ -239,6 +292,78 @@ test_that("summary()'s Search part holds the accessors' tables, and its Validati
                    list(scheme = "random split", n_test = 12L, n_train = 43L, cv_folds = 5, cv_rows = 43L,
                         n_trimmed = 0L, seed = 42L))
   expect_identical(s$validation$response_bound, x$evaluation$response_bound)
+
+})
+
+test_that("summary()'s Members part holds the accessors' tables, and its Search part evaluate()'s", {
+
+  x <- ens_fitted()
+  s <- summary(x)
+
+  expect_identical(s$class, "horizons_fit")
+  expect_identical(s$members$metrics, collect_metrics(x))
+  expect_identical(s$members$notes, collect_notes(x))
+  expect_identical(s$members$best, show_best(x, n = Inf))
+  expect_identical(s$members$search, x$models$search)
+  expect_identical(s$members$results, x$models$results)
+  expect_identical(s$members$default, x$models$best_config)
+  expect_identical(s$members$default, show_best(x, n = 1)$config_id)
+  expect_identical(s$evaluation$metrics, collect_metrics(x, from = "evaluate"))
+  expect_identical(s$evaluation$notes, collect_notes(x, from = "evaluate"))
+  expect_identical(s$evaluation$best, show_best(x, n = Inf, from = "evaluate"))
+  expect_null(s$members$intervals)
+  expect_identical(s$validation$cv_rows, length(unique(x$models$cv_predictions$sample_id)))
+
+  ## The figures of the intervals, not the bundles
+  flagged <- summary(flagged_fixture())$members$intervals
+
+  expect_named(flagged, c("config_id", "level_default", "test_coverage", "test_mean_width", "n_test"))
+  expect_identical(flagged$n_test, c(12L, 12L))
+
+  ## Nothing in the summary is a model
+  expect_lt(as.numeric(utils::object.size(s)), as.numeric(utils::object.size(x)) / 4)
+
+})
+
+test_that("the numbers print() shows of a fitted object are its tables'", {
+
+  x    <- ens_fitted()
+  rows <- printed_rows(format(x, width = Inf))
+  best <- show_best(x, n = Inf)
+  cv   <- collect_metrics(x, set = "cv")
+  cv   <- cv[cv$.metric == "rmse" & is.na(cv$group), ]
+
+  expect_identical(vapply(rows, `[[`, "", "id"), best$config_id)
+
+  number <- function(i) as.numeric(vapply(rows, `[[`, "", i))
+  values <- strsplit(vapply(rows, `[[`, "", 3), " +/- ", fixed = TRUE)
+
+  expect_as_printed(as.numeric(vapply(values, `[[`, "", 1)), best$cv_rmse, 3)
+  expect_as_printed(as.numeric(vapply(values, `[[`, "", 2)), cv$std_err[match(best$config_id, cv$config_id)], 3)
+  expect_as_printed(number(4), best$test_rmse, 3)
+  expect_as_printed(number(5), best$test_rsq_trad, 3)
+  expect_as_printed(number(6), best$test_rpd, 2)
+
+  ## Every reading of the summary's sets' tables
+  lines <- summary_lines(x)
+
+  for (set in c(cv = "CV", test = "Test", train = "Training")) {
+
+    at    <- which(startsWith(lines, set))[1]
+    table <- printed_rows(lines[at + seq_len(nrow(best))])
+    name  <- names(which(c(cv = "CV", test = "Test", train = "Training") == set))
+
+    expect_identical(vapply(table, `[[`, "", "id"), best$config_id, info = set)
+
+    for (i in seq_along(METRICS)) {
+
+      metric <- names(METRICS)[i]
+      expect_as_printed(as.numeric(vapply(table, `[[`, "", i + 2L)), best[[paste0(name, "_", metric)]],
+                        METRIC_DIGITS[[metric]])
+
+    }
+
+  }
 
 })
 
@@ -319,6 +444,49 @@ test_that("print() shows the top five configurations unless n says, and names th
 
 })
 
+test_that("print() shows up to ten members unless n says, and names predict()'s member by its id when it has no rank", {
+
+  x <- ens_fitted()
+
+  expect_length(printed_rows(format(x, n = 2)), 2)
+  expect_true("1 more: show_best(x, n = Inf)" %in% format(x, n = 2))
+  expect_false(any(grepl("more: show_best", format(x), fixed = TRUE)))
+
+  ## A member with no CV value of the metric has no rank: its row follows
+  ## the ranked ones by its id, and predict()'s line names it so
+  unranked <- x$models$best_config
+  m        <- x$models$metrics
+  x$models$metrics$.estimate[m$config_id == unranked & m$set == "cv" & m$.metric == "rmse"] <- NA
+
+  block <- format(x, width = Inf)
+
+  expect_identical(strsplit(trimws(block[which(startsWith(block, "Members, ranked")) + 4]), " {2,}")[[1]],
+                   c(unranked, "NA", "2.121", "0.163", "1.14"))
+  expect_true(paste0("predict() uses ", unranked, ".") %in% block)
+
+})
+
+test_that("the Intervals line names the member predict() uses, and the members without intervals", {
+
+  x     <- flagged_fixture()
+  lines <- format(x, width = Inf)
+
+  expect_true(paste0("Intervals   member 1: ", format_test_coverage(x$models$uq[[x$models$best_config]])) %in% lines)
+
+  ## The second member's bundle gone: the members without intervals named
+  x$models$uq <- x$models$uq[x$models$best_config]
+  lines <- format(x, width = Inf)
+  at    <- which(startsWith(lines, "Intervals"))
+
+  expect_identical(lines[at + 1], "            member 2 has no intervals")
+
+  ## Sam's wording, on the numbers it was drawn from
+  expect_identical(format_test_coverage(list(level_default = 0.9, test_coverage = 11 / 12, n_test = 12L,
+                                             test_mean_width = 9.2867)),
+                   "11 of 12 test values (92%) fell inside their 90% intervals; mean width 9.29")
+
+})
+
 test_that("a configuration whose test predictions the response bound changed gets a line", {
 
   x      <- evaluated_fixture()
@@ -337,13 +505,13 @@ test_that("a configuration whose test predictions the response bound changed get
 
   expect_false(any(grepl("training prediction", format(x, width = Inf), fixed = TRUE)))
   expect_true(paste("Configuration 2: 1 training prediction fell outside the response bound and was bound",
-                    "to prevent runaway metrics.") %in% format_facts(summary(x), "summary", Inf, Inf))
+                    "to prevent runaway metrics.") %in% summary_lines(x))
 
 })
 
 test_that("each object prints no section of a later stage", {
 
-  stages <- c(print_stages(), list(evaluated = evaluated_fixture()))
+  stages <- c(print_stages(), list(evaluated = evaluated_fixture(), fitted = ens_fitted()))
 
   for (stage in names(stages)) {
 
@@ -434,7 +602,7 @@ test_that("print() and summary() draw in plain text where the console cannot sho
 
   testthat::local_reproducible_output(unicode = FALSE)
 
-  for (x in c(print_stages(), list(evaluated_fixture()))) {
+  for (x in c(print_stages(), list(evaluated_fixture(), ens_fitted(), flagged_fixture()))) {
 
     lines <- c(format(x), format(summary(x)))
 
@@ -457,11 +625,14 @@ test_that("print() draws Unicode where it can, and follows the console's width",
   expect_true(all(cli::ansi_nchar(c(lines, format(summary(x))), type = "width") <= 60))
   expect_true(any(grepl("(4000–3996 cm⁻¹)", lines, fixed = TRUE)))
 
-  ## The evaluated table's standard error with its sign, within the width
+  ## The tables' standard errors with their sign, within the width
   ev <- format(evaluated_fixture())
+  fx <- c(format(flagged_fixture()), format(summary(flagged_fixture())))
 
-  expect_true(all(cli::ansi_nchar(ev, type = "width") <= 60))
+  expect_true(all(cli::ansi_nchar(c(ev, fx), type = "width") <= 60))
   expect_true(any(grepl("^1 plsr_raw_sqrt_none_8af1ca +2[.]131 ± 0[.]175", ev)))
+  expect_true(any(grepl("^1 plsr_raw_log_none_f34a30 +2[.]347 ± 0[.]221", fx)))
+  expect_true(any(grepl("^CV +RMSE +RRMSE +R² ", fx)))
 
 })
 

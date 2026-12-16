@@ -326,10 +326,10 @@ describe("fit() - evaluate()'s response trim (#77)", {
 
   it("says in summary() that the split's training part was trimmed", {
 
-    out <- utils::capture.output(summary(f))
+    out <- format(summary(f))
 
-    expect_true(any(grepl(paste0("Split: .* test \\(", length(trimmed),
-                                 " training rows trimmed\\)"), out)))
+    expect_true(paste0("            ", length(trimmed), " training rows trimmed as response outliers") %in% out)
+    expect_false(any(grepl("trimmed as response outliers", format(f), fixed = TRUE)))
 
   })
 

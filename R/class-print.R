@@ -347,9 +347,10 @@ results_table_lines <- function(metrics, ids, ranks, failed, metric, extra, corn
 
   fmt <- function(set, m) ifelse(failed, "", fmt_num(reading_of(metrics, ids, set, m), METRIC_DIGITS[[m]]))
 
-  cv <- fmt_num(reading_of(metrics, ids, "cv", metric), METRIC_DIGITS[[metric]])
-  se <- reading_of(metrics, ids, "cv", metric, "std_err")
-  cv <- ifelse(is.na(se), cv, paste(cv, sym("plus_minus"), fmt_num(se, METRIC_DIGITS[[metric]])))
+  value <- reading_of(metrics, ids, "cv", metric)
+  se    <- reading_of(metrics, ids, "cv", metric, "std_err")
+  cv    <- fmt_num(value, METRIC_DIGITS[[metric]])
+  cv    <- ifelse(is.na(value) | is.na(se), cv, paste(cv, sym("plus_minus"), fmt_num(se, METRIC_DIGITS[[metric]])))
   cv[failed] <- "failed"
 
   columns <- c(
@@ -1051,6 +1052,342 @@ evaluation_lines <- function(facts, detail, all, n, width) {
 }
 
 ## ---------------------------------------------------------------------------
+## Members: fit()'s results
+## ---------------------------------------------------------------------------
+
+#' The measured coverage of each member's intervals
+#'
+#' @description
+#' The figures each UQ bundle carries, not the bundle: the level, the share
+#' of the test values inside their intervals, the intervals' mean width and
+#' the test values scored. A bundle without them (built by hand) gives `NA`.
+#'
+#' @param uq `models$uq`: bundles named by configuration.
+#' @return `NULL` without bundles; otherwise a tibble: `config_id`,
+#'   `level_default`, `test_coverage`, `test_mean_width` and `n_test`.
+#' @keywords internal
+#' @noRd
+interval_figures <- function(uq) {
+
+  if (!is.list(uq) || !length(uq) || is.null(names(uq))) return(NULL)
+
+  figure <- function(name) {
+    vapply(uq, function(bundle) {
+      value <- if (is.list(bundle)) bundle[[name]]
+      if (is.numeric(value) && length(value) == 1) as.double(value) else NA_real_
+    }, numeric(1), USE.NAMES = FALSE)
+  }
+
+  tibble::tibble(config_id       = names(uq),
+                 level_default   = figure("level_default"),
+                 test_coverage   = figure("test_coverage"),
+                 test_mean_width = figure("test_mean_width"),
+                 n_test          = as.integer(figure("n_test")))
+
+}
+
+#' The Members section's facts: fit()'s results, as the accessors read them
+#'
+#' @param x A horizons object.
+#' @return `NULL` without fitted members; otherwise a list: `n_members`,
+#'   `metric` (the metric the members are ranked by), `default` (the member
+#'   `predict()` uses, `NULL` when the record names none of the fitted
+#'   ones), the tables `metrics`, `notes` and `best` (as
+#'   [collect_metrics()][evaluation_accessors],
+#'   [collect_notes()][evaluation_accessors] and
+#'   [show_best()][evaluation_accessors] return them, every row),
+#'   `results` (each member's status and its CV-above-test check), `search`
+#'   (the re-tune's record), `intervals` ([interval_figures()]), `domain`
+#'   (the members with an applicability domain) and `runtime_secs`.
+#' @keywords internal
+#' @noRd
+members_facts <- function(x) {
+
+  m <- x$models
+
+  if (!is.list(m) || (is.null(m$workflows) && !is.data.frame(m$results))) return(NULL)
+
+  results <- if (is.data.frame(m$results) && all(c("config_id", "status") %in% names(m$results))) m$results
+  default <- m$best_config
+
+  c(list(
+    n_members = if (is.null(results)) length(m$workflows) else nrow(results),
+    metric    = m[["metric"]],
+    default   = if (is.character(default) && length(default) == 1 && isTRUE(default %in% names(m$workflows))) default
+  ), accessor_parts(m, x$config$configs), list(
+    results      = results,
+    search       = if (is.data.frame(m$search)) m$search,
+    intervals    = interval_figures(m$uq),
+    domain       = if (is.list(m$ad)) names(m$ad) else character(0),
+    runtime_secs = m$runtime_secs
+  ))
+
+}
+
+#' The members in the order the table shows them, and how each is named
+#'
+#' @description
+#' The ranked members first, numbered as [show_best()][evaluation_accessors]
+#' and `predict(config = )` number them; then any member without a
+#' cross-validated value of the metric, by its id; then the failed ones.
+#'
+#' @param facts [members_facts()]'s list.
+#' @return A list: `ids`, `ranks` (`NA` for a member without one), `failed`
+#'   (logical) and `refs` (named by id: "member 1", or the id).
+#' @keywords internal
+#' @noRd
+member_rows <- function(facts) {
+
+  ranked  <- facts$best$config_id
+  status  <- facts$results$status
+  ids     <- facts$results$config_id
+  rest    <- setdiff(ids[status %in% "success"], ranked)
+  failed  <- setdiff(ids[status %in% "failed"], ranked)
+  all_ids <- c(ranked, rest, failed)
+
+  list(ids    = all_ids,
+       ranks  = c(seq_along(ranked), rep(NA_integer_, length(rest) + length(failed))),
+       failed = all_ids %in% failed,
+       refs   = stats::setNames(c(paste("member", seq_along(ranked)), rest, failed), all_ids))
+
+}
+
+#' Members named together: "member 2", "members 2 and 3"
+#'
+#' @param refs Character: [member_rows()]'s names for them.
+#' @return Character(1).
+#' @keywords internal
+#' @noRd
+members_named <- function(refs) {
+
+  numbered <- startsWith(refs, "member ")
+  numbers  <- sub("^member ", "", refs[numbered])
+
+  and_list(c(if (length(numbers)) paste(if (length(numbers) == 1) "member" else "members", and_list(numbers)),
+             refs[!numbered]))
+
+}
+
+#' The Intervals lines: the measured coverage of the members' intervals
+#'
+#' @description
+#' At print length the coverage of one member's intervals, the member
+#' `predict()` uses or, when it has none, the first in the table that does,
+#' then the members without intervals. At summary length every member's,
+#' and "no member has intervals" when none has.
+#'
+#' @param facts [members_facts()]'s list.
+#' @param rows [member_rows()]'s list.
+#' @inheritParams data_lines
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+interval_lines <- function(facts, rows, detail, width) {
+
+  figures <- facts$intervals
+  kept    <- rows$ids[!rows$failed]
+
+  if (!is.null(figures)) figures <- figures[figures$config_id %in% kept, , drop = FALSE]
+
+  if (is.null(figures) || nrow(figures) == 0) {
+
+    return(if (detail == "summary") field_lines("Intervals", "no member has intervals", width) else character(0))
+
+  }
+
+  figures <- figures[order(match(figures$config_id, rows$ids)), , drop = FALSE]
+
+  if (detail == "print") {
+
+    at      <- match(facts$default %||% NA_character_, figures$config_id)
+    figures <- figures[if (is.na(at)) 1L else at, , drop = FALSE]
+
+  }
+
+  measured <- vapply(seq_len(nrow(figures)), function(i) {
+    paste0(rows$refs[[figures$config_id[i]]], ": ", format_test_coverage(as.list(figures[i, ])))
+  }, character(1))
+
+  without <- setdiff(kept, facts$intervals$config_id)
+
+  field_lines("Intervals", c(
+    measured,
+    if (length(without)) {
+      paste(members_named(unname(rows$refs[without])), if (length(without) == 1) "has" else "have", "no intervals")
+    }
+  ), width, hang = 2L)
+
+}
+
+#' The lines for the members the CV-above-test check flagged
+#'
+#' @description
+#' At print length one line naming each flagged member with its test RPD
+#' and its CV RPD, the readings the check compares; at summary length one
+#' line per member with the check's reason.
+#'
+#' @param facts [members_facts()]'s list.
+#' @param ids Character. The members shown.
+#' @param refs [member_rows()]'s names.
+#' @inheritParams data_lines
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+cv_above_test_lines <- function(facts, ids, refs, detail, width) {
+
+  results <- facts$results
+
+  if (!"cv_above_test" %in% names(results)) return(character(0))
+
+  flagged <- intersect(ids, results$config_id[results$cv_above_test %in% TRUE])
+
+  if (length(flagged) == 0) return(character(0))
+
+  readings <- paste0(refs[flagged], " (test RPD ", fmt_num(reading_of(facts$metrics, flagged, "test", "rpd"), 2),
+                     ", CV RPD ", fmt_num(reading_of(facts$metrics, flagged, "cv", "rpd"), 2), ")")
+
+  if (detail == "print") return(note_lines(paste0("CV above test: ", paste(readings, collapse = "; ")), width))
+
+  reason <- if ("cv_above_test_reason" %in% names(results)) {
+    results$cv_above_test_reason[match(flagged, results$config_id)]
+  } else {
+    rep(NA_character_, length(flagged))
+  }
+
+  note_lines(ifelse(is.na(reason), paste0("CV above test: ", readings),
+                    paste0("CV above test: ", refs[flagged], ", ", reason)), width)
+
+}
+
+#' One set's readings of every metric, one row per member
+#'
+#' @param metrics A long `metrics` table.
+#' @param ids,ranks The members and their ranks.
+#' @param set Character(1). One of `METRIC_SETS`.
+#' @param width Numeric(1).
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+set_table_lines <- function(metrics, ids, ranks, set, width) {
+
+  corner    <- c(cv = "CV", test = "Test", train = "Training")[[set]]
+  rank_text <- ifelse(is.na(ranks), "", as.character(ranks))
+  first     <- c(corner, if (any(nzchar(rank_text))) paste(formatC(rank_text, width = max(nchar(rank_text))), ids) else ids)
+
+  columns <- c(list(first), lapply(names(METRICS), function(m) {
+    c(metric_label(m), fmt_num(reading_of(metrics, ids, set, m), METRIC_DIGITS[[m]]))
+  }))
+
+  drawn <- table_lines(columns, width)
+
+  c(drawn$lines,
+    if (length(drawn$dropped)) note_lines(paste0("Not shown: ", paste(drawn$dropped, collapse = ", "),
+                                                 "; collect_metrics(x)"), width))
+
+}
+
+#' The re-tune's line: whether the members kept evaluate()'s hyperparameters
+#'
+#' @param search The members' `search` table.
+#' @param screened Logical(1). `FALSE` after `fit()`'s cold start.
+#' @return Character(1), or `NULL` without the table.
+#' @keywords internal
+#' @noRd
+retune_line <- function(search, screened) {
+
+  if (!is.data.frame(search) || !all(c("warm_start", "start_grid_size", "bayes_stop", "retune_moved") %in% names(search))) {
+    return(NULL)
+  }
+
+  ends <- paste0("; Bayesian search: ", search_ends(search$bayes_stop))
+
+  if (!screened) return(paste0("re-tune: none, as fit() ran without a prior evaluate()", ends))
+
+  if (all(search$warm_start %in% TRUE & is.na(search$start_grid_size))) {
+    return("re-tune: off; each member keeps evaluate()'s hyperparameters")
+  }
+
+  paste0("re-tune: ", sum(search$retune_moved %in% TRUE), " of ", count_of(sum(!is.na(search$retune_moved)), "member"),
+         " moved from evaluate()'s hyperparameters", ends)
+
+}
+
+#' The Members section's lines
+#'
+#' @description
+#' At print length: the members ranked by their own cross-validated value of
+#' the metric (up to ten unless `n` says), each with that value and its
+#' standard error, its test value, test R squared and test RPD, numbered as
+#' `predict(config = )` takes them; then the member `predict()` uses, and
+#' where they apply the members flagged CV above test, those whose test
+#' predictions the response bound changed, the failed members, and the
+#' measured coverage of the intervals. At summary length every member, the
+#' readings of every metric on the cross-validated, test and training sets,
+#' and the re-tune, the applicability domain, the distinct errors and
+#' warnings and the runtime.
+#'
+#' @inheritParams data_lines
+#' @param facts [members_facts()]'s list, or `NULL`.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+members_lines <- function(facts, detail, all, n, width) {
+
+  if (is.null(facts)) return(character(0))
+
+  rows <- member_rows(facts)
+  at   <- match(facts$default %||% NA_character_, rows$ids)
+
+  uses <- if (!is.na(at)) {
+    note_lines(paste0("predict() uses ", rows$refs[[at]], "."), width)
+  }
+
+  if (is.null(facts$best)) return(c("", uses, ""))
+
+  metric <- facts$metric
+  cap    <- if (detail == "summary") Inf else n %||% 10
+  shown  <- seq_len(min(length(rows$ids), cap))
+  ids    <- rows$ids[shown]
+  refs   <- rows$refs
+  sets   <- if (detail == "summary") c("test", "train") else "test"
+
+  capital  <- stats::setNames(sub("^member ", "Member ", refs[ids]), ids)
+  n_failed <- sum(rows$failed)
+
+  block <- c(
+    "",
+    paste0("Members, ranked by CV ", metric_label(metric)),
+    results_table_lines(facts$metrics, ids, rows$ranks[shown], rows$failed[shown], metric, c("rsq_trad", "rpd"),
+                        "", "collect_metrics(x)", width),
+    if (length(rows$ids) > length(ids)) {
+      note_lines(paste0(length(rows$ids) - length(ids), " more: show_best(x, n = Inf)"), width)
+    },
+    uses,
+    cv_above_test_lines(facts, ids, refs, detail, width),
+    bound_lines(facts$metrics, capital, sets, width),
+    if (n_failed > 0) note_lines(paste0(count_of(n_failed, "member"), " failed; collect_notes(x, type = \"error\")"), width),
+    interval_lines(facts, rows, detail, width),
+    ""
+  )
+
+  if (detail == "print") return(block)
+
+  scored <- !rows$failed
+
+  c(block,
+    unlist(lapply(METRIC_SETS, function(set) set_table_lines(facts$metrics, rows$ids[scored], rows$ranks[scored], set, width))),
+    "",
+    field_lines("Members", c(
+      retune_line(facts$search, !isFALSE(all$evaluation$screened)),
+      paste0("applicability domain: ",
+             if (length(intersect(facts$domain, rows$ids))) members_named(unname(refs[intersect(rows$ids, facts$domain)])) else "none"),
+      if (!is.null(facts$notes)) distinct_notes(facts$notes, "member"),
+      if (!is.null(fmt_runtime(facts$runtime_secs))) paste0("runtime: ", fmt_runtime(facts$runtime_secs))
+    ), width, hang = 2L))
+
+}
+
+## ---------------------------------------------------------------------------
 ## Log
 ## ---------------------------------------------------------------------------
 
@@ -1144,8 +1481,10 @@ is_empty_facts <- function(facts) {
 #' The header's description of the object
 #'
 #' @description
-#' An evaluated object's configurations; otherwise the samples, with the
-#' configurations once [configure()] has run.
+#' A fitted object's members and the configurations they were the top of,
+#' or that `fit()` ran without a prior `evaluate()`; an evaluated object's
+#' configurations; otherwise the samples, with the configurations once
+#' [configure()] has run.
 #'
 #' @param facts [summary_facts()]'s list.
 #' @return Character(1), e.g. `"55 samples, 9 configurations"`.
@@ -1154,6 +1493,21 @@ is_empty_facts <- function(facts) {
 header_description <- function(facts) {
 
   if (is_empty_facts(facts)) return("empty")
+
+  if (!is.null(facts$members)) {
+
+    n_members <- facts$members$n_members
+
+    if (isFALSE(facts$evaluation$screened)) {
+      return(paste0(count_of(n_members, "member"), "; fit() ran without a prior evaluate()"))
+    }
+
+    n_configs <- facts$evaluation$n_configs %||% facts$configuration$n_configs %||% NA
+
+    return(paste0(count_of(n_members, "member"), ", the top ", n_members, " of ",
+                  count_of(n_configs, "configuration"), ", refit"))
+
+  }
 
   if (!is.null(facts$evaluation)) return(count_of(facts$evaluation$n_configs, "configuration"))
 
@@ -1260,7 +1614,10 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' The sections, in the order they print:
 #'
 #' - **Header**: the class, then the samples and, once [configure()] has
-#'   run, the configurations; on an evaluated object its configurations;
+#'   run, the configurations; on an evaluated object its configurations; on
+#'   a fitted one its members and the configurations they were the top of
+#'   ("3 members, the top 3 of 9 configurations, refit"), or "1 member;
+#'   fit() ran without a prior evaluate()" after [fit()]'s cold start;
 #'   "empty" for an object holding nothing, with a pointer to [spectra()].
 #' - **Data**: the samples; the predictors with the axis's range in whole
 #'   wavenumbers and any masked columns; the outcome, or the responses when
@@ -1277,7 +1634,8 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' - **Validation**: once [evaluate()] has run, how the readings below it
 #'   were measured: the test set's size and how it was drawn ("random
 #'   split"), then the cross-validation's folds and the rows it ran on.
-#' - **Search**: on an evaluated object, the configurations that succeeded,
+#' - **Search**: on an evaluated object not yet fitted, the configurations
+#'   that succeeded,
 #'   had their Bayesian search skipped (counted only when there are some)
 #'   and failed, and the rank metric; then the top configurations by it,
 #'   five unless `n` says, each with its cross-validated value and standard
@@ -1289,6 +1647,25 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #'   When no configuration has a cross-validated value of the rank metric,
 #'   "No configuration has a CV RMSE; collect_notes(x)" stands for the
 #'   table.
+#' - **Members**: on a fitted object, the members ranked by their own
+#'   cross-validated value of the metric, up to ten unless `n` says, each
+#'   with that value and its standard error, its test value, its test R
+#'   squared and its test RPD, numbered as [show_best()][evaluation_accessors]
+#'   lists them and as `predict(config = )` takes them. A member without a
+#'   cross-validated value has no number and follows by its id, and a failed
+#'   one follows reading "failed". Under the table: "predict() uses member
+#'   1.", the member [predict()][predict.horizons_fit] uses by default; then,
+#'   where they fire, the members whose CV RPD lies above their test RPD's
+#'   bootstrap interval ("CV above test: member 2 (test RPD 1.13, CV RPD
+#'   1.41)"), those with test predictions the response bound changed
+#'   ("Member 1: 2 test predictions fell outside the response bound and were
+#'   bound to prevent runaway metrics."), and the failed members counted
+#'   ("1 member failed; collect_notes(x, type = "error")").
+#' - **Intervals**: when a member has prediction intervals, their measured
+#'   coverage for the member `predict()` uses, or the first in the table
+#'   with intervals when it has none ("member 1: 11 of 12 test values (92%)
+#'   fell inside their 90% intervals; mean width 9.29"), then the members
+#'   without intervals ("members 2 and 3 have no intervals").
 #' - **Log**: the warnings and notes on the object's log, counted; their
 #'   text is in [summary()][summary.horizons_data()].
 #'
@@ -1334,9 +1711,9 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 
   width <- check_print_args(n, width)
 
-  ## Until the fitted and ensembled sections are built from the same pairs,
-  ## a fitted object prints as it did before them.
-  if (inherits(x, "horizons_fit")) return(utils::capture.output(print_horizons_legacy(x)))
+  ## Until the ensemble's section is built from the same pairs, an ensembled
+  ## object prints as it did before them.
+  if (inherits(x, "horizons_ensemble")) return(utils::capture.output(print_horizons_legacy(x)))
 
   format_facts(summary_facts(x), "print", n, width)
 
@@ -1386,6 +1763,14 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #'   [show_best()][evaluation_accessors] return with `from = "evaluate"`,
 #'   every row), `search` (the search's record) and
 #'   `runtime_secs`.
+#' - `members`: [fit()]'s results: `n_members`, `metric`, `default` (the
+#'   member [predict()][predict.horizons_fit] uses), `metrics`, `notes` and
+#'   `best` (as the accessors return them, every row), `results` (each
+#'   member's status and its CV-above-test check), `search` (the re-tune's
+#'   record), `intervals` (each member's measured interval coverage:
+#'   `config_id`, `level_default`, `test_coverage`, `test_mean_width`,
+#'   `n_test`), `domain` (the members with an applicability domain) and
+#'   `runtime_secs`.
 #' - `log`: the object's log, as stored.
 #'
 #' Printed, the summary shows each section's `print()` line, then: the first
@@ -1399,8 +1784,13 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #' response bound and the seed under Validation; how the Bayesian searches
 #' ended, the distinct errors and warnings, the runtime and every ranked
 #' configuration under Search, with the response bound's lines for test and
-#' training predictions; and every row of the log with the time its call
-#' ran.
+#' training predictions; every member, with the reason a member was flagged
+#' CV above test, the bound's lines for training predictions too, every
+#' member's interval coverage ("no member has intervals" when none has),
+#' the readings of every metric on the cross-validated, test and training
+#' sets, and under Members the re-tune, the applicability domain, the
+#' distinct errors and warnings and the runtime; and every row of the log
+#' with the time its call ran.
 #'
 #' @param object A horizons object.
 #' @param x A `horizons_summary`.
@@ -1415,9 +1805,9 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #' @export
 summary.horizons_data <- function(object, ...) {
 
-  ## Until the fitted and ensembled sections are built from the same pairs,
-  ## a fitted object is summarized as it was before them.
-  if (inherits(object, "horizons_fit")) return(summary_horizons_legacy(object))
+  ## Until the ensemble's section is built from the same pairs, an
+  ## ensembled object is summarized as it was before them.
+  if (inherits(object, "horizons_ensemble")) return(summary_horizons_legacy(object))
 
   structure(summary_facts(object), class = "horizons_summary")
 
@@ -1455,5 +1845,6 @@ SECTIONS <- list(
   checks        = list(facts = checks_facts,        lines = checks_lines),
   validation    = list(facts = validation_facts,    lines = validation_lines),
   evaluation    = list(facts = evaluation_facts,    lines = evaluation_lines),
+  members       = list(facts = members_facts,       lines = members_lines),
   log           = list(facts = log_facts,           lines = log_lines)
 )

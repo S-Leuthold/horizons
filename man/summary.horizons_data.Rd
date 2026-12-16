@@ -66,6 +66,14 @@ succeeded, had their search skipped and failed), \code{metric},
 \link[=evaluation_accessors]{show_best()} return with \code{from = "evaluate"},
 every row), \code{search} (the search's record) and
 \code{runtime_secs}.
+\item \code{members}: \code{\link[=fit]{fit()}}'s results: \code{n_members}, \code{metric}, \code{default} (the
+member \link[=predict.horizons_fit]{predict()} uses), \code{metrics}, \code{notes} and
+\code{best} (as the accessors return them, every row), \code{results} (each
+member's status and its CV-above-test check), \code{search} (the re-tune's
+record), \code{intervals} (each member's measured interval coverage:
+\code{config_id}, \code{level_default}, \code{test_coverage}, \code{test_mean_width},
+\code{n_test}), \code{domain} (the members with an applicability domain) and
+\code{runtime_secs}.
 \item \code{log}: the object's log, as stored.
 }
 
@@ -80,8 +88,13 @@ run" before it has); the training rows trimmed as response outliers, the
 response bound and the seed under Validation; how the Bayesian searches
 ended, the distinct errors and warnings, the runtime and every ranked
 configuration under Search, with the response bound's lines for test and
-training predictions; and every row of the log with the time its call
-ran.
+training predictions; every member, with the reason a member was flagged
+CV above test, the bound's lines for training predictions too, every
+member's interval coverage ("no member has intervals" when none has),
+the readings of every metric on the cross-validated, test and training
+sets, and under Members the re-tune, the applicability domain, the
+distinct errors and warnings and the runtime; and every row of the log
+with the time its call ran.
 }
 \seealso{
 \code{\link[=print.horizons_data]{print.horizons_data()}}

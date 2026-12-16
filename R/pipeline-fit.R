@@ -2059,7 +2059,7 @@ render_member_block <- function(member, last, cold_start, final_bayesian_iter) {
     if (!is.null(member$uq)) {
 
       cat(paste0(
-        "\u2502  ", cont, "\u251C\u2500 ",
+        "\u2502  ", cont, "\u251C\u2500 Intervals: ",
         format_test_coverage(member$uq), "\n"
       ))
 
@@ -2801,29 +2801,33 @@ log_calibration_skip <- function(collector, compute_uq, compute_ad, n_calib,
 
 #' Describe a UQ bundle's measured coverage on the held-out test rows
 #'
-#' The one line every place that reports intervals uses: `fit()`'s tree for
-#' each member, `ensemble()`'s tree, and `print()` and `summary()` for a
-#' member's intervals and an ensemble's.
+#' The one wording every place that reports intervals uses: `fit()`'s tree
+#' for each member, `ensemble()`'s tree, and `print()` and `summary()` for a
+#' member's intervals and an ensemble's, each with its own label in front:
+#' how many test values fell inside their intervals, of how many, as a
+#' share, at the intervals' level, and the intervals' mean width.
 #'
 #' @param uq A member's UQ bundle or an ensemble's CV+ bundle, carrying
 #'   `test_coverage`, `test_mean_width`, `n_test` and `level_default`. A
 #'   bundle without them (built by hand) reads as unmeasured.
-#' @return Character(1).
+#' @return Character(1), e.g. `"11 of 12 test values (92%) fell inside their
+#'   90% intervals; mean width 9.29"`.
 #' @keywords internal
 #' @noRd
 format_test_coverage <- function(uq) {
 
   nominal <- round(uq$level_default * 100, 0)
 
-  if (is.null(uq$test_coverage) || !is.finite(uq$test_coverage)) {
+  if (is.null(uq$test_coverage) || !isTRUE(is.finite(uq$test_coverage))) {
 
-    return(paste0("UQ coverage on held-out test rows: not measured (nominal ",
-                  nominal, "%)"))
+    return(paste0(nominal, "% intervals, not measured on the test values"))
 
   }
 
-  paste0("UQ coverage: ", round(uq$test_coverage * 100, 1), "% on ",
-         uq$n_test, " held-out test rows (nominal ", nominal,
-         "%, mean width ", signif(uq$test_mean_width, 3), ")")
+  ## The share is of the test values scored, so the count inside is whole
+  inside <- round(uq$test_coverage * uq$n_test)
+
+  paste0(inside, " of ", uq$n_test, " test values (", round(uq$test_coverage * 100), "%) fell inside their ",
+         nominal, "% intervals; mean width ", signif(uq$test_mean_width, 3))
 
 }

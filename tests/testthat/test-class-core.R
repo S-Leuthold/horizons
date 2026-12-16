@@ -3408,16 +3408,30 @@ test_that("summary.horizons_data has no selection block without a record", {
 
 
 ## ---------------------------------------------------------------------------
-## The selected member in print() and summary() (#136)
+## The member predict() uses, in print() and summary() (#136)
 ## ---------------------------------------------------------------------------
 
-## The Models section of print() or summary(): the lines after its heading,
-## up to the blank line that ends it.
-models_section <- function(out, heading) {
+## The members block of print() or summary(): from its heading up to the
+## blank line that ends it, or the end of the output.
+members_block <- function(out) {
 
-  start <- which(out == heading)[1]
-  end   <- start + which(out[-seq_len(start)] == "")[1]
-  out[(start + 1):(end - 1)]
+  start <- which(startsWith(out, "Members, ranked by"))[1]
+  end   <- c(which(out == "" & seq_along(out) > start), length(out) + 1L)[1]
+  out[start:(end - 1)]
+
+}
+
+## Each row of a printed members table: its rank, its id and its columns.
+## A row with no rank (a failed member) has an empty rank.
+member_table_rows <- function(block) {
+
+  rows <- grep("^ *([0-9]+ )?[a-z][a-z0-9_]* {2,}", block[-(1:2)], value = TRUE)
+
+  lapply(strsplit(sub("^ +", "", rows), " {2,}"), function(cols) {
+    first <- strsplit(cols[1], " ", fixed = TRUE)[[1]]
+    if (length(first) == 1) first <- c("", first)
+    c(rank = first[1], id = first[2], cols[-1])
+  })
 
 }
 
@@ -3447,22 +3461,27 @@ best_value <- function(fx, metric, set = "test", column = ".estimate") {
 }
 
 
-test_that("print() reports models$best_config, not the lowest test RMSE", {
+test_that("print() numbers the members by their own CV and names models$best_config as predict()'s, not the lowest test RMSE", {
 
   ## Arrange
-  case     <- make_fit_with_lower_test_rival()
-  fx       <- case$fit
+  case <- make_fit_with_lower_test_rival()
+  fx   <- case$fit
 
   ## Act
-  section <- models_section(utils::capture.output(print(fx)), "Models")
+  block <- members_block(format(fx))
+  rows  <- member_table_rows(block)
 
-  ## Assert
-  expect_true(any(grepl(paste0("CV-selected: ", fx$models$best_config,
-                               " — test RMSE = ", round(best_value(fx, "rmse"), 3),
-                               ", RPD = ", round(best_value(fx, "rpd"), 2)),
-                        section, fixed = TRUE)))
-  expect_false(any(grepl(case$rival, section, fixed = TRUE)))
-  expect_false(any(grepl("Best test", section, fixed = TRUE)))
+  ## Assert: ranked by CV RPD, the fit's metric, so the rival's lower test
+  ## RMSE does not move it; the test RMSE is the fourth column, as RPD, the
+  ## rank metric, is the second and third
+  expect_identical(block[1], "Members, ranked by CV RPD")
+  expect_match(block[2], "^ +CV RPD +Test RPD +Test R2 +Test RMSE$")
+  expect_identical(vapply(rows, `[[`, "", "id"), c(fx$models$best_config, case$rival))
+  expect_identical(rows[[1]][["rank"]], "1")
+  expect_identical(rows[[1]][[6]], fmt_num(best_value(fx, "rmse"), 3))
+  expect_identical(rows[[1]][[4]], fmt_num(best_value(fx, "rpd"), 2))
+  expect_true("predict() uses member 1." %in% block)
+  expect_false(any(grepl("Best test", block, fixed = TRUE)))
 
 })
 
@@ -3484,62 +3503,62 @@ with_two_uq_bundles <- function(case) {
 
 }
 
-test_that("summary() reports models$best_config, its test and CV metrics, and its interval coverage", {
+test_that("summary() gives models$best_config's test and CV metrics and every member's interval coverage", {
 
   ## Arrange
-  case     <- make_fit_with_lower_test_rival()
-  fx       <- with_two_uq_bundles(case)
+  case <- make_fit_with_lower_test_rival()
+  fx   <- with_two_uq_bundles(case)
 
   ## Act
-  section <- models_section(utils::capture.output(summary(fx)), "Models (fit)")
+  out <- summary_lines(fx)
 
-  ## Assert
-  at <- which(section == paste0("   ├─ CV-selected: ", fx$models$best_config))
-  expect_length(at, 1)
-  expect_identical(
-    section[at + 1:2],
-    c(paste0("   │     ├─ Test RMSE = ", round(best_value(fx, "rmse"), 3),
-             ", RPD = ", round(best_value(fx, "rpd"), 2),
-             ", ", metric_label("rsq_trad"), " = ", round(best_value(fx, "rsq_trad"), 3)),
-      paste0("   │     └─ CV RMSE = ", round(best_value(fx, "rmse", "cv"), 3),
-             " ± ", round(best_value(fx, "rmse", "cv", "std_err"), 3)))
-  )
-  ## Measured coverage beside nominal, through the one formatter every
-  ## place that reports intervals uses (its wording is tested with it)
-  at <- which(section == "   ├─ UQ: enabled (2 configs)")
-  expect_length(at, 1)
-  expect_identical(section[at + 1],
-                   paste0("   │     └─ ", fx$models$best_config, ": ",
-                          format_test_coverage(fx$models$uq[[fx$models$best_config]])))
-  expect_false(any(grepl(case$rival, section, fixed = TRUE)))
+  ## Assert: member 1 is models$best_config, with its test and CV readings
+  ## in the sets' tables
+  table_row <- function(corner) {
+    at <- which(startsWith(out, corner))[1]
+    strsplit(out[at + 1], " {2,}")[[1]]
+  }
+
+  expect_identical(table_row("Test")[1], paste("1", fx$models$best_config))
+  expect_identical(table_row("Test")[c(2, 4, 6)],
+                   c(fmt_num(best_value(fx, "rmse"), 3), fmt_num(best_value(fx, "rsq_trad"), 3),
+                     fmt_num(best_value(fx, "rpd"), 2)))
+  expect_identical(table_row("CV")[c(2, 6)],
+                   c(fmt_num(best_value(fx, "rmse", "cv"), 3), fmt_num(best_value(fx, "rpd", "cv"), 2)))
+  expect_true(any(startsWith(out, paste0("1 ", fx$models$best_config, " ")) &
+                    grepl(paste0(fmt_num(best_value(fx, "rpd", "cv"), 2), " +/- ",
+                                 fmt_num(best_value(fx, "rpd", "cv", "std_err"), 2)), out, fixed = TRUE)))
+
+  ## Measured coverage beside nominal, every member's, through the one
+  ## formatter every place that reports intervals uses (its wording is
+  ## tested with it)
+  at <- which(startsWith(out, "Intervals "))
+
+  expect_identical(out[at + 0:1],
+                   c(paste0("Intervals   member 1: ", format_test_coverage(fx$models$uq[[fx$models$best_config]])),
+                     paste0("            member 2: ", format_test_coverage(fx$models$uq[[case$rival]]))))
 
 })
 
-test_that("print() reports the selected member's measured interval coverage beside nominal", {
+test_that("print() reports the measured interval coverage of the member predict() uses", {
 
   case <- make_fit_with_lower_test_rival()
   fx   <- with_two_uq_bundles(case)
 
-  section <- models_section(utils::capture.output(print(fx)), "Models")
-  at      <- which(section == "   └─ UQ: enabled (2 configs)")
+  lines <- format(fx, width = Inf)
 
-  expect_length(at, 1)
-  expect_identical(section[at + 1],
-                   paste0("         └─ ", fx$models$best_config, ": ",
-                          format_test_coverage(fx$models$uq[[fx$models$best_config]])))
-  expect_false(any(grepl(case$rival, section, fixed = TRUE)))
+  expect_true(paste0("Intervals   member 1: ", format_test_coverage(fx$models$uq[[fx$models$best_config]])) %in% lines)
+  expect_false(any(grepl(format_test_coverage(fx$models$uq[[case$rival]]), lines, fixed = TRUE)))
 
   ## A bundle made before coverage was measured says so, with nominal
   fx$models$uq[[fx$models$best_config]][c("test_coverage", "test_mean_width", "n_test")] <- NULL
-  section <- models_section(utils::capture.output(print(fx)), "Models")
 
-  expect_true(paste0("         └─ ", fx$models$best_config, ": ",
-                     format_test_coverage(fx$models$uq[[fx$models$best_config]])) %in% section)
+  expect_true("Intervals   member 1: 90% intervals, not measured on the test values" %in% format(fx, width = Inf))
 
 })
 
 
-test_that("print() and summary() report the first member with a bundle when the selected one has none", {
+test_that("print() and summary() report the first member with a bundle when the one predict() uses has none, and name those without", {
 
   ## The selected member's UQ failed and the rival's ran: the coverage shown
   ## is the rival's, named, rather than an unmeasured line for a bundle that
@@ -3548,31 +3567,41 @@ test_that("print() and summary() report the first member with a bundle when the 
   fx   <- with_two_uq_bundles(case)
   fx$models$uq[[fx$models$best_config]] <- NULL
 
-  line <- paste0(case$rival, ": ", format_test_coverage(fx$models$uq[[case$rival]]))
+  expected <- c(paste0("Intervals   member 2: ", format_test_coverage(fx$models$uq[[case$rival]])),
+                "            member 1 has no intervals")
 
-  expect_true(paste0("         └─ ", line) %in% models_section(utils::capture.output(print(fx)), "Models"))
-  expect_true(paste0("   │     └─ ", line) %in% models_section(utils::capture.output(summary(fx)), "Models (fit)"))
+  for (out in list(format(fx, width = Inf), summary_lines(fx))) {
+
+    at <- which(startsWith(out, "Intervals "))
+    expect_identical(out[at + 0:1], expected)
+
+  }
+
+  ## No member with intervals: no line in print(), and summary() says so
+  fx$models$uq <- NULL
+
+  expect_false(any(startsWith(format(fx), "Intervals")))
+  expect_true("Intervals   no member has intervals" %in% format(summary(fx)))
 
 })
 
 
-test_that("print() and summary() label a cold-started member as such", {
+test_that("print() and summary() head a cold-started fit as one fit() ran without a prior evaluate()", {
 
-  ## fit()'s cold start ranks nothing, so its one member is not CV-selected
+  ## fit()'s cold start ranks nothing in evaluate(), so its header says so
+  ## and there is no search to show
   fx <- make_fit_with_lower_test_rival()$fit
   fx$evaluation$screened <- FALSE
 
-  expect_true(any(grepl(paste0("Cold-started: ", fx$models$best_config),
-                        models_section(utils::capture.output(print(fx)), "Models"),
-                        fixed = TRUE)))
-  expect_true(any(grepl(paste0("Cold-started: ", fx$models$best_config),
-                        models_section(utils::capture.output(summary(fx)), "Models (fit)"),
-                        fixed = TRUE)))
+  expect_match(format(fx)[1], "horizons_fit: 2 members; fit() ran without a prior evaluate()", fixed = TRUE)
+  expect_match(format(summary(fx))[1], "horizons_fit summary: 2 members; fit() ran without a prior evaluate()",
+               fixed = TRUE)
+  expect_false(any(startsWith(format(summary(fx)), "Search")))
 
 })
 
 
-test_that("print() and summary() name no member when best_config has no results row, or no single one", {
+test_that("print() and summary() name no member predict() uses when best_config has no fitted member, or no single one", {
 
   ## Nothing to report is reported as nothing, never as the lowest test RMSE,
   ## and a partly formed fit prints rather than erroring
@@ -3590,14 +3619,14 @@ test_that("print() and summary() name no member when best_config has no results 
 
     fx <- edits[[edit]](case$fit)
 
-    print_section   <- models_section(utils::capture.output(print(fx)), "Models")
-    summary_section <- models_section(utils::capture.output(summary(fx)), "Models (fit)")
+    expect_no_error(printed <- format(fx))
+    expect_no_error(summed <- format(summary(fx)))
 
-    for (section in list(print_section, summary_section)) {
+    for (out in list(printed, summed)) {
 
-      expect_true(any(grepl("Fitted", section, fixed = TRUE)), info = edit)
-      expect_false(any(grepl("CV-selected|Best test", section)), info = edit)
-      expect_false(any(grepl(case$rival, section, fixed = TRUE)), info = edit)
+      expect_match(out[1], "horizons_fit", fixed = TRUE, info = edit)
+      expect_false(any(grepl("predict() uses", out, fixed = TRUE)), info = edit)
+      expect_false(any(grepl("Best test", out, fixed = TRUE)), info = edit)
 
     }
 
@@ -3607,98 +3636,85 @@ test_that("print() and summary() name no member when best_config has no results 
 
 
 ## ---------------------------------------------------------------------------
-## The header, the best configuration and the member counts
+## The header, the search and the members' flags
 ## ---------------------------------------------------------------------------
 
-test_that("print() heads a fitted object with its class, and gives the best configuration's CV and test metrics", {
+test_that("print() heads a fitted object with its class and its members, and summary() gives the search's ranking", {
 
   ## A fit is also an eval, so the header names the most derived class
-  fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
-  ev       <- fx$evaluation
-  metric   <- ev$metric
-  best_of  <- function(m, set = "test") metric_of(ev, m, set, ev$best_config)
+  fx      <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
+  ev      <- fx$evaluation
+  best_of <- function(m, set = "test") metric_of(ev, m, set, ev$best_config)
   expect_identical(class(fx)[1], "horizons_fit")
 
-  out <- utils::capture.output(print(fx))
+  out <- format(fx)
 
-  expect_identical(out[1], "── horizons_fit ──")
-  expect_identical(
-    models_section(out, "Evaluation"),
-    c(paste0("   ├─ Configs evaluated: ", nrow(ev$results)),
-      paste0("   ├─ Successful: ", nrow(ev$results)),
-      paste0("   └─ Best: ", ev$best_config, " — CV ", metric_label(metric), " = ",
-             round(best_of(metric, "cv"), 3),
-             " (test ", metric_label(metric), " = ", round(best_of(metric), 3), ")"))
-  )
+  expect_match(out[1], "^-- horizons_fit: 3 members, the top 3 of 9 configurations, refit -+$")
+
+  ## The search shows at summary length only, its first row evaluate()'s
+  ## best with its CV value of the rank metric and its test value
+  expect_false(any(startsWith(out, "Search")))
+
+  summed <- format(summary(fx))
+  top    <- summed[which(startsWith(summed, "Top 9")) + 1]
+  se     <- metric_values(ev, "cv", "rmse", "std_err")[[ev$best_config]]
+
+  expect_identical(strsplit(top, " {2,}")[[1]][1:3],
+                   c(paste("1", ev$best_config),
+                     paste(fmt_num(best_of("rmse", "cv"), 3), "+/-", fmt_num(se, 3)),
+                     fmt_num(best_of("rmse"), 3)))
 
 })
 
-test_that("summary() gives the best configuration with its model, its CV and test values of the rank metric as print() labels them, and its other test metrics, and counts failed members and members flagged CV above test only when there are some", {
+test_that("summary()'s search follows the rank metric, and the members' flags fire only where they apply", {
 
-  fx       <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
-  ev       <- fx$evaluation
-  best_of  <- function(m, set = "test") metric_of(ev, m, set, ev$best_config)
-  expect_identical(fx$config$configs$model[fx$config$configs$config_id == ev$best_config], "plsr")
+  fx      <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
+  ranked  <- ranked_ids(fx$models, fx$models$metric)
   expect_identical(fx$models$results$status, rep("success", 3))
-  expect_identical(ev$metric, "rmse")
+  expect_identical(fx$evaluation$metric, "rmse")
 
-  ## The best configuration: the CV value of the rank metric, which ranked
-  ## it, beside its held-out test value, each labeled, then its other test
-  ## metrics, labeled as test metrics
-  section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
-  at      <- which(section == paste0("   ├─ Best: ", ev$best_config, " (PLS)"))
-
-  expect_length(at, 1)
-  expect_identical(section[at + 1:2],
-                   c(paste0("   │     ├─ CV RMSE = ", round(best_of("rmse", "cv"), 3),
-                            " (test RMSE = ", round(best_of("rmse"), 3), ")"),
-                     paste0("   │     └─ Test RPD = ", round(best_of("rpd"), 3),
-                            ", ", metric_label("rsq_trad"), " = ", round(best_of("rsq_trad"), 3),
-                            ", CCC = ", round(best_of("ccc"), 3))))
-
-  ## Ranked on a metric outside those four, the rank metric is still the one
-  ## shown, as print() shows it
+  ## Ranked on a metric outside RMSE and RPD, the rank metric's CV and test
+  ## columns are shown, then the test RPD
   fx$evaluation$metric <- "mae"
-  section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
-  printed <- models_section(utils::capture.output(print(fx)), "Evaluation")
+  summed <- format(summary(fx))
 
-  expect_identical(section[at + 1:2],
-                   c(paste0("   │     ├─ CV MAE = ", round(best_of("mae", "cv"), 3),
-                            " (test MAE = ", round(best_of("mae"), 3), ")"),
-                     paste0("   │     └─ Test RMSE = ", round(best_of("rmse"), 3),
-                            ", RPD = ", round(best_of("rpd"), 3),
-                            ", ", metric_label("rsq_trad"), " = ", round(best_of("rsq_trad"), 3),
-                            ", CCC = ", round(best_of("ccc"), 3))))
-  expect_identical(printed[length(printed)],
-                   paste0("   └─ Best: ", ev$best_config, " — ", sub("^.*├─ ", "", section[at + 1])))
+  expect_true("Search      9 succeeded, 0 failed; ranked by CV MAE" %in% summed)
+  expect_match(summed[startsWith(summed, "Top 9")], "^Top 9 +CV MAE +Test MAE +Test RPD$")
+  fx$evaluation$metric <- "rmse"
 
-  ## Every member succeeded: no failed count; one failed: counted. None is
-  ## flagged CV above test here, so the line counts successes and failures alone.
-  results_line <- function(obj) {
-    grep("Results:", models_section(utils::capture.output(summary(obj)), "Models (fit)"),
-         value = TRUE, fixed = TRUE)
-  }
+  ## Every member succeeded and none is flagged: no flag lines
+  printed <- format(fx, width = Inf)
 
-  fx$models$results$cv_above_test <- FALSE
+  expect_false(any(grepl("CV above test|failed;", printed)))
 
-  expect_identical(results_line(fx), "   ├─ Results: 3 success")
-
-  ## A member flagged CV above test is counted beside the successes; one
-  ## whose check could not run (NA) is not
+  ## A member flagged CV above test is named, with the RPDs the check
+  ## compares; one whose check could not run (NA) is not
   fx$models$results$cv_above_test <- c(TRUE, NA, FALSE)
-  expect_identical(cli::ansi_strip(results_line(fx)), "   ├─ Results: 3 success (1 CV above test)")
+  flagged <- fx$models$results$config_id[1]
+  rank    <- match(flagged, ranked)
+  rpd_of  <- function(set) fmt_num(metric_values(fx$models, set, "rpd")[[flagged]], 2)
+
+  expect_true(paste0("CV above test: member ", rank, " (test RPD ", rpd_of("test"), ", CV RPD ", rpd_of("cv"), ")")
+              %in% format(fx, width = Inf))
+  expect_length(grep("CV above test", format(fx, width = Inf)), 1)
   fx$models$results$cv_above_test <- FALSE
 
-  fx$models$results$status[3] <- "failed"
-  expect_identical(results_line(fx), "   ├─ Results: 2 success, 1 failed")
+  ## A failed member: a row reading failed after the ranked ones, and counted
+  fx$models$results$status[fx$models$results$config_id == ranked[3]] <- "failed"
+  block <- members_block(format(fx, width = Inf))
+  rows  <- member_table_rows(block)
 
-  ## No configuration succeeded: the evaluation names no best one, though
-  ## the object still carries the id
+  expect_identical(vapply(rows, `[[`, "", "id"), ranked)
+  expect_identical(rows[[3]][-2], c(rank = "", "failed"))
+  expect_true("1 member failed; collect_notes(x, type = \"error\")" %in% block)
+
+  ## No configuration succeeded in evaluate(): the configurations whose
+  ## search was skipped are ranked, as fit() ranks them
   fx$evaluation$results$status <- "search_skipped"
-  section <- models_section(utils::capture.output(summary(fx)), "Evaluation")
+  summed <- format(summary(fx))
 
-  expect_true(any(grepl("Results: 0 success", section, fixed = TRUE)))
-  expect_false(any(grepl("Best:", section, fixed = TRUE)))
+  expect_true("Search      0 succeeded, 9 search skipped, 0 failed; ranked by CV RMSE" %in% summed)
+  expect_true(any(startsWith(summed, "Top 9")))
 
 })
 

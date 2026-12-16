@@ -2170,24 +2170,24 @@ describe("check_cv_above_test()", {
 
 describe("format_test_coverage()", {
 
-  it("reports the measured coverage, the row count and the nominal level", {
+  it("reports how many test values fell inside their intervals, of how many, at what level, and their mean width", {
 
     uq <- list(level_default = 0.9, test_coverage = 0.875, n_test = 48L,
                test_mean_width = 3.0412)
 
     expect_identical(
       format_test_coverage(uq),
-      "UQ coverage: 87.5% on 48 held-out test rows (nominal 90%, mean width 3.04)"
+      "42 of 48 test values (88%) fell inside their 90% intervals; mean width 3.04"
     )
 
   })
 
   it("says the coverage was not measured when it is missing", {
 
-    expect_match(format_test_coverage(list(level_default = 0.9)),
-                 "not measured (nominal 90%)", fixed = TRUE)
-    expect_match(format_test_coverage(list(level_default = 0.9, test_coverage = NA_real_)),
-                 "not measured", fixed = TRUE)
+    expect_identical(format_test_coverage(list(level_default = 0.9)),
+                     "90% intervals, not measured on the test values")
+    expect_identical(format_test_coverage(list(level_default = 0.9, test_coverage = NA_real_)),
+                     "90% intervals, not measured on the test values")
 
   })
 

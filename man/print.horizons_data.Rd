@@ -38,7 +38,10 @@ shows nothing. \code{format()} returns the same lines as a character vector.
 The sections, in the order they print:
 \itemize{
 \item \strong{Header}: the class, then the samples and, once \code{\link[=configure]{configure()}} has
-run, the configurations; on an evaluated object its configurations;
+run, the configurations; on an evaluated object its configurations; on
+a fitted one its members and the configurations they were the top of
+("3 members, the top 3 of 9 configurations, refit"), or "1 member;
+fit() ran without a prior evaluate()" after \code{\link[=fit]{fit()}}'s cold start;
 "empty" for an object holding nothing, with a pointer to \code{\link[=spectra]{spectra()}}.
 \item \strong{Data}: the samples; the predictors with the axis's range in whole
 wavenumbers and any masked columns; the outcome, or the responses when
@@ -55,7 +58,8 @@ ERROR-level check is one \code{\link[=evaluate]{evaluate()}} and \code{\link[=fi
 \item \strong{Validation}: once \code{\link[=evaluate]{evaluate()}} has run, how the readings below it
 were measured: the test set's size and how it was drawn ("random
 split"), then the cross-validation's folds and the rows it ran on.
-\item \strong{Search}: on an evaluated object, the configurations that succeeded,
+\item \strong{Search}: on an evaluated object not yet fitted, the configurations
+that succeeded,
 had their Bayesian search skipped (counted only when there are some)
 and failed, and the rank metric; then the top configurations by it,
 five unless \code{n} says, each with its cross-validated value and standard
@@ -67,6 +71,25 @@ outside the response bound and were bound to prevent runaway metrics.").
 When no configuration has a cross-validated value of the rank metric,
 "No configuration has a CV RMSE; collect_notes(x)" stands for the
 table.
+\item \strong{Members}: on a fitted object, the members ranked by their own
+cross-validated value of the metric, up to ten unless \code{n} says, each
+with that value and its standard error, its test value, its test R
+squared and its test RPD, numbered as \link[=evaluation_accessors]{show_best()}
+lists them and as \code{predict(config = )} takes them. A member without a
+cross-validated value has no number and follows by its id, and a failed
+one follows reading "failed". Under the table: "predict() uses member
+1.", the member \link[=predict.horizons_fit]{predict()} uses by default; then,
+where they fire, the members whose CV RPD lies above their test RPD's
+bootstrap interval ("CV above test: member 2 (test RPD 1.13, CV RPD
+1.41)"), those with test predictions the response bound changed
+("Member 1: 2 test predictions fell outside the response bound and were
+bound to prevent runaway metrics."), and the failed members counted
+("1 member failed; collect_notes(x, type = "error")").
+\item \strong{Intervals}: when a member has prediction intervals, their measured
+coverage for the member \code{predict()} uses, or the first in the table
+with intervals when it has none ("member 1: 11 of 12 test values (92\%)
+fell inside their 90\% intervals; mean width 9.29"), then the members
+without intervals ("members 2 and 3 have no intervals").
 \item \strong{Log}: the warnings and notes on the object's log, counted; their
 text is in \link[=summary.horizons_data]{summary()}.
 }
