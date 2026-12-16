@@ -299,6 +299,22 @@ describe("score_predictions() - configurations and groups", {
 
   })
 
+  it("orders text groups in byte order, the same in every locale", {
+
+    ## Under en_US collation sort() gives a, Ap, b, Bt: the groups' order
+    ## followed the session's locale
+    suppressWarnings(withr::local_collate("en_US.UTF-8", .local_envir = environment()))
+    skip_if_not(identical(sort(c("b", "Bt", "a")), c("a", "b", "Bt")), "no en_US collation here")
+
+    lab <- score_lab()
+    lab$layer <- c("Bt", "Bt", "a", "a", "Ap", "Ap", "b", "b")
+
+    scores <- score_predictions(score_predicted(), truth = SOC, source = lab, group = "layer")
+
+    expect_identical(unique(scores$group), c(NA, "Ap", "Bt", "a", "b"))
+
+  })
+
   it("orders a factor's groups by its levels", {
 
     lab <- score_lab()

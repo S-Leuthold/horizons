@@ -52,8 +52,9 @@
 #' `predict(config = "all")` returns, each configuration is scored on its own
 #' rows. Within each, the first reading is over every row, with `group` `NA`;
 #' with `group` given, a reading follows for each value of that column (a
-#' factor's in its level order, any other's sorted), and a row whose group
-#' is `NA` counts in the first reading only.
+#' factor's in its level order, any other's sorted in byte order, the same
+#' in every locale), and a row whose group is `NA` counts in the first
+#' reading only.
 #'
 #' **What is scored.** A pair with a missing value on either side (a sample
 #' not measured, a prediction `predict()` returned as `NA`, or one it
@@ -309,7 +310,12 @@ score_predictions <- function(data,
     if (!is.null(group)) {
 
       values       <- scored[[group]][unit_rows]
-      group_levels <- if (is.factor(values)) levels(droplevels(values)) else sort(unique(values[!is.na(values)]))
+      ### In radix (byte) order, as the package orders ids: the same in every locale
+      group_levels <- if (is.factor(values)) {
+        levels(droplevels(values))
+      } else {
+        sort(unique(values[!is.na(values)]), method = "radix")
+      }
 
       group_rows <- c(group_rows, lapply(group_levels, function(level) {
         unit_rows[!is.na(values) & values == level]
