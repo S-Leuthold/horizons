@@ -485,7 +485,7 @@ read_response_source <- function(source, call = rlang::caller_env()) {
 check_join_keys <- function(data,
                             source,
                             by,
-                            labels = c(data = "horizons", source = "source"),
+                            labels      = c(data = "horizons", source = "source"),
                             many_to_one = FALSE,
                             call        = rlang::caller_env()) {
 
