@@ -44,8 +44,9 @@ hand_eval <- function(status = c("success", "success", "search_skipped", "failed
 descriptors <- c("model", "transformation", "preprocessing", "feature_selection")
 
 ## A fit of hand_eval() built by hand: cfg_b (evaluate()'s best_config) and
-## cfg_a fitted, cfg_c failed, with a warning on cfg_b. The members' own
-## cross-validated values rank cfg_a first by RMSE and cfg_b first by RPD;
+## cfg_a fitted, in that order, cfg_c failed, with a warning on cfg_b. The
+## members' own cross-validated values rank cfg_a first by RMSE, the fit's
+## metric, so it is best_config, as fit() sets it, and cfg_b first by RPD;
 ## their test values rank them the other way round on both.
 hand_fit <- function() {
 
@@ -65,7 +66,7 @@ hand_fit <- function() {
     workflows         = list(cfg_b = structure(list(), class = "workflow"),
                              cfg_a = structure(list(), class = "workflow")),
     n_models          = 2L,
-    best_config       = "cfg_b",
+    best_config       = "cfg_a",
     metric            = "rmse",
     predictor_schema  = c("4000", "3999", "3998"),
     response_bound    = 45.2,
@@ -252,14 +253,16 @@ describe("the accessors on a fitted object", {
 
   })
 
-  it("ranks the members by their own cross-validated values in show_best(), the failed one left out, so its first row can differ from best_config", {
+  it("ranks the members by their own cross-validated values in show_best(), the failed one left out, so its first row is best_config", {
 
     f <- hand_fit()
 
-    ## RMSE, the members' metric: lower is better
+    ## RMSE, the members' metric: lower is better. The first is the member
+    ## predict() uses by default, though the evaluation ranked cfg_b first.
     best <- show_best(f)
     expect_identical(best$config_id, c("cfg_a", "cfg_b"))
-    expect_false(identical(best$config_id[1], f$models$best_config))
+    expect_identical(best$config_id[1], f$models$best_config)
+    expect_identical(show_best(f, from = "evaluate")$config_id[1], "cfg_b")
     expect_identical(names(best), names(collect_metrics(f, type = "wide")))
     expect_identical(best$cv_rmse, c(0.8, 1.0))
 

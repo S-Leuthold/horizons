@@ -54,9 +54,9 @@ tune::show_best
 #' refuses `from = "fit"`, since it has not been fitted. `show_best()` then ranks the members by
 #' their own cross-validated values, those `fit()` took at each member's
 #' chosen point, by the same rule, the members that failed left out, and by
-#' `models$metric` when `metric` is `NULL`. Its first row can differ from
-#' `models$best_config`, which is `evaluate()`'s first choice among the
-#' members.
+#' `models$metric` when `metric` is `NULL`. With `metric` left `NULL`, its
+#' first row is `models$best_config`, the member [predict()] uses by
+#' default.
 #'
 #' Each checks `x` as [fit()] does, so an object whose tables are not this
 #' version's (one saved by an earlier version, say) is refused with a
@@ -281,8 +281,7 @@ table_best <- function(tables, configs, metric, n, call = rlang::caller_env()) {
   check_rank_metric_arg(metric, call = call)
   check_arg(rlang::check_number_whole, n, min = 1, allow_infinite = TRUE, call = call)
 
-  ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(tables, metric))$rows, metric)
-  ids    <- utils::head(ranked$config_id, n)
+  ids <- utils::head(ranked_ids(tables, metric), n)
 
   ## The pooled row of each configuration, in the ranking's order
   wide <- table_metrics(tables, configs, "wide", METRIC_SETS)

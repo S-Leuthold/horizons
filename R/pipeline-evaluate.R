@@ -3696,6 +3696,27 @@ rank_configs_by_cv <- function(frame, metric) {
 
 }
 
+#' The configurations of one slot's tables, in rank order
+#'
+#' @description
+#' The configurations [ranking_candidates()] keeps, ordered by
+#' [rank_configs_by_cv()], those without a cross-validated value of `metric`
+#' left out: the order [show_best()][evaluation_accessors] lists them in. On
+#' a fitted object's tables it is the members' own ranking, whose first is
+#' `models$best_config` and whose positions are the ranks
+#' `predict(config = )` takes.
+#'
+#' @param tables The results tables: `x$evaluation` or `x$models`.
+#' @param metric Bare metric name.
+#' @return Character, best first; empty when no candidate has a value.
+#' @keywords internal
+#' @noRd
+ranked_ids <- function(tables, metric) {
+
+  rank_configs_by_cv(ranking_candidates(ranking_frame(tables, metric))$rows, metric)$config_id
+
+}
+
 #' Record the configurations a ranking left out
 #'
 #' @description

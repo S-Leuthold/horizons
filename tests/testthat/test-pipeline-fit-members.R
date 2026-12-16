@@ -96,7 +96,7 @@ describe("fit() - an evaluation with only pruned configs (#38)", {
 
     expect_s3_class(r, "horizons_fit")
     expect_identical(r$models$results$config_id, expected)
-    expect_identical(r$models$best_config, pruned$evaluation$best_config)
+    expect_identical(r$models$best_config, show_best(r, n = 1)$config_id)
 
   })
 
@@ -1122,6 +1122,85 @@ describe("fit() - each member is one unit", {
 
     expect_identical(fitted, "success")
     expect_true(any(grepl("status holds \"search_skipped\"", err$findings, fixed = TRUE)))
+
+  })
+
+})
+
+
+## =========================================================================
+## The member predict() uses by default
+## =========================================================================
+## fit() took its members in the evaluation's order, and set best_config to
+## the first of them, while show_best() and print() rank the members by
+## their own cross-validated values; where the two orders disagreed,
+## predict() used a member other than the one listed first. best_config is
+## now the first by the members' own values, one ranking per fitted object.
+
+describe("fit() - the member predict() uses by default", {
+
+  ## Each member's own cross-validated value of every metric, in METRICS'
+  ## order: cfg_002 is best on each, then cfg_003, then cfg_001, the
+  ## evaluation's best
+  own_cv <- list(
+    cfg_001 = c(rmse = 0.50, rrmse = 0.12, rsq_trad = 0.70, ccc = 0.75, rpd = 1.6, mae = 0.40),
+    cfg_002 = c(rmse = 0.40, rrmse = 0.10, rsq_trad = 0.80, ccc = 0.85, rpd = 2.0, mae = 0.30),
+    cfg_003 = c(rmse = 0.45, rrmse = 0.11, rsq_trad = 0.75, ccc = 0.80, rpd = 1.8, mae = 0.35)
+  )
+
+  ## Three members of an evaluation ranked cfg_001, cfg_002, cfg_003, each a
+  ## stand-in with the cross-validated values `cv` gives it; the fitted
+  ## workflow is a stand-in, which nothing past the validator reads
+  fit_with_cv <- function(cv) {
+
+    obj <- ranked_members(3L)
+    expect_identical(obj$evaluation$best_config, "cfg_001")
+    expect_identical(obj$evaluation$metric, "rmse")
+
+    local_mocked_bindings(
+      fit_single_config = function(config_row, ..., split_F) {
+        mock_member(config_row$config_id, cv = cv[[config_row$config_id]], cv_se = cv[[config_row$config_id]] / 10,
+                    split_F = split_F)
+      }
+    )
+
+    suppressWarnings(fit(obj, n_best = 3L, seed = 42L, compute_uq = FALSE, compute_ad = FALSE))
+
+  }
+
+  it("is the first member by the members' own cross-validated metric, show_best()'s first row, where the evaluation ranked another first", {
+
+    fitted <- fit_with_cv(own_cv)
+
+    ## The members are held in the evaluation's order, whose first is not
+    ## the members' own first
+    expect_identical(fitted$models$results$config_id, c("cfg_001", "cfg_002", "cfg_003"))
+    expect_identical(fitted$models$best_config, "cfg_002")
+    expect_identical(show_best(fitted)$config_id, c("cfg_002", "cfg_003", "cfg_001"))
+    expect_identical(fitted$models$best_config, show_best(fitted, n = 1)$config_id)
+
+    ## And predict()'s default reads it
+    expect_identical(resolve_config_ids(fitted, "best"), "cfg_002")
+
+  })
+
+  it("leaves out a member without a value of the metric, and takes the first member fitted when none has one", {
+
+    ## cfg_002 has no cross-validated RMSE, so cfg_003 is first
+    without <- own_cv
+    without$cfg_002[["rmse"]] <- NA_real_
+
+    fitted <- fit_with_cv(without)
+    expect_identical(fitted$models$best_config, "cfg_003")
+    expect_identical(fitted$models$best_config, show_best(fitted, n = 1)$config_id)
+
+    ## No member has one: nothing ranks, and the first member fitted is used
+    none <- lapply(own_cv, function(values) replace(values, "rmse", NA_real_))
+
+    fitted <- fit_with_cv(none)
+    expect_identical(nrow(show_best(fitted)), 0L)
+    expect_identical(fitted$models$best_config, "cfg_001")
+    expect_identical(resolve_config_ids(fitted, "best"), "cfg_001")
 
   })
 

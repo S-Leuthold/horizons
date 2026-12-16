@@ -18,9 +18,10 @@ NULL
 #'
 #' @description
 #' Generates predictions for new spectra using the model(s) trained by
-#' [fit()]. By default it uses the single best-ranked configuration; pass
-#' `config` to select a specific model or to return predictions from every
-#' fitted model. When uncertainty quantification was computed during `fit()`
+#' [fit()]. By default it uses the member ranked first by the members' own
+#' cross-validated metric, the first row of
+#' [show_best()][evaluation_accessors]; pass `config` to select another
+#' member or to return predictions from every fitted member. When uncertainty quantification was computed during `fit()`
 #' (`compute_uq = TRUE`), prediction intervals are returned by default.
 #'
 #' @param object A `horizons_fit` object (the output of [fit()]).
@@ -33,7 +34,12 @@ NULL
 #'   models read must hold plain numbers, as `spectra()` requires of a data
 #'   frame: a list column, or numbers carrying a class, is refused.
 #' @param config Which fitted model to use. One of:
-#'   - `"best"` (default): the top-ranked config by the object's rank metric.
+#'   - `"best"` (default): `models$best_config`, the member first by the
+#'     members' own cross-validated value of the metric they were ranked by
+#'     (`models$metric`), the first row of
+#'     [show_best()][evaluation_accessors] on the object. It can differ from
+#'     `evaluate()`'s first choice among the members (see "The results
+#'     tables" in [fit()]).
 #'   - a `config_id` string: a specific fitted model.
 #'   - `"all"`: every successfully fitted model (long output, one block per
 #'     config, with a `config_id` column).
@@ -838,9 +844,9 @@ resolve_config_ids <- function(object, config, call = rlang::caller_env()) {
 
   if (identical(config, "best")) {
 
-    ## fit() recorded the top config (by the metric it actually ranked on) in
-    ## best-first order; read it rather than re-deriving. The fit validator
-    ## requires it among the fitted workflows.
+    ## fit() recorded the member first by the members' own cross-validated
+    ## metric, show_best()'s first row; read it rather than re-deriving. The
+    ## fit validator requires it among the fitted workflows.
     return(object$models$best_config)
 
   }

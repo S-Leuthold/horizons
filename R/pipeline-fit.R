@@ -156,7 +156,8 @@
 #' `fit()` records its members' results as six tables on the `models` slot,
 #' the tables [evaluate()] records on the `evaluation` slot (see "The results
 #' tables" there), each keyed by `config_id` and holding `outcome`, the
-#' outcome column's name. They hold the members only, in rank order:
+#' outcome column's name. They hold the members only, in the order `fit()`
+#' took them from the evaluation's ranking:
 #'
 #' * `results`: one row per member, with its `status` (`"success"`, or
 #'   `"failed"`: see "Members that fail"), its CV-above-test check
@@ -202,6 +203,14 @@
 #' [collect_notes()][evaluation_accessors] and
 #' [show_best()][evaluation_accessors] read the members' tables on a fitted
 #' object, and the evaluation's with `from = "evaluate"`.
+#'
+#' `models$best_config` is the member [predict()] uses by default: the first
+#' by the members' own cross-validated value of `models$metric`, ties going
+#' to the first `config_id`, which is the first row of
+#' [show_best()][evaluation_accessors] on the fitted object; when no member
+#' has a value, the first member fitted. The members' own values are read at
+#' the hyperparameters each kept, on `fit()`'s folds, so this member can
+#' differ from `evaluate()`'s first choice among them.
 #'
 #' @section Members that fail:
 #' Each member is one unit: a failure in any step of its re-tune, its
@@ -1503,11 +1512,15 @@ fit <- function(x,
   total_runtime <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
 
   ## Persist the facts fit() computed so predict() reads them rather than
-  ## re-deriving. workflows_list is named in best-first order, so its first name
-  ## is the top fitted config. predictor_schema is the training-axis predictor
-  ## column set predict() validates new_data against (no need to re-introspect a
-  ## butchered recipe at predict time).
-  best_config      <- if (length(workflows_list) > 0) names(workflows_list)[1] else NA_character_
+  ## re-deriving. best_config, predict()'s default member, is the first by
+  ## the members' own cross-validated value of the metric: the order
+  ## show_best() lists them in and predict(config = ) numbers them by, which
+  ## can differ from the order evaluate() ranked them in. With no member
+  ## holding a value, it is the first fitted. predictor_schema is the
+  ## training-axis predictor column set predict() validates new_data against
+  ## (no need to re-introspect a butchered recipe at predict time).
+  member_order     <- intersect(ranked_ids(tables, rank_metric), names(workflows_list))
+  best_config      <- if (length(member_order) > 0) member_order[1] else names(workflows_list)[1]
   predictor_schema <- role_map$variable[role_map$role == "predictor"]
 
   ## Did the training rows come from select_training()? If so the calibration
@@ -1638,9 +1651,10 @@ fit <- function(x,
 
     }
 
-    ## The CV-selected member's test RPD. The best test RPD across members
-    ## would be a best-of-N on the held-out rows, and could name a different
-    ## config from models$best_config. A cold start selected nothing.
+    ## The test RPD of models$best_config, the member selected on its own
+    ## cross-validated value and predict()'s default. The best test RPD
+    ## across members would be a best-of-N on the held-out rows, and could
+    ## name a different member. A cold start selected nothing.
     if (!is.na(best_config)) {
 
       best_rpd <- unname(metric_values(tables, "test", "rpd")[best_config])

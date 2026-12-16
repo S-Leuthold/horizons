@@ -27,7 +27,12 @@ frame: a list column, or numbers carrying a class, is refused.}
 
 \item{config}{Which fitted model to use. One of:
 \itemize{
-\item \code{"best"} (default): the top-ranked config by the object's rank metric.
+\item \code{"best"} (default): \code{models$best_config}, the member first by the
+members' own cross-validated value of the metric they were ranked by
+(\code{models$metric}), the first row of
+\link[=evaluation_accessors]{show_best()} on the object. It can differ from
+\code{evaluate()}'s first choice among the members (see "The results
+tables" in \code{\link[=fit]{fit()}}).
 \item a \code{config_id} string: a specific fitted model.
 \item \code{"all"}: every successfully fitted model (long output, one block per
 config, with a \code{config_id} column).
@@ -86,9 +91,10 @@ increasing distance) or \code{OOD} (out-of-domain); present and \code{NA} as
 }
 \description{
 Generates predictions for new spectra using the model(s) trained by
-\code{\link[=fit]{fit()}}. By default it uses the single best-ranked configuration; pass
-\code{config} to select a specific model or to return predictions from every
-fitted model. When uncertainty quantification was computed during \code{fit()}
+\code{\link[=fit]{fit()}}. By default it uses the member ranked first by the members' own
+cross-validated metric, the first row of
+\link[=evaluation_accessors]{show_best()}; pass \code{config} to select another
+member or to return predictions from every fitted member. When uncertainty quantification was computed during \code{fit()}
 (\code{compute_uq = TRUE}), prediction intervals are returned by default.
 }
 \details{

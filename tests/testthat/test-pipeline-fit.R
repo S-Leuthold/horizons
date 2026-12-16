@@ -211,7 +211,7 @@ describe("fit() - success path", {
 
   })
 
-  it("orders members by the cross-validated rank metric and records the top one as best_config, with the rank metric used", {
+  it("orders members by the evaluation's cross-validated rank metric, records the first by their own as best_config, and the rank metric used", {
 
     shared <- fit60()
     obj    <- shared$obj
@@ -225,9 +225,10 @@ describe("fit() - success path", {
 
     expect_equal(result$models$results$config_id, expected[seq_len(nrow(result$models$results))])
 
-    ## best_config is the durable ranking fact predict() reads; it must be the
-    ## first config in best-first workflow order, and a real fitted config.
-    expect_equal(result$models$best_config, names(result$models$workflows)[1])
+    ## best_config is the durable fact predict() reads: the first member by
+    ## the members' own cross-validated metric, show_best()'s first row, and
+    ## a real fitted config
+    expect_identical(result$models$best_config, show_best(result, n = 1)$config_id)
     expect_true(result$models$best_config %in% names(result$models$workflows))
     expect_true(is.character(result$models$metric))
 
@@ -456,12 +457,12 @@ describe("fit() - the members' results tables", {
     expect_identical(table_findings(models, obj$config$configs$config_id, "SOC", slot = "models"), character(0))
     expect_equal(nrow(res), min(2L, sum(obj$evaluation$results$status == "success")))
 
-    ## In rank order, the order fit() took them from the evaluation, and the
-    ## first that succeeded is best_config
+    ## In rank order, the order fit() took them from the evaluation; the
+    ## first by the members' own cross-validated metric is best_config
     ranked <- rank_configs_by_cv(ranking_candidates(ranking_frame(obj$evaluation, models$metric))$rows,
                                  models$metric)
     expect_identical(res$config_id, ranked$config_id[seq_len(nrow(res))])
-    expect_identical(models$best_config, res$config_id[res$status == "success"][1])
+    expect_identical(models$best_config, show_best(shared$fit, n = 1)$config_id)
 
     successes <- res$config_id[res$status == "success"]
 

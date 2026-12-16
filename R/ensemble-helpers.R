@@ -26,8 +26,10 @@
 #'   \describe{
 #'     \item{members}{Character vector of member `config_id`s.}
 #'     \item{workflows}{Named list of fitted workflows, one per member.}
-#'     \item{best_config}{The top-ranked single config (the baseline the
-#'       ensemble's improvement is measured against).}
+#'     \item{best_config}{The fitted object's `models$best_config`, the
+#'       member [predict()] uses by default, carried for reference. The
+#'       ensemble's improvement is measured against the member with the best
+#'       test value, not against it.}
 #'     \item{rank_metric}{The metric the object was ranked by.}
 #'   }
 #'
