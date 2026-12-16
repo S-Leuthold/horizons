@@ -15,11 +15,11 @@
       │  Isolated fits: cubist, each fit in a process of its own (control_horizons(isolate = FALSE) turns it off)
       │
       │  ├─ [1/3] Random Forest + none + raw + none
-      │  │  ├─ Test metrics: RPD = 2.12, R² = 0.6, RMSE = 0.5
+      │  │  ├─ Test metrics: RPD = 2.12, R2 = 0.6, RMSE = 0.5
       │  │  └─ ✓ 3.2s
       │  ├─ [2/3] Cubist + none + raw + none
       │  │  ├─ Search skipped (grid RPD below the prune threshold)
-      │  │  ├─ Test metrics: RPD = 0.88, R² = 0.6, RMSE = 0.5
+      │  │  ├─ Test metrics: RPD = 0.88, R2 = 0.6, RMSE = 0.5
       │  │  ├─ Search-skipped config warned
       │  │  └─ ✓ 0.5s
       │  └─ [3/3] Random Forest + none + raw + none

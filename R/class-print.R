@@ -113,11 +113,12 @@ table_lines <- function(columns, width, keep = 1L) {
 #' @description
 #' Where the console cannot show Unicode (cli's [cli::is_utf8_output()]),
 #' each symbol falls back to plain text: the range's dash to " to ", the
-#' plus-minus sign to "+/-", R squared to "R2" and cm-1's superscripts to
-#' "cm-1". cli supplies the superscripts' fallbacks and has no plus-minus
-#' sign, so that one is the package's.
+#' plus-minus sign to "+/-" and cm-1's superscripts to "cm-1". cli supplies
+#' the superscripts' fallbacks and has no plus-minus sign, so that one is
+#' the package's. R squared is a metric's name, so it comes from
+#' [metric_label()], with the same fallback.
 #'
-#' @param name Character(1): `"range"`, `"plus_minus"`, `"r2"` or `"per_cm"`.
+#' @param name Character(1): `"range"`, `"plus_minus"` or `"per_cm"`.
 #' @return Character(1).
 #' @keywords internal
 #' @noRd
@@ -128,7 +129,6 @@ sym <- function(name) {
   switch(name,
     range      = if (utf8) cli::symbol$en_dash else " to ",
     plus_minus = if (utf8) "\u00b1" else "+/-",
-    r2         = paste0("R", cli::symbol$sup_2),
     per_cm     = paste0("cm", cli::symbol$sup_minus, cli::symbol$sup_1)
   )
 
@@ -163,6 +163,18 @@ count_of <- function(n, noun) {
 
 }
 
+#' A single number, or `NA` for anything else
+#'
+#' @param value Any value.
+#' @return Numeric(1).
+#' @keywords internal
+#' @noRd
+one_number <- function(value) {
+
+  if (is.numeric(value) && length(value) == 1) value else NA_real_
+
+}
+
 #' A value as printed, or "unknown" when there is none
 #'
 #' @param value Any vector, or `NULL`.
@@ -172,6 +184,261 @@ count_of <- function(n, noun) {
 or_unknown <- function(value) {
 
   if (is.null(value) || !length(value)) "unknown" else paste(value, collapse = ", ")
+
+}
+
+#' Words joined as a list is read: "a", "a and b", "a, b and c"
+#'
+#' @param words Character.
+#' @return Character(1).
+#' @keywords internal
+#' @noRd
+and_list <- function(words) {
+
+  n <- length(words)
+
+  if (n <= 1) return(paste(words, collapse = ""))
+
+  paste0(paste(words[-n], collapse = ", "), " and ", words[n])
+
+}
+
+#' A line under a table, wrapped to the width
+#'
+#' @description
+#' A line that does not sit in the label column (the pointer under a table,
+#' a flag) wraps when it is wider than the width, its later lines indented
+#' two spaces.
+#'
+#' @param text Character. One element per line before wrapping.
+#' @param width Numeric(1). The line width; `Inf` wraps nothing.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+note_lines <- function(text, width) {
+
+  if (!is.finite(width)) return(as.character(text))
+
+  ## strwrap() keeps a line shorter than its width, so a line as wide as the
+  ## table above it fits at one more
+  unlist(lapply(text, function(t) as.character(cli::ansi_strwrap(t, width = width + 1, exdent = 2))))
+
+}
+
+#' A runtime as printed: seconds, or minutes past one
+#'
+#' @param secs Numeric(1), or `NULL`.
+#' @return Character(1), or `NULL` when `secs` is not a single number.
+#' @keywords internal
+#' @noRd
+fmt_runtime <- function(secs) {
+
+  if (!is.numeric(secs) || length(secs) != 1 || is.na(secs)) return(NULL)
+
+  if (secs > 60) paste(fmt_num(secs / 60, 1), "min") else paste(fmt_num(secs, 1), "sec")
+
+}
+
+## ---------------------------------------------------------------------------
+## The results tables, as the evaluated and fitted sections print them
+## ---------------------------------------------------------------------------
+
+## The decimals each metric prints with: three for those on the outcome's
+## scale and for R squared and CCC, two for RPD, one for RRMSE, a percentage
+METRIC_DIGITS <- c(rmse = 3L, rrmse = 1L, rsq_trad = 3L, ccc = 3L, rpd = 2L, mae = 3L)
+
+#' Whether a slot's results tables can be read as the accessors read them
+#'
+#' @description
+#' The accessors validate the object first; print() and summary() never
+#' refuse one, so they read the tables only when the columns the accessors'
+#' table functions use are there, and the rank metric is one of `METRICS`.
+#'
+#' @param tables The `evaluation` or `models` slot.
+#' @param configs `config$configs`.
+#' @return Logical(1).
+#' @keywords internal
+#' @noRd
+readable_tables <- function(tables, configs) {
+
+  has <- function(table, columns) is.data.frame(table) && all(columns %in% names(table))
+  metric <- tables[["metric"]]
+
+  is.list(tables) &&
+    has(tables$results, c("config_id", "status")) &&
+    has(tables$metrics, c("config_id", "outcome", "set", "group", ".metric", ".estimate", "std_err", "n_bounded")) &&
+    has(tables$notes, c("config_id", "type", "note")) &&
+    has(configs, c("config_id", "model", "transformation", "preprocessing", "feature_selection")) &&
+    is.character(metric) && length(metric) == 1 && isTRUE(metric %in% names(METRICS))
+
+}
+
+#' The tables a results section keeps, as the accessors return them
+#'
+#' @description
+#' The same calls [collect_metrics()][evaluation_accessors],
+#' [collect_notes()][evaluation_accessors] and
+#' [show_best()][evaluation_accessors] make, at their defaults and with
+#' every row, so a summary's tables are theirs.
+#'
+#' @inheritParams readable_tables
+#' @return A list: `metrics`, `notes` and `best`, each `NULL` when the
+#'   tables cannot be read ([readable_tables()]).
+#' @keywords internal
+#' @noRd
+accessor_parts <- function(tables, configs) {
+
+  if (!readable_tables(tables, configs)) return(list(metrics = NULL, notes = NULL, best = NULL))
+
+  list(metrics = table_metrics(tables, configs, "long", METRIC_SETS),
+       notes   = table_notes(tables, configs, NOTE_TYPES),
+       best    = table_best(tables, configs, NULL, Inf))
+
+}
+
+#' One reading from a `metrics` table, pooled over groups
+#'
+#' @param metrics A long `metrics` table.
+#' @param ids Character. The configurations.
+#' @param set,metric Character(1).
+#' @param column `".estimate"` or `"std_err"`.
+#' @return Numeric, as long as `ids`; `NA` where there is no reading.
+#' @keywords internal
+#' @noRd
+reading_of <- function(metrics, ids, set, metric, column = ".estimate") {
+
+  rows <- metrics[metrics$set %in% set & metrics$.metric %in% metric & is.na(metrics$group), , drop = FALSE]
+
+  rows[[column]][match(ids, rows$config_id)]
+
+}
+
+#' A results table's lines: one row per configuration, its readings beside it
+#'
+#' @description
+#' The first column is the row's rank and id; the second, the
+#' cross-validated value of the rank metric with its standard error; then
+#' the test value of the rank metric and of each metric in `extra`. A row
+#' without a rank (a member with no cross-validated value of the metric)
+#' shows its id alone, and a failed one reads "failed". Columns drop from the
+#' right when the table is wider than `width`, never the first two
+#' ([table_lines()]), and are named under it with `pointer`.
+#'
+#' @param metrics A long `metrics` table.
+#' @param ids Character. The rows' configurations, in order.
+#' @param ranks Integer, as long as `ids`: each row's rank, `NA` for none.
+#' @param failed Logical, as long as `ids`: whether the row failed.
+#' @param metric Character(1). The rank metric.
+#' @param extra Character. The other metrics whose test values are shown.
+#' @param corner Character(1). The first column's header.
+#' @param pointer Character(1). The accessor that has the dropped columns.
+#' @param width Numeric(1). The widest the table may be.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+results_table_lines <- function(metrics, ids, ranks, failed, metric, extra, corner, pointer, width) {
+
+  ## A metric the rank metric repeats is shown as RMSE instead
+  extra <- unique(ifelse(extra == metric, "rmse", extra))
+  extra <- setdiff(extra, metric)
+
+  rank_text <- ifelse(is.na(ranks), "", as.character(ranks))
+  first     <- c(corner, if (any(nzchar(rank_text))) paste(formatC(rank_text, width = max(nchar(rank_text))), ids) else ids)
+
+  fmt <- function(set, m) ifelse(failed, "", fmt_num(reading_of(metrics, ids, set, m), METRIC_DIGITS[[m]]))
+
+  cv <- fmt_num(reading_of(metrics, ids, "cv", metric), METRIC_DIGITS[[metric]])
+  se <- reading_of(metrics, ids, "cv", metric, "std_err")
+  cv <- ifelse(is.na(se), cv, paste(cv, sym("plus_minus"), fmt_num(se, METRIC_DIGITS[[metric]])))
+  cv[failed] <- "failed"
+
+  columns <- c(
+    list(first, c(paste("CV", metric_label(metric)), cv)),
+    lapply(c(metric, extra), function(m) c(paste("Test", metric_label(m)), fmt("test", m)))
+  )
+
+  drawn <- table_lines(columns, width, keep = 2L)
+
+  c(drawn$lines,
+    if (length(drawn$dropped)) note_lines(paste0("Not shown: ", paste(drawn$dropped, collapse = ", "), "; ", pointer),
+                                          width))
+
+}
+
+#' The lines for the test or training predictions the response bound changed
+#'
+#' @description
+#' One line for each row and set whose count is above zero, naming the row
+#' as the table does.
+#'
+#' @param metrics A long `metrics` table.
+#' @param refs Character, named by configuration: how each row is named
+#'   ("Member 1", "Configuration 2", or an id).
+#' @param sets Character. `"test"`, or `"test"` and `"train"`.
+#' @param width Numeric(1).
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+bound_lines <- function(metrics, refs, sets, width) {
+
+  counts <- bounded_counts(list(metrics = metrics))
+  counts <- counts[counts$config_id %in% names(refs) & counts$set %in% sets, , drop = FALSE]
+  counts <- counts[order(match(counts$config_id, names(refs)), match(counts$set, sets)), , drop = FALSE]
+
+  if (nrow(counts) == 0) return(character(0))
+
+  text <- vapply(seq_len(nrow(counts)), function(i) {
+    n <- counts$n[i]
+    paste0(refs[[counts$config_id[i]]], ": ", n, " ", set_words(counts$set[i])$noun, " prediction",
+           if (n != 1) "s", " fell outside the response bound and ", if (n != 1) "were" else "was",
+           " bound to prevent runaway metrics.")
+  }, character(1))
+
+  note_lines(text, width)
+
+}
+
+#' The distinct errors and warnings a results section's notes hold
+#'
+#' @param notes A `notes` table.
+#' @param noun Character(1). What a row is: `"configuration"` or `"member"`.
+#' @return Character, one element per distinct note: its type, how many
+#'   rows it came from, and its text.
+#' @keywords internal
+#' @noRd
+distinct_notes <- function(notes, noun) {
+
+  notes <- notes[notes$type %in% c("error", "warning"), , drop = FALSE]
+
+  if (nrow(notes) == 0) return(character(0))
+
+  key   <- paste(notes$type, notes$note, sep = "\r")
+  first <- !duplicated(key)
+
+  vapply(which(first), function(i) {
+    n <- length(unique(notes$config_id[key == key[i]]))
+    paste0(notes$type[i], " in ", count_of(n, noun), ": ", notes$note[i])
+  }, character(1))
+
+}
+
+#' How a Bayesian search ended, counted over the rows of a `search` table
+#'
+#' @param bayes_stop Character: the table's `bayes_stop`.
+#' @return Character(1), e.g. `"3 completed, 6 not run"`.
+#' @keywords internal
+#' @noRd
+search_ends <- function(bayes_stop) {
+
+  words <- c(completed = "completed", no_improve = "stopped with no improvement",
+             stopped_on_error = "stopped on an error")
+  ends  <- ifelse(is.na(bayes_stop), "not run", unname(words[bayes_stop]))
+  ends[is.na(ends)] <- bayes_stop[is.na(ends)]
+
+  shown <- c(unname(words), "not run")
+  shown <- c(intersect(shown, ends), setdiff(unique(ends), shown))
+
+  paste(vapply(shown, function(end) paste(sum(ends == end), end), character(1)), collapse = ", ")
 
 }
 
@@ -561,6 +828,229 @@ checks_lines <- function(facts, detail, all, n, width) {
 }
 
 ## ---------------------------------------------------------------------------
+## Validation: how the readings below were measured
+## ---------------------------------------------------------------------------
+
+#' How the split was drawn, as the object records it
+#'
+#' @description
+#' The one reader of the validation scheme. The object records the split's
+#' sizes and not whether its draw held its strata, so the scheme is the
+#' random split `evaluate()` draws.
+#'
+#' @param x A horizons object with an evaluation.
+#' @return Character(1).
+#' @keywords internal
+#' @noRd
+validation_scheme <- function(x) {
+
+  "random split"
+
+}
+
+#' The Validation section's facts: the test split and the folds
+#'
+#' @description
+#' The test and training counts are the evaluation's, the training count
+#' after any response trim. The folds are the scoring record's, or the
+#' configured ones after `fit()`'s cold start, which scored nothing. On a
+#' fitted object the CV ran on the members' rows (`models$cv_predictions`),
+#' fewer than the training part when a calibration set was held out.
+#'
+#' @param x A horizons object.
+#' @return `NULL` without an evaluation split; otherwise a list: `scheme`,
+#'   `n_test`, `n_train`, `cv_folds`, `cv_rows` (the rows the latest CV ran
+#'   on), `n_trimmed` (training rows trimmed as response outliers),
+#'   `response_bound` (the bound the latest test and training readings were
+#'   scored under, `NULL` when none was applied) and `seed`.
+#' @keywords internal
+#' @noRd
+validation_facts <- function(x) {
+
+  ev <- x$evaluation
+
+  if (!is.list(ev) || is.null(ev$split)) return(NULL)
+
+  models  <- if (is.list(x$models) && !is.null(x$models$workflows)) x$models
+  scoring <- if (is.list(ev$scoring) && is.list(ev$scoring$settings)) ev$scoring$settings
+  tuning  <- if (is.list(x$config) && is.list(x$config$tuning)) x$config$tuning
+
+  cv_rows <- if (is.data.frame(models$cv_predictions) && "sample_id" %in% names(models$cv_predictions) &&
+                 nrow(models$cv_predictions) > 0) {
+    length(unique(models$cv_predictions$sample_id))
+  } else {
+    ev$n_train
+  }
+
+  control <- if (is.list(models$control)) models$control
+
+  list(
+    scheme         = validation_scheme(x),
+    n_test         = one_number(ev$n_test),
+    n_train        = one_number(ev$n_train),
+    cv_folds       = one_number(scoring$cv_folds %||% tuning$cv_folds),
+    cv_rows        = one_number(cv_rows),
+    n_trimmed      = if (is.list(ev$response_trim)) length(ev$response_trim$trimmed_ids) else 0L,
+    response_bound = if (is.null(models)) ev$response_bound else if (!isFALSE(control$response_bound)) models$response_bound,
+    seed           = if (is.null(models)) ev$seed else models$seed %||% ev$seed
+  )
+
+}
+
+#' The Validation section's lines
+#'
+#' @description
+#' At both lengths, how the readings were measured: the test set and its
+#' scheme, then the folds and the rows the cross-validation ran on. At
+#' summary length, then the training rows trimmed as response outliers, the
+#' response bound and the seed.
+#'
+#' @inheritParams data_lines
+#' @param facts [validation_facts()]'s list, or `NULL`.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+validation_lines <- function(facts, detail, all, n, width) {
+
+  if (is.null(facts)) return(character(0))
+
+  measured <- c(
+    paste0("test set of ", count_of(facts$n_test, "sample"), " (", facts$scheme, ");"),
+    paste0("CV of ", count_of(facts$cv_folds, "fold"), " on ", facts$cv_rows)
+  )
+
+  if (detail == "print") return(field_lines("Validation", measured, width))
+
+  bound <- facts$response_bound
+
+  field_lines("Validation", c(
+    measured,
+    if (isTRUE(facts$n_trimmed > 0)) paste0(count_of(facts$n_trimmed, "training row"), " trimmed as response outliers"),
+    paste0("response bound: ", if (is.numeric(bound) && length(bound) == 1) round(bound, 2) else "not applied",
+           "; seed: ", or_unknown(facts$seed))
+  ), width)
+
+}
+
+## ---------------------------------------------------------------------------
+## Search: evaluate()'s results
+## ---------------------------------------------------------------------------
+
+#' The Search section's facts: evaluate()'s results, as the accessors read them
+#'
+#' @param x A horizons object.
+#' @return `NULL` without evaluation results; otherwise a list: `screened`
+#'   (`FALSE` after `fit()`'s cold start, which evaluated nothing),
+#'   `n_configs`, `counts` (configurations that succeeded, had their search
+#'   skipped and failed), `metric` (the rank metric), `best_config`, and the
+#'   tables `metrics`, `notes` and `best` (as
+#'   [collect_metrics()][evaluation_accessors],
+#'   [collect_notes()][evaluation_accessors] and
+#'   [show_best()][evaluation_accessors] return them with `from =
+#'   "evaluate"` and every row), `search` (the search's record) and
+#'   `runtime_secs`.
+#' @keywords internal
+#' @noRd
+evaluation_facts <- function(x) {
+
+  ev <- x$evaluation
+
+  if (!is.list(ev) || !is.data.frame(ev$results)) return(NULL)
+
+  status <- as.character(ev$results$status)
+  parts  <- accessor_parts(ev, x$config$configs)
+
+  c(list(
+    screened     = !isFALSE(ev$screened),
+    n_configs    = nrow(ev$results),
+    counts       = c(succeeded      = sum(status %in% "success"),
+                     search_skipped = sum(status %in% "search_skipped"),
+                     failed         = sum(status %in% "failed")),
+    metric       = ev[["metric"]],
+    best_config  = ev$best_config
+  ), parts, list(
+    search       = if (is.data.frame(ev$search)) ev$search,
+    runtime_secs = ev$runtime_secs
+  ))
+
+}
+
+#' The Search section's lines
+#'
+#' @description
+#' At print length, on an evaluated object not yet fitted: the
+#' configurations that succeeded and failed and the rank metric, then the
+#' top configurations by it (five unless `n` says), with the cross-validated
+#' value and its standard error, the test value and the test RPD, and how
+#' many more were ranked. A shown configuration whose test predictions the
+#' response bound changed gets a line. At summary length, on any object
+#' evaluate() ran on: that line, how the Bayesian searches ended, the
+#' distinct errors and warnings and the runtime, then every configuration
+#' ranked, with the bound's lines for test and training predictions.
+#' Nothing after `fit()`'s cold start, which searched nothing.
+#'
+#' @inheritParams data_lines
+#' @param facts [evaluation_facts()]'s list, or `NULL`.
+#' @return Character, one element per line.
+#' @keywords internal
+#' @noRd
+evaluation_lines <- function(facts, detail, all, n, width) {
+
+  if (is.null(facts) || !facts$screened) return(character(0))
+
+  ## At print length the results shown are the object's latest stage's
+  if (detail == "print" && !is.null(all$members)) return(character(0))
+
+  counts <- facts$counts
+  metric <- facts$metric
+  label  <- if (is.character(metric) && length(metric) == 1 && metric %in% names(METRICS)) metric_label(metric)
+
+  line <- paste0(counts[["succeeded"]], " succeeded, ",
+                 if (counts[["search_skipped"]] > 0) paste0(counts[["search_skipped"]], " search skipped, "),
+                 counts[["failed"]], " failed",
+                 if (!is.null(label)) paste0("; ranked by CV ", label))
+
+  more <- if (detail == "summary") {
+    c(if (is.data.frame(facts$search) && "bayes_stop" %in% names(facts$search)) {
+        paste0("Bayesian search: ", search_ends(facts$search$bayes_stop))
+      },
+      if (is.data.frame(facts$search) && "below_prune_threshold" %in% names(facts$search) &&
+          any(facts$search$below_prune_threshold %in% TRUE)) {
+        paste0("below the prune threshold: ", sum(facts$search$below_prune_threshold %in% TRUE))
+      },
+      if (!is.null(facts$notes)) distinct_notes(facts$notes, "configuration"),
+      if (!is.null(fmt_runtime(facts$runtime_secs))) paste0("runtime: ", fmt_runtime(facts$runtime_secs)))
+  }
+
+  head <- field_lines("Search", c(line, more), width, hang = 2L)
+
+  if (is.null(facts$best)) return(head)
+
+  ranked <- facts$best$config_id
+
+  if (length(ranked) == 0) {
+
+    return(c(head, note_lines(paste0("No configuration has a CV ", label, "; collect_notes(x)"), width)))
+
+  }
+
+  cap   <- if (detail == "summary") Inf else n %||% 5
+  shown <- utils::head(ranked, cap)
+  refs  <- stats::setNames(paste("Configuration", seq_along(shown)), shown)
+  from  <- if (is.null(all$members)) "" else ", from = \"evaluate\""
+
+  c(head, "",
+    results_table_lines(facts$metrics, shown, seq_along(shown), rep(FALSE, length(shown)), metric, "rpd",
+                        paste("Top", length(shown)), paste0("collect_metrics(x", from, ")"), width),
+    if (length(ranked) > length(shown)) {
+      note_lines(paste0(length(ranked) - length(shown), " more: show_best(x, n = Inf)"), width)
+    },
+    bound_lines(facts$metrics, refs, if (detail == "summary") c("test", "train") else "test", width),
+    "")
+
+}
+
+## ---------------------------------------------------------------------------
 ## Log
 ## ---------------------------------------------------------------------------
 
@@ -653,6 +1143,10 @@ is_empty_facts <- function(facts) {
 
 #' The header's description of the object
 #'
+#' @description
+#' An evaluated object's configurations; otherwise the samples, with the
+#' configurations once [configure()] has run.
+#'
 #' @param facts [summary_facts()]'s list.
 #' @return Character(1), e.g. `"55 samples, 9 configurations"`.
 #' @keywords internal
@@ -660,6 +1154,8 @@ is_empty_facts <- function(facts) {
 header_description <- function(facts) {
 
   if (is_empty_facts(facts)) return("empty")
+
+  if (!is.null(facts$evaluation)) return(count_of(facts$evaluation$n_configs, "configuration"))
 
   n_configs <- facts$configuration$n_configs %||% 0
 
@@ -761,11 +1257,11 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' shows nothing. `format()` returns the same lines as a character vector.
 #'
 #' @details
-#' On a data object, a configured one and a validated one:
+#' The sections, in the order they print:
 #'
 #' - **Header**: the class, then the samples and, once [configure()] has
-#'   run, the configurations; "empty" for an object holding nothing, with a
-#'   pointer to [spectra()].
+#'   run, the configurations; on an evaluated object its configurations;
+#'   "empty" for an object holding nothing, with a pointer to [spectra()].
 #' - **Data**: the samples; the predictors with the axis's range in whole
 #'   wavenumbers and any masked columns; the outcome, or the responses when
 #'   no outcome is set.
@@ -778,8 +1274,27 @@ check_print_args <- function(n, width, call = rlang::caller_env()) {
 #' - **Checks**: once [validate()] has run, its failed checks counted by
 #'   severity, with "evaluate() would refuse" when one is an error (an
 #'   ERROR-level check is one [evaluate()] and [fit()] refuse).
+#' - **Validation**: once [evaluate()] has run, how the readings below it
+#'   were measured: the test set's size and how it was drawn ("random
+#'   split"), then the cross-validation's folds and the rows it ran on.
+#' - **Search**: on an evaluated object, the configurations that succeeded,
+#'   had their Bayesian search skipped (counted only when there are some)
+#'   and failed, and the rank metric; then the top configurations by it,
+#'   five unless `n` says, each with its cross-validated value and standard
+#'   error, its test value and its test RPD (its test RMSE when ranked by
+#'   RPD), and "n more: show_best(x, n = Inf)" when more were ranked. A shown
+#'   configuration whose test predictions fell outside the response bound
+#'   gets a line saying how many ("Configuration 2: 2 test predictions fell
+#'   outside the response bound and were bound to prevent runaway metrics.").
+#'   When no configuration has a cross-validated value of the rank metric,
+#'   "No configuration has a CV RMSE; collect_notes(x)" stands for the
+#'   table.
 #' - **Log**: the warnings and notes on the object's log, counted; their
 #'   text is in [summary()][summary.horizons_data()].
+#'
+#' A table wider than the console drops columns from the right, never the
+#' row's id or its cross-validated value, and names them under it ("Not
+#' shown: Test RPD; collect_metrics(x)").
 #'
 #' Nothing that changes from run to run (a size in memory, a runtime, a
 #' time) is printed; [summary()][summary.horizons_data()] has them. Lines are
@@ -819,9 +1334,9 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 
   width <- check_print_args(n, width)
 
-  ## Until the evaluated, fitted and ensembled sections are built from the
-  ## same pairs, an object with results prints as it did before them.
-  if (!is.null(x$evaluation$results)) return(utils::capture.output(print_horizons_legacy(x)))
+  ## Until the fitted and ensembled sections are built from the same pairs,
+  ## a fitted object prints as it did before them.
+  if (inherits(x, "horizons_fit")) return(utils::capture.output(print_horizons_legacy(x)))
 
   format_facts(summary_facts(x), "print", n, width)
 
@@ -857,6 +1372,20 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #'   (the failed checks of each severity), `failed` (each failed check),
 #'   `checks` (the table of checks), `n_spectral`, `n_response` and
 #'   `n_removed` (outlier ids flagged and removed) and `response_trim`.
+#' - `validation`: how the readings were measured: `scheme` ("random
+#'   split"), `n_test`, `n_train` (after any response trim), `cv_folds`,
+#'   `cv_rows` (the rows the latest cross-validation ran on), `n_trimmed`
+#'   (training rows trimmed as response outliers), `response_bound` (`NULL`
+#'   when none was applied) and `seed`.
+#' - `evaluation`: [evaluate()]'s results: `screened` (`FALSE` after
+#'   [fit()]'s cold start), `n_configs`, `counts` (configurations that
+#'   succeeded, had their search skipped and failed), `metric`,
+#'   `best_config`, `metrics`, `notes` and `best` (the tables
+#'   [collect_metrics()][evaluation_accessors],
+#'   [collect_notes()][evaluation_accessors] and
+#'   [show_best()][evaluation_accessors] return with `from = "evaluate"`,
+#'   every row), `search` (the search's record) and
+#'   `runtime_secs`.
 #' - `log`: the object's log, as stored.
 #'
 #' Printed, the summary shows each section's `print()` line, then: the first
@@ -866,7 +1395,12 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #' values and the tuning settings under Configured ("0 configurations" and
 #' the tuning defaults before [configure()]); the failed checks, the
 #' outliers and any response trim requested under Checks ("validate() not
-#' run" before it has); and every row of the log with the time its call ran.
+#' run" before it has); the training rows trimmed as response outliers, the
+#' response bound and the seed under Validation; how the Bayesian searches
+#' ended, the distinct errors and warnings, the runtime and every ranked
+#' configuration under Search, with the response bound's lines for test and
+#' training predictions; and every row of the log with the time its call
+#' ran.
 #'
 #' @param object A horizons object.
 #' @param x A `horizons_summary`.
@@ -881,9 +1415,9 @@ format.horizons_data <- function(x, n = NULL, width = NULL, ...) {
 #' @export
 summary.horizons_data <- function(object, ...) {
 
-  ## Until the evaluated, fitted and ensembled sections are built from the
-  ## same pairs, an object with results is summarized as it was before them.
-  if (!is.null(object$evaluation$results)) return(summary_horizons_legacy(object))
+  ## Until the fitted and ensembled sections are built from the same pairs,
+  ## a fitted object is summarized as it was before them.
+  if (inherits(object, "horizons_fit")) return(summary_horizons_legacy(object))
 
   structure(summary_facts(object), class = "horizons_summary")
 
@@ -919,5 +1453,7 @@ SECTIONS <- list(
   selection     = list(facts = selection_facts,     lines = selection_lines),
   configuration = list(facts = configuration_facts, lines = configuration_lines),
   checks        = list(facts = checks_facts,        lines = checks_lines),
+  validation    = list(facts = validation_facts,    lines = validation_lines),
+  evaluation    = list(facts = evaluation_facts,    lines = evaluation_lines),
   log           = list(facts = log_facts,           lines = log_lines)
 )

@@ -14,7 +14,7 @@
       │  Isolated fits: cubist, each fit in a process of its own (control_horizons(isolate = FALSE) turns it off)
       │
       │  ├─ [1/2] Random Forest + none + raw + none
-      │  │  ├─ Test: RPD = 1.1, R² = 0.61, RMSE = 0.512
+      │  │  ├─ Test: RPD = 1.1, R2 = 0.61, RMSE = 0.512
       │  │  ├─ CV:   RPD = 2 ± 0.12, RMSE = 0.457 ± 0.032
       │  │  ├─ CV above test: test RPD 1.100 (95% bootstrap interval [0.900, 1.300], 12 test rows) is below the CV mean RPD 2.000
       │  │  ├─ The final fit warned

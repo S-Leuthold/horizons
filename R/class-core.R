@@ -4223,7 +4223,7 @@ summary_horizons_legacy <- function(object) {
         cat(paste0("   \u251C\u2500 ", sel$label, ": ", sel$id, "\n"))
         cat(paste0("   \u2502     \u251C\u2500 Test RMSE = ", round(sel$test[["rmse"]], 3),
                    ", RPD = ", round(sel$test[["rpd"]], 2),
-                   ", R\u00B2 = ", round(sel$test[["rsq_trad"]], 3), "\n"))
+                   ", ", metric_label("rsq_trad"), " = ", round(sel$test[["rsq_trad"]], 3), "\n"))
         cat(paste0("   \u2502     \u2514\u2500 CV RMSE = ",
                    round(sel$cv[["rmse"]], 3), " \u00B1 ",
                    round(sel$cv_se[["rmse"]], 3), "\n"))

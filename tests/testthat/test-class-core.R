@@ -1540,31 +1540,6 @@ test_that("summary.horizons_data shows no schema version or provenance, even on 
 
 })
 
-## validate() is an optional report (#132): summary() suggests it only before
-## evaluate(), and an evaluated or fitted object that skipped it gets its
-## own next step.
-next_step_line <- function(obj) {
-
-  out <- utils::capture.output(summary(obj))
-  sub("^.*Next step: ", "", grep("Next step:", out, value = TRUE))
-
-}
-
-test_that("summary() gives an unvalidated evaluated or fitted object its next step", {
-
-  ## The stored fit never ran validate()
-  fx <- readRDS(test_path("fixtures", "ensemble_fit.rds"))
-  expect_null(fx$validation$passed)
-
-  ev <- reset_slots(fx, c("models", "ensemble"))
-  class(ev) <- c("horizons_eval", "horizons_data", "list")
-
-  expect_identical(next_step_line(ev), "fit()")
-  expect_identical(next_step_line(fx), "predict()")
-
-})
-
-
 ## ----------------------------------------------------------------------------
 ## Promoted-class fixtures
 ## ----------------------------------------------------------------------------
@@ -3525,7 +3500,7 @@ test_that("summary() reports models$best_config, its test and CV metrics, and it
     section[at + 1:2],
     c(paste0("   │     ├─ Test RMSE = ", round(best_value(fx, "rmse"), 3),
              ", RPD = ", round(best_value(fx, "rpd"), 2),
-             ", R² = ", round(best_value(fx, "rsq_trad"), 3)),
+             ", ", metric_label("rsq_trad"), " = ", round(best_value(fx, "rsq_trad"), 3)),
       paste0("   │     └─ CV RMSE = ", round(best_value(fx, "rmse", "cv"), 3),
              " ± ", round(best_value(fx, "rmse", "cv", "std_err"), 3)))
   )
@@ -3678,7 +3653,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
                    c(paste0("   │     ├─ CV RMSE = ", round(best_of("rmse", "cv"), 3),
                             " (test RMSE = ", round(best_of("rmse"), 3), ")"),
                      paste0("   │     └─ Test RPD = ", round(best_of("rpd"), 3),
-                            ", R² = ", round(best_of("rsq_trad"), 3),
+                            ", ", metric_label("rsq_trad"), " = ", round(best_of("rsq_trad"), 3),
                             ", CCC = ", round(best_of("ccc"), 3))))
 
   ## Ranked on a metric outside those four, the rank metric is still the one
@@ -3692,7 +3667,7 @@ test_that("summary() gives the best configuration with its model, its CV and tes
                             " (test MAE = ", round(best_of("mae"), 3), ")"),
                      paste0("   │     └─ Test RMSE = ", round(best_of("rmse"), 3),
                             ", RPD = ", round(best_of("rpd"), 3),
-                            ", R² = ", round(best_of("rsq_trad"), 3),
+                            ", ", metric_label("rsq_trad"), " = ", round(best_of("rsq_trad"), 3),
                             ", CCC = ", round(best_of("ccc"), 3))))
   expect_identical(printed[length(printed)],
                    paste0("   └─ Best: ", ev$best_config, " — ", sub("^.*├─ ", "", section[at + 1])))

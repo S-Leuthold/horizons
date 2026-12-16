@@ -35,11 +35,11 @@ carries, in the order the verbs add them. A section whose slot is empty
 shows nothing. \code{format()} returns the same lines as a character vector.
 }
 \details{
-On a data object, a configured one and a validated one:
+The sections, in the order they print:
 \itemize{
 \item \strong{Header}: the class, then the samples and, once \code{\link[=configure]{configure()}} has
-run, the configurations; "empty" for an object holding nothing, with a
-pointer to \code{\link[=spectra]{spectra()}}.
+run, the configurations; on an evaluated object its configurations;
+"empty" for an object holding nothing, with a pointer to \code{\link[=spectra]{spectra()}}.
 \item \strong{Data}: the samples; the predictors with the axis's range in whole
 wavenumbers and any masked columns; the outcome, or the responses when
 no outcome is set.
@@ -52,9 +52,28 @@ takes.
 \item \strong{Checks}: once \code{\link[=validate]{validate()}} has run, its failed checks counted by
 severity, with "evaluate() would refuse" when one is an error (an
 ERROR-level check is one \code{\link[=evaluate]{evaluate()}} and \code{\link[=fit]{fit()}} refuse).
+\item \strong{Validation}: once \code{\link[=evaluate]{evaluate()}} has run, how the readings below it
+were measured: the test set's size and how it was drawn ("random
+split"), then the cross-validation's folds and the rows it ran on.
+\item \strong{Search}: on an evaluated object, the configurations that succeeded,
+had their Bayesian search skipped (counted only when there are some)
+and failed, and the rank metric; then the top configurations by it,
+five unless \code{n} says, each with its cross-validated value and standard
+error, its test value and its test RPD (its test RMSE when ranked by
+RPD), and "n more: show_best(x, n = Inf)" when more were ranked. A shown
+configuration whose test predictions fell outside the response bound
+gets a line saying how many ("Configuration 2: 2 test predictions fell
+outside the response bound and were bound to prevent runaway metrics.").
+When no configuration has a cross-validated value of the rank metric,
+"No configuration has a CV RMSE; collect_notes(x)" stands for the
+table.
 \item \strong{Log}: the warnings and notes on the object's log, counted; their
 text is in \link[=summary.horizons_data]{summary()}.
 }
+
+A table wider than the console drops columns from the right, never the
+row's id or its cross-validated value, and names them under it ("Not
+shown: Test RPD; collect_metrics(x)").
 
 Nothing that changes from run to run (a size in memory, a runtime, a
 time) is printed; \link[=summary.horizons_data]{summary()} has them. Lines are

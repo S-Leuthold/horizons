@@ -71,10 +71,44 @@ print_stages <- function() {
 
 }
 
+## The stored fixture as evaluate() left it: its members, and fit()'s rows
+## of its log, removed
+evaluated_fixture <- function() {
+
+  ev      <- reset_slots(ens_fitted(), c("models", "ensemble"))
+  ev$log  <- ev$log[ev$log$verb != "fit", , drop = FALSE]
+  class(ev) <- c("horizons_eval", "horizons_data", "list")
+
+  validate_horizons_eval(ev)
+
+}
+
 ## The labels a later stage prints, which an earlier one must not
-LATER_LABELS <- c(data       = "^(Configured|Checks|Validation|Search|Members|Ensemble|Intervals) ",
-                  configured = "^(Checks|Validation|Search|Members|Ensemble|Intervals) ",
-                  validated  = "^(Validation|Search|Members|Ensemble|Intervals) ")
+LATER_LABELS <- c(data       = "^(Configured|Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
+                  configured = "^(Checks|Validation|Search|Members|Ensemble|Intervals)( |,)",
+                  validated  = "^(Validation|Search|Members|Ensemble|Intervals)( |,)",
+                  evaluated  = "^(Configured|Members|Ensemble|Intervals)( |,)")
+
+## Printed numbers equal the table's to the decimals printed
+expect_as_printed <- function(printed, values, digits) {
+
+  expect_true(all(abs(printed - values) <= 0.5 * 10^-digits + 1e-9),
+              label = paste(printed, collapse = ", "))
+
+}
+
+## The rows of a printed results table: each line that starts with a rank,
+## split into its columns
+printed_rows <- function(lines) {
+
+  rows <- grep("^ *[0-9]+ [a-z][a-z0-9_]* {2,}", lines, value = TRUE)
+
+  lapply(strsplit(trimws(rows), " {2,}"), function(cols) {
+    first <- strsplit(cols[1], " ", fixed = TRUE)[[1]]
+    c(rank = first[1], id = first[2], cols[-1])
+  })
+
+}
 
 
 ## ---------------------------------------------------------------------------
@@ -106,6 +140,18 @@ test_that("print() and summary() of a configured object add the configurations",
 test_that("print() and summary() of a validated object add validate()'s checks", {
 
   x <- print_stages()$validated
+
+  expect_snapshot({
+    print(x)
+    summary(x)
+  }, transform = scrub_summary)
+
+})
+
+
+test_that("print() and summary() of an evaluated object add how it was validated and the search", {
+
+  x <- evaluated_fixture()
 
   expect_snapshot({
     print(x)
@@ -155,7 +201,7 @@ test_that("summary() holds each section's facts, with the log and the checks as 
   x <- print_stages()$validated
   s <- summary(x)
 
-  expect_named(s, c("class", "data", "selection", "configuration", "checks", "log"))
+  expect_named(s, c("class", "data", "selection", "configuration", "checks", "validation", "evaluation", "log"))
   expect_identical(s$class, "horizons_data")
   expect_null(s$selection)
   expect_identical(s$log, x$log)
@@ -176,9 +222,128 @@ test_that("summary() holds each section's facts, with the log and the checks as 
 ## Sections shown only when their slot is filled
 ## ---------------------------------------------------------------------------
 
+test_that("summary()'s Search part holds the accessors' tables, and its Validation part what the object records", {
+
+  x <- evaluated_fixture()
+  s <- summary(x)
+
+  expect_identical(s$class, "horizons_eval")
+  expect_identical(s$evaluation$metrics, collect_metrics(x))
+  expect_identical(s$evaluation$notes, collect_notes(x))
+  expect_identical(s$evaluation$best, show_best(x, n = Inf))
+  expect_identical(s$evaluation$search, x$evaluation$search)
+  expect_identical(s$evaluation$counts, c(succeeded = 9L, search_skipped = 0L, failed = 0L))
+  expect_identical(s$evaluation$metric, "rmse")
+
+  expect_identical(s$validation[c("scheme", "n_test", "n_train", "cv_folds", "cv_rows", "n_trimmed", "seed")],
+                   list(scheme = "random split", n_test = 12L, n_train = 43L, cv_folds = 5, cv_rows = 43L,
+                        n_trimmed = 0L, seed = 42L))
+  expect_identical(s$validation$response_bound, x$evaluation$response_bound)
+
+})
+
+test_that("the numbers print() shows of an evaluated object are its tables'", {
+
+  x    <- evaluated_fixture()
+  rows <- printed_rows(format(x, n = Inf, width = Inf))
+  best <- show_best(x, n = Inf)
+  cv   <- collect_metrics(x, type = "long", set = "cv")
+  cv   <- cv[cv$.metric == "rmse" & is.na(cv$group), ]
+
+  expect_identical(vapply(rows, `[[`, "", "id"), best$config_id)
+  expect_identical(vapply(rows, `[[`, "", "rank"), as.character(seq_len(nrow(best))))
+
+  ## CV RMSE +/- its standard error, test RMSE and test RPD, at the decimals printed
+  number <- function(i) as.numeric(vapply(rows, `[[`, "", i))
+  values <- strsplit(vapply(rows, `[[`, "", 3), " +/- ", fixed = TRUE)
+
+  expect_as_printed(as.numeric(vapply(values, `[[`, "", 1)), best$cv_rmse, 3)
+  expect_as_printed(as.numeric(vapply(values, `[[`, "", 2)), cv$std_err[match(best$config_id, cv$config_id)], 3)
+  expect_as_printed(number(4), best$test_rmse, 3)
+  expect_as_printed(number(5), best$test_rpd, 2)
+
+})
+
+test_that("the Search line counts what succeeded, had its search skipped and failed, by the object's metric", {
+
+  x <- evaluated_fixture()
+
+  expect_true("Search      9 succeeded, 0 failed; ranked by CV RMSE" %in% format(x))
+
+  ## Ranked by RPD: the header, the columns and the order follow it, and the
+  ## test column RPD would repeat is RMSE
+  by_rpd <- x
+  by_rpd$evaluation$metric <- "rpd"
+  lines  <- format(by_rpd)
+  table  <- lines[which(startsWith(lines, "Top 5")):(which(startsWith(lines, "Top 5")) + 5)]
+
+  expect_true("Search      9 succeeded, 0 failed; ranked by CV RPD" %in% lines)
+  expect_match(table[1], "^Top 5 +CV RPD +Test RPD +Test RMSE$")
+  expect_identical(vapply(printed_rows(table), `[[`, "", "id"), show_best(x, metric = "rpd")$config_id)
+
+  ## Skipped and failed configurations are counted; a skip only when there is one
+  x$evaluation$results$status[c(1, 2)] <- "search_skipped"
+  x$evaluation$results$status[3]       <- "failed"
+
+  expect_true("Search      6 succeeded, 2 search skipped, 1 failed; ranked by CV RMSE" %in% format(x))
+
+  ## Nothing ranked: no table, and where to look
+  x$evaluation$results$status <- "failed"
+  lines <- format(x)
+
+  expect_true("Search      0 succeeded, 9 failed; ranked by CV RMSE" %in% lines)
+  expect_true("No configuration has a CV RMSE; collect_notes(x)" %in% lines)
+  expect_false(any(startsWith(lines, "Top ")))
+
+})
+
+test_that("print() shows the top five configurations unless n says, and names the columns the width drops", {
+
+  x <- evaluated_fixture()
+
+  expect_length(printed_rows(format(x)), 5)
+  expect_true("4 more: show_best(x, n = Inf)" %in% format(x))
+
+  expect_length(printed_rows(format(x, n = 2)), 2)
+  expect_true("7 more: show_best(x, n = Inf)" %in% format(x, n = 2))
+
+  expect_length(printed_rows(format(x, n = Inf)), 9)
+  expect_false(any(grepl("more: show_best", format(x, n = Inf), fixed = TRUE)))
+
+  ## Narrower than the table: the test columns go from the right, named
+  narrow <- format(x, width = 50)
+
+  expect_true(all(cli::ansi_nchar(narrow, type = "width") <= 50))
+  expect_true("Not shown: Test RMSE, Test RPD; collect_metrics(x)" %in% narrow)
+  expect_match(narrow[startsWith(narrow, "Top 5")], "^Top 5 +CV RMSE$")
+
+})
+
+test_that("a configuration whose test predictions the response bound changed gets a line", {
+
+  x      <- evaluated_fixture()
+  second <- show_best(x)$config_id[2]
+  m      <- x$evaluation$metrics
+  at     <- m$config_id == second & m$set == "test"
+
+  x$evaluation$metrics$n_bounded[at] <- 2L
+
+  expect_true(paste("Configuration 2: 2 test predictions fell outside the response bound and were bound",
+                    "to prevent runaway metrics.") %in% format(x, width = Inf))
+
+  ## The training predictions' count in summary() only, which shows the
+  ## training metrics' table
+  x$evaluation$metrics$n_bounded[m$config_id == second & m$set == "train"] <- 1L
+
+  expect_false(any(grepl("training prediction", format(x, width = Inf), fixed = TRUE)))
+  expect_true(paste("Configuration 2: 1 training prediction fell outside the response bound and was bound",
+                    "to prevent runaway metrics.") %in% format_facts(summary(x), "summary", Inf, Inf))
+
+})
+
 test_that("each object prints no section of a later stage", {
 
-  stages <- print_stages()
+  stages <- c(print_stages(), list(evaluated = evaluated_fixture()))
 
   for (stage in names(stages)) {
 
@@ -227,6 +392,25 @@ test_that("print() and summary() read a malformed object without refusing it", {
   expect_no_error(format(summary(gone)))
   expect_false(any(grepl("^(Configured|Log) ", lines)))
 
+  ## An evaluation whose tables cannot be read, or that names no best
+  ## configuration: the counts, and no table
+  ev <- evaluated_fixture()
+  ev$evaluation$metrics$std_err <- NULL
+
+  expect_no_error(lines <- format(ev))
+  expect_no_error(format(summary(ev)))
+  expect_true("Search      9 succeeded, 0 failed; ranked by CV RMSE" %in% lines)
+  expect_false(any(startsWith(lines, "Top ")))
+  expect_null(summary(ev)$evaluation$metrics)
+
+  ev <- evaluated_fixture()
+  ev$evaluation$best_config <- NA_character_
+  ev$evaluation$n_test      <- NULL
+  ev$config$tuning          <- NULL
+
+  expect_no_error(lines <- format(ev))
+  expect_true("Validation  test set of NA samples (random split);" %in% lines)
+
 })
 
 test_that("the Checks line says evaluate() would refuse when a check is an error", {
@@ -250,7 +434,7 @@ test_that("print() and summary() draw in plain text where the console cannot sho
 
   testthat::local_reproducible_output(unicode = FALSE)
 
-  for (x in print_stages()) {
+  for (x in c(print_stages(), list(evaluated_fixture()))) {
 
     lines <- c(format(x), format(summary(x)))
 
@@ -272,6 +456,12 @@ test_that("print() draws Unicode where it can, and follows the console's width",
   expect_identical(cli::ansi_nchar(lines[1], type = "width"), 60L)
   expect_true(all(cli::ansi_nchar(c(lines, format(summary(x))), type = "width") <= 60))
   expect_true(any(grepl("(4000–3996 cm⁻¹)", lines, fixed = TRUE)))
+
+  ## The evaluated table's standard error with its sign, within the width
+  ev <- format(evaluated_fixture())
+
+  expect_true(all(cli::ansi_nchar(ev, type = "width") <= 60))
+  expect_true(any(grepl("^1 plsr_raw_sqrt_none_8af1ca +2[.]131 ± 0[.]175", ev)))
 
 })
 
@@ -362,14 +552,16 @@ test_that("fmt_num() fixes the decimals and prints a missing value as NA", {
 
 })
 
-test_that("sym() falls back to plain text where the console cannot show Unicode", {
+test_that("sym() and metric_label() fall back to plain text where the console cannot show Unicode", {
 
   withr::local_options(cli.unicode = FALSE)
-  expect_identical(vapply(c("range", "plus_minus", "r2", "per_cm"), sym, character(1)),
-                   c(range = " to ", plus_minus = "+/-", r2 = "R2", per_cm = "cm-1"))
+  expect_identical(vapply(c("range", "plus_minus", "per_cm"), sym, character(1)),
+                   c(range = " to ", plus_minus = "+/-", per_cm = "cm-1"))
+  expect_identical(metric_label("rsq_trad"), "R2")
 
   withr::local_options(cli.unicode = TRUE)
-  expect_identical(vapply(c("range", "plus_minus", "r2", "per_cm"), sym, character(1)),
-                   c(range = "–", plus_minus = "±", r2 = "R²", per_cm = "cm⁻¹"))
+  expect_identical(vapply(c("range", "plus_minus", "per_cm"), sym, character(1)),
+                   c(range = "–", plus_minus = "±", per_cm = "cm⁻¹"))
+  expect_identical(metric_label("rsq_trad"), "R²")
 
 })

@@ -52,6 +52,20 @@ each axis of the grid (\code{models}, \code{transformations}, \code{preprocessin
 (the failed checks of each severity), \code{failed} (each failed check),
 \code{checks} (the table of checks), \code{n_spectral}, \code{n_response} and
 \code{n_removed} (outlier ids flagged and removed) and \code{response_trim}.
+\item \code{validation}: how the readings were measured: \code{scheme} ("random
+split"), \code{n_test}, \code{n_train} (after any response trim), \code{cv_folds},
+\code{cv_rows} (the rows the latest cross-validation ran on), \code{n_trimmed}
+(training rows trimmed as response outliers), \code{response_bound} (\code{NULL}
+when none was applied) and \code{seed}.
+\item \code{evaluation}: \code{\link[=evaluate]{evaluate()}}'s results: \code{screened} (\code{FALSE} after
+\code{\link[=fit]{fit()}}'s cold start), \code{n_configs}, \code{counts} (configurations that
+succeeded, had their search skipped and failed), \code{metric},
+\code{best_config}, \code{metrics}, \code{notes} and \code{best} (the tables
+\link[=evaluation_accessors]{collect_metrics()},
+\link[=evaluation_accessors]{collect_notes()} and
+\link[=evaluation_accessors]{show_best()} return with \code{from = "evaluate"},
+every row), \code{search} (the search's record) and
+\code{runtime_secs}.
 \item \code{log}: the object's log, as stored.
 }
 
@@ -62,7 +76,12 @@ record; the outcome, its range when it is not the default, each axis's
 values and the tuning settings under Configured ("0 configurations" and
 the tuning defaults before \code{\link[=configure]{configure()}}); the failed checks, the
 outliers and any response trim requested under Checks ("validate() not
-run" before it has); and every row of the log with the time its call ran.
+run" before it has); the training rows trimmed as response outliers, the
+response bound and the seed under Validation; how the Bayesian searches
+ended, the distinct errors and warnings, the runtime and every ranked
+configuration under Search, with the response bound's lines for test and
+training predictions; and every row of the log with the time its call
+ran.
 }
 \seealso{
 \code{\link[=print.horizons_data]{print.horizons_data()}}

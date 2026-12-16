@@ -571,6 +571,8 @@ describe("fit() - each member is one unit", {
 
   it("words the line on members that kept evaluate()'s hyperparameters in the ranking metric's name, direction and fold rule", {
 
+    withr::local_options(cli.unicode = TRUE)
+
     expect_identical(
       retune_kept_line(c(FALSE, TRUE, NA), "rpd"),
       paste0("The re-tune kept evaluate()'s hyperparameters for 1 of 2 members: the best candidate replaces ",

@@ -1603,7 +1603,7 @@ evaluate <- function(x,
           cat(paste0(
             "\u2502  ", cont, "\u251C\u2500 Test metrics: ",
             "RPD = ", round(test("rpd"), 2),
-            ", R\u00B2 = ", round(test("rsq_trad"), 2),
+            ", ", metric_label("rsq_trad"), " = ", round(test("rsq_trad"), 2),
             ", RMSE = ", round(test("rmse"), 3), "\n"
           ))
 
