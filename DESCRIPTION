@@ -110,6 +110,7 @@ Collate:
     'pipeline-spectra.R'
     'pipeline-standardize.R'
     'select-library.R'
+    'select-options.R'
     'select-cache.R'
     'select-reconcile.R'
     'select-space.R'
