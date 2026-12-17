@@ -16,8 +16,8 @@
 #' depths, plus one row from another dataset, one from another instrument and
 #' one with a missing absorbance, which the recipe must drop. With
 #' `extras = FALSE`, `n_kssl` clean KSSL rows, all topsoil, for tests that
-#' need a pool large enough to draw from. The grid is 600 to 700 cm-1 at
-#' 2 cm-1.
+#' need a pool large enough to draw from, at the upper depths `depth` gives
+#' them. The grid is 600 to 700 cm-1 at 2 cm-1.
 #'
 #' The site table carries the source of every registered site column
 #' (`mini_site()`), with empty text and missing values among them, and one
@@ -32,10 +32,12 @@
 #' @param n_kssl [Integer.] KSSL rows when `extras = FALSE`. Default: `60`.
 #' @param name [Character.] The entry's name. Default: `"mini"`.
 #' @param carbon [Logical.] Add total carbon and carbonate. Default: `FALSE`.
+#' @param depth [Numeric.] The upper depths of the rows when
+#'   `extras = FALSE`, recycled over them. Default: `0`, all topsoil.
 #' @return [List.] A registry entry named `name`, version `"v0"`.
 #' @noRd
 make_mini_ossl <- function(dir, seed = 1, extras = TRUE, n_kssl = 60L, name = "mini",
-                           carbon = FALSE) {
+                           carbon = FALSE, depth = 0) {
 
   set.seed(seed)
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
@@ -67,7 +69,6 @@ make_mini_ossl <- function(dir, seed = 1, extras = TRUE, n_kssl = 60L, name = "m
     instrument <- "Bruker Vertex 70 with HTS-XT accessory"
     clay       <- stats::runif(n, 5, 50)
     oc         <- stats::runif(n, 0.2, 4)
-    depth      <- 0
 
   }
 
@@ -184,5 +185,44 @@ local_mini_registry <- function(entry, env = parent.frame()) {
   local_mocked_bindings(library_registry = function() stats::setNames(list(entry), entry$name),
                         .env = env)
   cache
+
+}
+
+
+## ---------------------------------------------------------------------------
+## local_mini_kssl() — the miniature registered as "kssl", built, with targets
+## ---------------------------------------------------------------------------
+
+#' The miniature registered as `"kssl"`, so `kssl()` names it, built in a
+#' temporary cache, with targets on its grid
+#'
+#' @description
+#' Sixty KSSL rows with total carbon and carbonate (`carbon = TRUE`) at upper
+#' depths of 0, 10 and 40 cm, so two thirds are topsoil. The targets are
+#' five pool rows with a little noise, renamed; the tests read the pool by
+#' `sample_id`, never by position.
+#'
+#' @param env The frame the registry, the cache and the options are local to.
+#' @return [List.] `cache`, the cache directory; `pool`, the built library
+#'   as `resolve_source()` gives it; `targets`, a `horizons_data`.
+#' @noRd
+local_mini_kssl <- function(env = parent.frame()) {
+
+  entry <- make_mini_ossl(withr::local_tempdir(.local_envir = env), seed = 3, extras = FALSE,
+                          n_kssl = 60L, name = "kssl", carbon = TRUE, depth = c(0, 10, 40))
+  cache <- local_mini_registry(entry, env = env)
+  withr::local_options(horizons.library_download = TRUE, .local_envir = env)
+
+  pool <- suppressMessages(resolve_source("kssl", verbose = FALSE))$pool
+
+  withr::local_seed(11)
+
+  a    <- pool$data$analysis
+  wn   <- grep("^wn_", names(a), value = TRUE)
+  rows <- a[1:5, c("sample_id", wn)]
+  rows[wn] <- rows[wn] + matrix(stats::rnorm(5 * length(wn), sd = 0.002), 5)
+  rows$sample_id <- paste0("T", 1:5)
+
+  list(cache = cache, pool = pool, targets = spectra(rows, id_col = "sample_id"))
 
 }

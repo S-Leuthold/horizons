@@ -201,7 +201,7 @@ test_that("select_training() refuses a library it cannot resolve at its door, be
                         class = "horizons_library")
 
   cases <- list(
-    list(library = 42,                                  finding = "`library` must be a horizons_data, the name of a registered library (\"kssl\"), or a path to a library file, not a number"),
+    list(library = 42,                                  finding = "`library` must be a horizons_data, the name of a registered library (\"kssl\") or its options (`kssl()`), or a path to a library file, not a number"),
     list(library = c("kssl", "kssl"),                   finding = "`library` must be a single name or path, not a character vector"),
     list(library = NA_character_,                       finding = "`library` must be a single name or path"),
     list(library = "ksl",                               finding = "\"ksl\" is not a registered library (registered: \"kssl\"); for a library file, pass its path"),
@@ -227,6 +227,112 @@ test_that("select_training() refuses a library it cannot resolve at its door, be
   err <- tryCatch(select_training(fx$targets, ok, k = 5), error = function(e) e)
 
   expect_match(conditionMessage(err), "the targets were validated", fixed = TRUE)
+
+})
+
+
+test_that("the door refuses a registered library's options it would not have made, with the other findings, before anything is fetched", {
+
+  fx <- select_fixture(n_pool = 60)
+
+  ## Nothing past the door runs: not the targets' validation, not the
+  ## library's resolution
+  local_mocked_bindings(validate_select_input = function(...) stop("the targets were validated"),
+                        resolve_registered    = function(...) stop("the library was resolved"))
+
+  edited <- kssl(oc < 7)
+  edited$filters <- c(edited$filters, list(quote(nchar(project) > 3)))
+
+  unknown <- kssl()
+  unknown$name <- "ossl"
+
+  cases <- list(
+    list(library = edited,  finding = "In `nchar(project) > 3`, `nchar(project)` uses `nchar()`, which a filter can't"),
+    list(library = unknown, finding = "holds options for \"ossl\", which is not a registered library")
+  )
+
+  for (case in cases) {
+
+    err <- expect_error(select_training(fx$targets, case$library, k = 0),
+                        class = "horizons_error_input", inherit = FALSE)
+
+    ## One refusal with k's finding beside the options'
+    expect_length(err$findings, 2L)
+    expect_match(err$findings[1], "`k` must be a positive integer", fixed = TRUE)
+    expect_match(err$findings[2], case$finding, fixed = TRUE, info = case$finding)
+    expect_identical(rlang::call_name(err$call), "select_training")
+
+  }
+
+  ## Options as kssl() makes them pass the door, on to the targets'
+  ## validation, as "kssl" does
+  for (library in list(kssl(oc < 7, missing_carbonate = "zero"), "kssl")) {
+
+    err <- tryCatch(select_training(fx$targets, library, k = 5), error = function(e) e)
+    expect_match(conditionMessage(err), "the targets were validated", fixed = TRUE)
+
+  }
+
+})
+
+
+test_that("the checks made against a registered library before it is fetched read its options' name", {
+
+  fx <- select_fixture(n_pool = 60)
+  local_mocked_bindings(resolve_registered = function(...) stop("the library was resolved"))
+
+  ## A property the map lacks, and a window too narrow for the library's
+  ## grid, are refused for kssl() as for "kssl", before the library resolves
+  for (library in list(kssl(oc < 7), "kssl")) {
+
+    expect_error(select_training(fx$targets, library, k = 5, properties = "nope"),
+                 "the kssl library's properties", fixed = TRUE, class = "horizons_error_input")
+    expect_error(select_training(fx$targets, library, k = 5, window = 4, poly = 4),
+                 "the kssl library's", fixed = TRUE, class = "horizons_error_input")
+
+  }
+
+})
+
+
+test_that("the record says what restricted the draw, under every form of library", {
+
+  ## An object library: no options, every row eligible, no rule
+  fx  <- select_fixture()
+  out <- suppressWarnings(quiet_select(fx, k = 5))
+  n   <- nrow(fx$pool$data$analysis)
+
+  expect_null(out$selection$library$options)
+  expect_null(out$selection$library$n_filled)
+  expect_true(all(c("options", "n_filled") %in% names(out$selection$library)))
+  expect_identical(out$selection$eligible$n_library, n)
+  expect_identical(out$selection$eligible$n_eligible, n)
+  expect_identical(out$selection$eligible$rules,
+                   tibble::tibble(source = character(), rule = character(), n_pass = integer()))
+
+  ## Depth is a rule of its own, and depth's record keeps its own count
+  deep <- fx
+  upper <- rep(c(0, 15, 60), length.out = n)
+  deep$pool$data$analysis$upper_depth_cm <- upper
+  deep$pool$data$role_map <- rbind(deep$pool$data$role_map,
+                                   tibble::tibble(variable = "upper_depth_cm", role = "meta"))
+
+  top <- suppressWarnings(quiet_select(deep, k = 5))
+
+  expect_identical(top$selection$eligible$rules,
+                   tibble::tibble(source = "depth", rule = "upper_depth_cm < 30", n_pass = sum(upper < 30)))
+  expect_identical(top$selection$eligible$n_eligible, sum(upper < 30))
+  expect_identical(top$selection$depth$n_eligible, sum(upper < 30))
+
+  ## A library file: no options either
+  path <- withr::local_tempfile(fileext = ".qs2")
+  qs2::qs_save(fx$pool, path)
+  from_file <- suppressWarnings(select_training(fx$targets, path, k = 5))
+
+  expect_identical(from_file$selection$library$form, "path")
+  expect_null(from_file$selection$library$options)
+  expect_null(from_file$selection$library$n_filled)
+  expect_identical(from_file$selection$eligible, out$selection$eligible)
 
 })
 
@@ -3123,6 +3229,42 @@ test_that("select_training() draws in a process of its own what it draws in this
                    vapply(here$warnings, conditionMessage, character(1)))
   expect_true(there$value$selection$settings$control$isolate)
   expect_false(here$value$selection$settings$control$isolate)
+
+})
+
+test_that("a registered library's options draw in a process of its own what they draw in this session", {
+
+  skip_unless_slow_tier()
+  skip_on_cran()
+  skip_if_dev_package()
+
+  ## The miniature registered as "kssl" and built here; the process is sent
+  ## its registry entry and reads the same cache
+  m <- local_mini_kssl()
+
+  draw <- function(isolate) {
+    suppressWarnings(select_training(m$targets, kssl(master_horizon == "A", missing_carbonate = "zero"),
+                                     k = 5L, seed = 7L, control = control_horizons(isolate = isolate)))
+  }
+
+  there <- with_deadline(draw(TRUE), 60)
+  here  <- draw(FALSE)
+
+  same <- function(x) {
+    x$selection$timestamp <- NULL
+    x$selection$settings$control$isolate <- NULL
+    x$log <- without_draw_note(x$log)
+    x$log$time <- NULL
+    x
+  }
+
+  expect_identical(same(there), same(here))
+  expect_true(there$selection$settings$control$isolate)
+
+  ## The options were applied there: the filter's rows and the filled zeros
+  expect_true(all(there$data$analysis$master_horizon == "A"))
+  expect_gt(there$selection$library$n_filled, 0L)
+  expect_identical(there$selection$eligible$rules$rule, c("upper_depth_cm < 30", "master_horizon == \"A\""))
 
 })
 

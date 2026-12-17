@@ -1461,3 +1461,280 @@ test_that("the window's point count does not flip with floating-point noise at a
   expect_identical(window_to_points(40, 8), window_to_points(40, 8 - 1e-12))
 
 })
+
+
+## ---------------------------------------------------------------------------
+## Options on a registered library: kssl()
+## ---------------------------------------------------------------------------
+## The miniature registered as "kssl" (local_mini_kssl()), so kssl() names
+## it. The pool is read by sample_id, never by position.
+
+#' A draw from the miniature, k = 5, its warnings muffled
+#' @noRd
+draw_kssl <- function(m, library, ...) {
+  suppressWarnings(select_training(m$targets, library, k = 5L, ...))
+}
+
+#' Which of the pool's ids a condition on its columns keeps, NA dropped
+#' @noRd
+ids_where <- function(pool, keep) {
+  a <- pool$data$analysis
+  a$sample_id[!is.na(keep) & keep]
+}
+
+test_that("a filter's rows are never drawn, under every scope, and global returns the rows that pass", {
+
+  m    <- local_mini_kssl()
+  a    <- m$pool$data$analysis
+  pass <- ids_where(m$pool, a$master_horizon == "A")
+
+  ## Some rows fail, and some of those for a missing value
+  expect_lt(length(pass), nrow(a))
+  expect_true(anyNA(a$master_horizon))
+
+  for (scope in c("batch", "cluster", "sample", "global")) {
+
+    out <- draw_kssl(m, kssl(master_horizon == "A"), scope = scope, depth = "all")
+
+    expect_true(all(out$data$analysis$sample_id %in% pass), info = scope)
+    expect_true(all(out$selection$membership$pool_id %in% pass), info = scope)
+    expect_identical(out$selection$eligible$n_eligible, length(pass), info = scope)
+
+  }
+
+  expect_setequal(out$data$analysis$sample_id, pass)
+
+})
+
+test_that("a filter leaves the similarity space and its cache as an unfiltered draw has them", {
+
+  m <- local_mini_kssl()
+
+  plain    <- draw_kssl(m, "kssl", properties = "clay")
+  filtered <- draw_kssl(m, kssl(master_horizon == "A"), properties = "clay")
+
+  ## The same cached space, read from the one file the build wrote
+  expect_true(filtered$selection$search$cache$hit)
+  expect_identical(filtered$selection$search$cache$key, plain$selection$search$cache$key)
+  expect_identical(filtered$selection$search$cache$path, plain$selection$search$cache$path)
+  expect_length(list.files(m$cache, pattern = "\\.space-", all.files = TRUE), 1L)
+  expect_identical(filtered$selection$settings$ncomp_retained, plain$selection$settings$ncomp_retained)
+
+  ## A row both drew is as far from its target in either: one space
+  both <- merge(plain$selection$membership, filtered$selection$membership,
+                by = c("target_id", "property", "pool_id"))
+  expect_gt(nrow(both), 0L)
+  expect_equal(both$distance.x, both$distance.y, tolerance = 1e-12)
+
+})
+
+test_that("a filter and depth combine, and a filter on upper_depth_cm under depth = 'all' draws what topsoil does", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  top <- !is.na(a$upper_depth_cm) & a$upper_depth_cm < 30
+  isA <- !is.na(a$master_horizon) & a$master_horizon == "A"
+
+  out <- draw_kssl(m, kssl(master_horizon == "A"), properties = "clay", scope = "global")
+
+  expect_setequal(out$data$analysis$sample_id, a$sample_id[top & isA])
+  expect_identical(out$selection$depth$n_eligible, sum(top))
+  expect_identical(out$selection$eligible$n_library, nrow(a))
+  expect_identical(out$selection$eligible$n_eligible, sum(top & isA))
+  expect_identical(out$selection$eligible$rules,
+                   tibble::tibble(source = c("depth", "filter"),
+                                  rule   = c("upper_depth_cm < 30", "master_horizon == \"A\""),
+                                  n_pass = c(sum(top), sum(isA))))
+
+  ## The filter saying what depth says draws what depth draws
+  by_filter <- draw_kssl(m, kssl(upper_depth_cm < 30), depth = "all")
+  by_depth  <- draw_kssl(m, "kssl")
+
+  expect_identical(by_filter$data, by_depth$data)
+  for (part in c("membership", "groups", "pool_sizes", "target_distances", "exclusions", "resemblance")) {
+    expect_identical(by_filter$selection[[part]], by_depth$selection[[part]], info = part)
+  }
+  expect_identical(by_filter$selection$eligible$n_eligible, by_depth$selection$eligible$n_eligible)
+
+})
+
+test_that("a row where a filtered column is missing is not drawn, and is.na() keeps it", {
+
+  m   <- local_mini_kssl()
+  lat <- m$pool$data$analysis$latitude
+
+  expect_true(anyNA(lat))
+
+  north <- draw_kssl(m, kssl(latitude > 40), depth = "all", scope = "global")
+  or_na <- draw_kssl(m, kssl(is.na(latitude) | latitude > 41), depth = "all", scope = "global")
+
+  expect_setequal(north$data$analysis$sample_id, ids_where(m$pool, lat > 40))
+  expect_setequal(or_na$data$analysis$sample_id, ids_where(m$pool, is.na(lat) | lat > 41))
+  expect_true(all(is.na(or_na$data$analysis$latitude) | or_na$data$analysis$latitude > 41))
+
+})
+
+test_that("kssl() with no options returns what \"kssl\" returns, record and all", {
+
+  m <- local_mini_kssl()
+
+  by_name    <- draw_kssl(m, "kssl")
+  by_options <- draw_kssl(m, kssl())
+
+  same <- function(x) {
+    x$selection$timestamp <- NULL
+    x$log$time <- NULL
+    x
+  }
+
+  expect_identical(same(by_options), same(by_name))
+
+  ## The record says what was asked of the library: nothing
+  expect_identical(by_name$selection$library$options, list(filters = list(), missing_carbonate = "na"))
+  expect_identical(by_name$selection$library$n_filled, 0L)
+  expect_identical(by_name$selection$library$form, "registered")
+
+})
+
+test_that("the training set carries every site column the library holds, as meta", {
+
+  m    <- local_mini_kssl()
+  out  <- draw_kssl(m, kssl(master_horizon == "A"))
+  cols <- library_columns(library_registry()$kssl)
+  site <- cols$column[cols$kind == "site"]
+
+  ## The miniature's site table holds every registered site column
+  expect_true(all(site %in% names(m$pool$data$analysis)))
+
+  expect_true(all(site %in% names(out$data$analysis)))
+  expect_setequal(out$data$role_map$variable[out$data$role_map$variable %in% site], site)
+  expect_true(all(out$data$role_map$role[out$data$role_map$variable %in% site] == "meta"))
+
+  ## Each drawn row's values are its own row's in the library
+  at <- match(out$data$analysis$sample_id, m$pool$data$analysis$sample_id)
+  for (col in site) {
+    expect_identical(out$data$analysis[[col]], m$pool$data$analysis[[col]][at], info = col)
+  }
+
+})
+
+test_that("the carbonate convention lets a draw for carbonate reach the rows it fills, which hold its zeros", {
+
+  m <- local_mini_kssl()
+  a <- m$pool$data$analysis
+
+  filled   <- ids_where(m$pool, is.na(a$carbonate) & !is.na(a$total_carbon) & !is.na(a$oc))
+  measured <- ids_where(m$pool, !is.na(a$carbonate))
+  neither  <- setdiff(a$sample_id, c(filled, measured))
+
+  ## The miniature has rows of all three kinds
+  expect_gt(length(filled), 0L)
+  expect_gt(length(neither), 0L)
+
+  off <- draw_kssl(m, kssl(), properties = "carbonate", depth = "all", scope = "global")
+  on  <- draw_kssl(m, kssl(missing_carbonate = "zero"), properties = "carbonate", depth = "all", scope = "global")
+
+  ## Off, the library as published
+  expect_identical(off$selection$pool_sizes$available, length(measured))
+  expect_identical(off$selection$library$n_filled, 0L)
+  expect_false(any(grepl("missing_carbonate", off$log$message, fixed = TRUE)))
+
+  ## On: the filled rows join the draw, at 0; the measured keep their
+  ## values; the rest stay missing
+  expect_identical(on$selection$pool_sizes$available, length(measured) + length(filled))
+  expect_identical(on$selection$library$n_filled, length(filled))
+  expect_identical(on$selection$library$options$missing_carbonate, "zero")
+
+  got <- stats::setNames(on$data$analysis$carbonate, on$data$analysis$sample_id)
+  expect_true(all(got[filled] == 0))
+  expect_identical(unname(got[measured]), a$carbonate[match(measured, a$sample_id)])
+  expect_true(all(is.na(got[neither])))
+
+  ## One note, with the count
+  note <- on$log$message[grepl("missing_carbonate", on$log$message, fixed = TRUE)]
+  expect_length(note, 1L)
+  expect_match(note, paste0("set a missing carbonate to 0 on ", length(filled), " rows"), fixed = TRUE)
+
+  ## A batch draw for carbonate reaches the filled rows too
+  batch <- draw_kssl(m, kssl(missing_carbonate = "zero"), properties = "carbonate", depth = "all")
+  expect_true(any(batch$data$analysis$sample_id %in% filled))
+
+})
+
+test_that("the filters read the carbonate the convention filled", {
+
+  m <- local_mini_kssl()
+  a <- m$pool$data$analysis
+
+  filled <- ids_where(m$pool, is.na(a$carbonate) & !is.na(a$total_carbon) & !is.na(a$oc))
+  low    <- ids_where(m$pool, a$carbonate < 1)
+
+  out <- draw_kssl(m, kssl(carbonate < 1, missing_carbonate = "zero"), properties = "clay",
+                   depth = "all", scope = "global")
+
+  expect_setequal(out$data$analysis$sample_id, c(filled, low))
+
+})
+
+test_that("a named property with too few eligible rows is refused naming the filters, and skipped when not named", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  el  <- !is.na(a$upper_depth_cm) & a$upper_depth_cm < 30 & !is.na(a$master_horizon) & a$master_horizon == "A"
+  top <- sum(!is.na(a$upper_depth_cm) & a$upper_depth_cm < 30)
+  isA <- sum(!is.na(a$master_horizon) & a$master_horizon == "A")
+
+  hint <- sprintf(paste0("%d of the library's %d rows are eligible under `depth = \"topsoil\"` (upper depth < 30 cm) ",
+                         "and `kssl()`'s filter `master_horizon == \"A\"` (each alone: topsoil %d rows, ",
+                         "`master_horizon == \"A\"` %d). `depth = \"all\"` draws from every depth, and fewer or ",
+                         "looser filters draw from more."),
+                  sum(el), nrow(a), top, isA)
+
+  err <- expect_error(select_training(m$targets, kssl(master_horizon == "A"), k = sum(el) + 1L, properties = "clay"),
+                      class = "horizons_error_input")
+  expect_match(gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))), hint, fixed = TRUE)
+
+  ## Not named: a property short of k under the filter is skipped with the
+  ## same hint, and the others drawn
+  n_carb <- sum(el & !is.na(a$carbonate))
+  expect_lt(n_carb, sum(el))
+
+  run <- collect_warnings(select_training(m$targets, kssl(master_horizon == "A"), k = n_carb + 1L),
+                          class = "horizons_warning_skipped")
+  skipped <- Filter(function(w) "carbonate" %in% w$log$ids[[1]], run$warnings)
+
+  expect_length(skipped, 1L)
+  expect_match(gsub("\\s+", " ", cli::ansi_strip(conditionMessage(skipped[[1]]))), hint, fixed = TRUE)
+  expect_true("clay" %in% run$value$selection$settings$properties)
+  expect_false("carbonate" %in% run$value$selection$settings$properties)
+
+})
+
+test_that("the tree says what the options did: the filters with the rows eligible, and the rows the convention filled", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  top <- !is.na(a$upper_depth_cm) & a$upper_depth_cm < 30
+  isA <- !is.na(a$master_horizon) & a$master_horizon == "A"
+  n   <- sum(is.na(a$carbonate) & !is.na(a$total_carbon) & !is.na(a$oc))
+
+  printed <- capture.output(suppressWarnings(
+    select_training(m$targets, kssl(master_horizon == "A", missing_carbonate = "zero"), k = 5L,
+                    properties = "clay", control = control_horizons(verbose = TRUE))
+  ))
+
+  ## Depth's line keeps depth's own count; the filters' line counts both
+  expect_true(any(grepl(sprintf("Depth: topsoil (upper depth < 30 cm), %d of %d rows eligible", sum(top), nrow(a)),
+                        printed, fixed = TRUE)))
+  expect_true(any(grepl(sprintf("Filters: master_horizon == \"A\"; %d of %d rows eligible with depth", sum(top & isA), nrow(a)),
+                        printed, fixed = TRUE)))
+  expect_true(any(grepl(sprintf("Carbonate: %d missing values set to 0", n), printed, fixed = TRUE)))
+
+  ## Neither line without options
+  plain <- capture.output(suppressWarnings(
+    select_training(m$targets, "kssl", k = 5L, properties = "clay", control = control_horizons(verbose = TRUE))
+  ))
+
+  expect_false(any(grepl("Filters:|Carbonate:", plain)))
+
+})
