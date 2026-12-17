@@ -167,6 +167,8 @@ test_that("the download notice is one text: the tree says what the question says
 
     expect_identical(words(tree), asked)
     expect_match(asked, if (rebuild) "was built by an earlier version of horizons" else "is not cached yet", fixed = TRUE)
+    ## A rebuild says what the build changed; a first use has nothing to compare
+    expect_identical(grepl(entry$build_note, asked, fixed = TRUE), rebuild)
     expect_match(asked, paste0(entry$credit, " Please cite: ", entry$citation), fixed = TRUE)
 
   }
@@ -425,14 +427,14 @@ test_that("a cached library from another build is built again, after asking why,
   first <- suppressMessages(resolve_source("mini", verbose = FALSE))
   path  <- library_cache_path(entry)
 
-  expect_identical(first$record$build, 2L)
+  expect_identical(first$record$build, 3L)
   expect_identical(nrow(first$pool$data$analysis), 8L)
 
   ## The issue's case: a release whose recipe keeps two rows, under the same
   ## name and version, and a raised build. The entry names its recipe, so
   ## the recipe it names is replaced
   newer       <- entry
-  newer$build <- 3L
+  newer$build <- 4L
   real_build  <- build_ossl_library
   local_mocked_bindings(
     library_registry   = function() list(mini = newer),
@@ -451,8 +453,8 @@ test_that("a cached library from another build is built again, after asking why,
   )
 
   expect_identical(nrow(rebuilt$pool$data$analysis), 2L)
-  expect_identical(rebuilt$record$build, 3L)
-  expect_identical(qs2::qs_read(path)$record$build, 3L)
+  expect_identical(rebuilt$record$build, 4L)
+  expect_identical(qs2::qs_read(path)$record$build, 4L)
   expect_match(log_rows(collector)$message, "was built by an earlier version of horizons, so it was rebuilt", fixed = TRUE)
 
   ## A library cached before builds were recorded has none, and is built
@@ -467,7 +469,7 @@ test_that("a cached library from another build is built again, after asking why,
 
   withr::local_options(horizons.library_download = TRUE)
   again <- suppressMessages(resolve_source("mini", verbose = FALSE))
-  expect_identical(again$record$build, 3L)
+  expect_identical(again$record$build, 4L)
 
   ## And the next draw reads the current build, without building
   local_mocked_bindings(download_sources = function(...) stop("downloaded again"))
@@ -609,6 +611,289 @@ test_that("the recipe maps every registered property from its own column, decomp
   ## files must not consume them
   expect_true(all(file.exists(sub("\\.gz$", "", rel$raw))))
   expect_identical(tools::md5sum(rel$raw), md5)
+
+})
+
+
+## ---------------------------------------------------------------------------
+## The site columns
+## ---------------------------------------------------------------------------
+
+test_that("the build's ids, spectra, upper depth and responses are the fixture's, with the site columns beside them", {
+
+  dir   <- withr::local_tempdir()
+  entry <- make_mini_ossl(dir)
+  local_mini_registry(entry)
+  withr::local_options(horizons.library_download = TRUE)
+
+  a <- suppressMessages(resolve_source("mini", verbose = FALSE))$pool$data$analysis
+
+  ## The fixture's tables as written, read back as the build reads them
+  read <- function(table) as.data.frame(data.table::fread(file.path(dir, paste0(table, ".csv.gz"))))
+  mir  <- read("mir")
+  lab  <- read("lab")
+  site <- read("site")
+
+  ## The rows the recipe keeps (KSSL, the Vertex 70, a complete spectrum), in
+  ## radix order of their ids
+  kept <- mir$id.layer_uuid_txt[mir$dataset.code_ascii_txt == "KSSL.SSL" &
+                                  mir$scan.mir.model.name_utf8_txt == "Bruker Vertex 70 with HTS-XT accessory" &
+                                  stats::complete.cases(mir)]
+  expect_identical(a$sample_id, sort(kept, method = "radix"))
+
+  wn   <- as.integer(sub("^wn_", "", grep("^wn_", names(a), value = TRUE)))
+  spec <- as.matrix(mir[match(a$sample_id, mir$id.layer_uuid_txt), sprintf("scan_mir.%d_abs", wn)])
+  expect_identical(unname(as.matrix(a[, paste0("wn_", wn)])), unname(spec))
+
+  expect_identical(a$upper_depth_cm,
+                   as.numeric(site$layer.upper.depth_usda_cm[match(a$sample_id, site$id.layer_uuid_txt)]))
+  expect_identical(a$clay, lab$clay.tot_usda.a334_w.pct[match(a$sample_id, lab$id.layer_uuid_txt)])
+  expect_identical(a$oc, lab$oc_usda.c729_w.pct[match(a$sample_id, lab$id.layer_uuid_txt)])
+
+  ## The site columns sit between the id and the spectra, in the registry's
+  ## order, and nothing the registry does not name is kept
+  expect_identical(names(a)[!grepl("^wn_", names(a))],
+                   c("sample_id", entry$site$column, "clay", "oc"))
+
+})
+
+test_that("the recipe keeps every registered site column as meta, in its type, with empty text missing", {
+
+  dir   <- withr::local_tempdir()
+  entry <- make_mini_ossl(dir)
+  local_mini_registry(entry)
+  withr::local_options(horizons.library_download = TRUE)
+
+  pool <- suppressMessages(resolve_source("mini", verbose = FALSE))$pool
+  a    <- pool$data$analysis
+  rm   <- pool$data$role_map
+  st   <- entry$site
+
+  expect_identical(rm$role[match(st$column, rm$variable)], rep("meta", nrow(st)))
+
+  for (i in seq_len(nrow(st))) {
+
+    expect_type(a[[st$column[i]]], c(numeric = "double", integer = "integer", character = "character")[[st$type[i]]])
+
+  }
+
+  ## The fixture's site table, row for row with the library: its numbers as
+  ## fread() parses them, its text as written
+  path <- file.path(dir, "site.csv.gz")
+  n    <- as.data.frame(data.table::fread(path))
+  n    <- n[match(a$sample_id, n$id.layer_uuid_txt), ]
+  site <- utils::read.csv(gzfile(path), colClasses = "character", check.names = FALSE)
+  s    <- site[match(a$sample_id, site$id.layer_uuid_txt), ]
+  txt  <- function(x) ifelse(nzchar(x), x, NA_character_)
+  look <- function(x, map) unname(map[match(x, names(map))])
+
+  expect_identical(a$lower_depth_cm,   as.numeric(n$layer.lower.depth_usda_cm))
+  expect_identical(a$longitude,        as.numeric(n$longitude.point_wgs84_dd))
+  expect_identical(a$latitude,         as.numeric(n$latitude.point_wgs84_dd))
+  expect_identical(a$county_longitude, as.numeric(n$longitude.county_wgs84_dd))
+  expect_identical(a$county_latitude,  as.numeric(n$latitude.county_wgs84_dd))
+  expect_identical(a$project,          txt(s$id.project_ascii_txt))
+  expect_identical(a$layer_id,         s$id.layer_local_c)
+  expect_true(anyNA(a$lower_depth_cm))
+  expect_true(anyNA(a$longitude))
+
+  ## Identifiers are text as published, leading zeros kept
+  expect_identical(a$site_id, s$id.dataset.site_ascii_txt)
+  expect_true("0421" %in% a$site_id)
+
+  ## The year of the begin date
+  expect_identical(a$observation_year, as.integer(substr(s$observation.date.begin_iso.8601_yyyy.mm.dd, 1, 4)))
+
+  ## The categories read from the text; empty text and text no rule reads
+  ## are missing
+  expect_identical(a$soil_order, look(s$pedon.taxa_usda_txt, c(
+    "Fine-loamy, mixed, superactive, mesic Typic Argiustolls" = "Mollisols",
+    "Mixed, thermic Lamellic Ustipsamment"                    = "Entisols",
+    "Very-fine, kaolinitic, isohyperthermic Typic Hapludox"   = "Oxisols")))
+  expect_identical(a$great_group, look(s$pedon.taxa_usda_txt, c(
+    "Fine-loamy, mixed, superactive, mesic Typic Argiustolls" = "Argiustolls",
+    "Mixed, thermic Lamellic Ustipsamment"                    = "Ustipsamments",
+    "Very-fine, kaolinitic, isohyperthermic Typic Hapludox"   = "Hapludox")))
+  expect_identical(a$master_horizon, look(s$horizon.designation_usda_txt, c(
+    A = "A", Ap = "A", "2Bt1" = "B", AB = "A", Oi = "O", Bw = "B")))
+  expect_identical(a$texture_class, look(s$layer.texture_usda_txt, c(
+    "Silt loam" = "silt loam", "Gravelly Sandy clay loam" = "sandy clay loam",
+    "Very fine sandy loam" = "sandy loam", Clay = "clay")))
+
+  ## The fixture holds each kind of text the rules leave missing
+  expect_true(all(c("", "Coarse-silty, mixed, mesic") %in% s$pedon.taxa_usda_txt))
+  expect_true(all(c("", "control sect") %in% s$horizon.designation_usda_txt))
+  expect_true(all(c("", "Muck") %in% s$layer.texture_usda_txt))
+
+})
+
+test_that("a site column the release lacks is left out of the build, as a property the lab table lacks is", {
+
+  dropped <- c("layer.lower.depth_usda_cm", "pedon.taxa_usda_txt")
+  rel     <- mini_release_with(function(site) site[, !names(site) %in% dropped], table = "site")
+
+  a <- build_ossl_library(rel$raw, rel$entry, verbose = FALSE)$data$analysis
+
+  expect_false(any(c("lower_depth_cm", "soil_order", "great_group") %in% names(a)))
+  expect_true(all(setdiff(rel$entry$site$column, c("lower_depth_cm", "soil_order", "great_group")) %in% names(a)))
+
+  ## A site table holding only the ids builds a library with no site column,
+  ## so no depth to restrict by
+  rel <- mini_release_with(function(site) site["id.layer_uuid_txt"], table = "site")
+  a   <- build_ossl_library(rel$raw, rel$entry, verbose = FALSE)$data$analysis
+
+  expect_identical(names(a)[!grepl("^wn_", names(a))], c("sample_id", "clay", "oc"))
+  expect_identical(nrow(a), 8L)
+
+})
+
+test_that("the derived site columns read OSSL's text by the published rules", {
+
+  ## One great group of each order, in the classifications' forms: a family
+  ## and subgroup, a subgroup alone, plural or singular
+  tax <- c(
+    "Fine, mixed, active, mesic Typic Hapludalfs"             = "Alfisols|Hapludalfs",
+    "Ashy, glassy, frigid Typic Udivitrands"                  = "Andisols|Udivitrands",
+    "Loamy, mixed, superactive, thermic Typic Haplargids"     = "Aridisols|Haplargids",
+    "Loamy, mixed, hypergelic Typic Histoturbels"             = "Gelisols|Histoturbels",
+    "Mixed, thermic Lamellic Ustipsamment"                    = "Entisols|Ustipsamments",
+    "Fine-loamy, mixed, active, mesic Typic Dystrudepts"      = "Inceptisols|Dystrudepts",
+    "Euic, frigid Typic Haplosaprists"                        = "Histosols|Haplosaprists",
+    "Typic Argiustoll"                                        = "Mollisols|Argiustolls",
+    "Sandy, isotic, frigid Typic Haplorthods"                 = "Spodosols|Haplorthods",
+    "Very-fine, kaolinitic, isohyperthermic Typic Hapludox"   = "Oxisols|Hapludox",
+    "Fine, kaolinitic, thermic Typic Paleudults"              = "Ultisols|Paleudults",
+    "Fine, smectitic, thermic Typic Haplusterts"              = "Vertisols|Haplusterts",
+    ## No great group: a family alone
+    "Coarse-silty, mixed, mesic"                              = "NA|NA",
+    "Mixed"                                                   = "NA|NA"
+  )
+  want <- strsplit(unname(tax), "|", fixed = TRUE)
+  na   <- function(x) ifelse(x == "NA", NA_character_, x)
+
+  expect_identical(soil_order_of(names(tax)),  na(vapply(want, `[`, "", 1L)))
+  expect_identical(great_group_of(names(tax)), na(vapply(want, `[`, "", 2L)))
+  expect_identical(soil_order_of(NA_character_), NA_character_)
+  expect_identical(great_group_of(NA_character_), NA_character_)
+
+  ## The master horizon: discontinuity digits dropped, a transitional
+  ## horizon's first letter, anything else missing
+  hz <- c("2Bt" = "B", AB = "A", Ap = "A", Oi = "O", E = "E", Cr = "C", R = "R", "3Bk2" = "B",
+          "E/B" = "E", Ha = NA, "control sect" = NA)
+  expect_identical(master_horizon_of(names(hz)), unname(hz))
+  expect_identical(master_horizon_of(NA_character_), NA_character_)
+
+  ## The texture class: modifiers and sand sizes removed, then one of the
+  ## twelve; organic materials and bedrock have none
+  tx <- c("Silt loam" = "silt loam", "Gravelly Sandy clay loam" = "sandy clay loam",
+          "Very fine sandy loam" = "sandy loam", "Loamy fine sand" = "loamy sand",
+          "Extremely cobbly Loam" = "loam", "Ashy Silt loam" = "silt loam",
+          "Very gravelly Coarse sand" = "sand",
+          "Mucky peat" = NA, "Muck" = NA, "Bedrock" = NA, "Slightly decomposed plant material" = NA)
+  expect_identical(texture_class_of(names(tx)), unname(tx))
+  expect_identical(texture_class_of(tools::toTitleCase(TEXTURE_CLASSES)), TEXTURE_CLASSES)
+  expect_identical(texture_class_of(NA_character_), NA_character_)
+
+  ## The year of an ISO date written as text
+  expect_identical(year_of(c("2004-01-01", "2022-12-31", "not a date", NA)), c(2004L, 2022L, NA, NA))
+
+  ## Empty text is missing before any rule, and the type is the registry's
+  expect_identical(site_value(c("A", "", " "), "character", "master_horizon"), c("A", NA, NA))
+  expect_identical(site_value(c("KSSL: Sand Hills", ""), "character"), c("KSSL: Sand Hills", NA))
+  expect_identical(site_value(c(10L, NA), "numeric"), c(10, NA))
+  expect_identical(site_value(c("2004-01-01", ""), "integer", "year"), c(2004L, NA))
+  expect_error(site_value("A", "character", "horizon"), class = "horizons_error_internal")
+  expect_error(site_value("A", "logical"), class = "horizons_error_internal")
+
+})
+
+test_that("library_columns() names the id, the site columns and the properties with their types, from the entry alone", {
+
+  entry <- library_registry()$kssl
+  cols  <- library_columns(entry)
+
+  expect_named(cols, c("column", "type", "unit", "kind"))
+  expect_identical(cols$column, c("sample_id", entry$site$column, entry$properties$property))
+  expect_identical(cols$kind, c("id", rep("site", nrow(entry$site)), rep("property", nrow(entry$properties))))
+  expect_false(anyDuplicated(cols$column) > 0L)
+
+  expect_identical(entry$site$column, c(
+    "upper_depth_cm", "lower_depth_cm", "longitude", "latitude", "county_longitude",
+    "county_latitude", "soil_order", "great_group", "master_horizon", "texture_class",
+    "observation_year", "project", "site_id", "layer_id"))
+
+  type_of <- stats::setNames(cols$type, cols$column)
+  expect_identical(unname(type_of[c("sample_id", "soil_order", "great_group", "master_horizon",
+                                    "texture_class", "project", "site_id", "layer_id")]),
+                   rep("character", 8))
+  expect_identical(unname(type_of[c("upper_depth_cm", "lower_depth_cm", "longitude", "latitude",
+                                    "county_longitude", "county_latitude")]),
+                   rep("numeric", 6))
+  expect_identical(unname(type_of["observation_year"]), "integer")
+  expect_true(all(cols$type[cols$kind == "property"] == "numeric"))
+  expect_identical(cols$unit[cols$column %in% c("upper_depth_cm", "lower_depth_cm")], c("cm", "cm"))
+
+  ## The library built from an entry holds these columns, in these types,
+  ## besides its spectra: the miniature's lab table maps clay and oc
+  mini <- make_mini_ossl(withr::local_tempdir())
+  local_mini_registry(mini)
+  withr::local_options(horizons.library_download = TRUE)
+
+  a     <- suppressMessages(resolve_source("mini", verbose = FALSE))$pool$data$analysis
+  built <- names(a)[!grepl("^wn_", names(a))]
+  mc    <- library_columns(mini)
+
+  expect_identical(built, mc$column[mc$kind != "property" | mc$column %in% c("clay", "oc")])
+
+  for (col in built) {
+
+    expect_type(a[[col]], c(numeric = "double", integer = "integer", character = "character")[[type_of[[col]]]])
+
+  }
+
+})
+
+test_that("a library cached at build 2 is built again at build 3, and the question and the log say why", {
+
+  entry <- make_mini_ossl(withr::local_tempdir())
+  local_mini_registry(entry)
+  withr::local_options(horizons.library_download = TRUE)
+
+  expect_identical(library_registry()$mini$build, 3L)
+
+  suppressMessages(resolve_source("mini", verbose = FALSE))
+  path <- library_cache_path(entry)
+
+  as_build_2 <- function() {
+    lib <- qs2::qs_read(path)
+    lib$record$build <- 2L
+    qs2::qs_save(lib, path)
+  }
+
+  words <- function(s) trimws(gsub("\\s+", " ", gsub("[\u251C\u2500\u2502]", " ", paste(cli::ansi_strip(s), collapse = " "))))
+
+  ## Consented by the option: the tree says why, and so does the log
+  as_build_2()
+  collector <- log_open("select_training")
+  tree <- utils::capture.output(suppressMessages(
+    rebuilt <- resolve_source("mini", verbose = TRUE, collector = collector)
+  ))
+
+  expect_match(words(tree), paste("so it has to be built again.", entry$build_note), fixed = TRUE)
+  expect_match(log_rows(collector)$message, paste("so it was rebuilt.", entry$build_note), fixed = TRUE)
+  expect_identical(rebuilt$record$build, 3L)
+  expect_true("soil_order" %in% names(rebuilt$pool$data$analysis))
+
+  ## Asked in a session: the question says it before anything is downloaded
+  as_build_2()
+  withr::local_options(horizons.library_download = NULL)
+  local_mocked_bindings(askYesNo = function(...) FALSE, .package = "utils")
+
+  m <- expect_message(
+    expect_error(resolve_source("mini", ask = TRUE, verbose = FALSE), class = "horizons_error_consent"),
+    "has to be built again", fixed = TRUE)
+  expect_match(words(conditionMessage(m)), entry$build_note, fixed = TRUE)
+  expect_identical(qs2::qs_read(path)$record$build, 2L)
 
 })
 

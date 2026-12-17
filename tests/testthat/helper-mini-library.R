@@ -19,13 +19,23 @@
 #' need a pool large enough to draw from. The grid is 600 to 700 cm-1 at
 #' 2 cm-1.
 #'
+#' The site table carries the source of every registered site column
+#' (`mini_site()`), with empty text and missing values among them, and one
+#' column the registry does not name. With `carbon = TRUE` the lab table
+#' also carries total carbon and carbonate, in three patterns over the rows:
+#' carbonate measured; carbonate missing with total carbon and organic carbon
+#' both measured; and carbonate and total carbon both missing.
+#'
 #' @param dir [Character.] Directory to write the tables into.
 #' @param seed [Integer.] Default: `1`.
 #' @param extras [Logical.] Default: `TRUE`.
 #' @param n_kssl [Integer.] KSSL rows when `extras = FALSE`. Default: `60`.
-#' @return [List.] A registry entry named `"mini"`, version `"v0"`.
+#' @param name [Character.] The entry's name. Default: `"mini"`.
+#' @param carbon [Logical.] Add total carbon and carbonate. Default: `FALSE`.
+#' @return [List.] A registry entry named `name`, version `"v0"`.
 #' @noRd
-make_mini_ossl <- function(dir, seed = 1, extras = TRUE, n_kssl = 60L) {
+make_mini_ossl <- function(dir, seed = 1, extras = TRUE, n_kssl = 60L, name = "mini",
+                           carbon = FALSE) {
 
   set.seed(seed)
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
@@ -69,7 +79,21 @@ make_mini_ossl <- function(dir, seed = 1, extras = TRUE, n_kssl = 60L) {
   lab  <- data.frame(id.layer_uuid_txt = ids,
                      clay.tot_usda.a334_w.pct = clay,
                      oc_usda.c729_w.pct = oc)
-  site <- data.frame(id.layer_uuid_txt = ids, layer.upper.depth_usda_cm = depth)
+  site <- data.frame(id.layer_uuid_txt = ids, mini_site(n, depth),
+                     check.names = FALSE, stringsAsFactors = FALSE)
+
+  ## Total carbon is organic carbon plus carbonate's carbon (0.12 of it),
+  ## and organic carbon alone where carbonate was not measured
+  if (carbon) {
+
+    pattern   <- rep_len(c("measured", "missing", "missing", "unknown"), n)
+    carbonate <- ifelse(pattern == "measured", round(seq(0.5, 8, length.out = n), 2), NA_real_)
+
+    lab$c.tot_usda.a622_w.pct <- ifelse(pattern == "unknown", NA_real_,
+                                        oc + 0.12 * ifelse(is.na(carbonate), 0, carbonate))
+    lab$caco3_usda.a54_w.pct  <- carbonate
+
+  }
 
   paths <- c(mir  = file.path(dir, "mir.csv.gz"),
              lab  = file.path(dir, "lab.csv.gz"),
@@ -80,7 +104,7 @@ make_mini_ossl <- function(dir, seed = 1, extras = TRUE, n_kssl = 60L) {
   data.table::fwrite(site, paths[["site"]])
 
   entry <- library_registry()$kssl
-  entry$name    <- "mini"
+  entry$name    <- name
   entry$version <- "v0"
   entry$filters$wn_max <- 700L
   entry$sources <- data.frame(
@@ -97,18 +121,68 @@ make_mini_ossl <- function(dir, seed = 1, extras = TRUE, n_kssl = 60L) {
 }
 
 
+#' The miniature's site columns, by their OSSL names
+#'
+#' @description
+#' The source of every registered site column, in values OSSL's site table
+#' holds, recycled over `n` rows with no random draw, so the rest of the
+#' miniature is the same with or without them. Text includes empty strings
+#' and text the derived columns' rules cannot read; the coordinates, the
+#' lower depth and the ids include missing values or a leading zero. The
+#' country is a column the registry does not name.
+#'
+#' @param n [Integer.] Rows.
+#' @param depth [Numeric.] The upper depth of each row.
+#' @return [data.frame.] `n` rows.
+#' @noRd
+mini_site <- function(n, depth) {
+
+  depth <- rep_len(depth, n)
+  lower <- depth + 10
+  lower[seq_len(n) %% 4L == 3L] <- NA
+
+  data.frame(
+    layer.upper.depth_usda_cm  = depth,
+    layer.lower.depth_usda_cm  = lower,
+    longitude.point_wgs84_dd   = rep_len(c(-96.51, NA, -101.16, NA), n),
+    latitude.point_wgs84_dd    = rep_len(c(40.12, NA, 41.42, NA), n),
+    longitude.county_wgs84_dd  = rep_len(c(-96.43, -110.97, -101.06, NA), n),
+    latitude.county_wgs84_dd   = rep_len(c(40.25, 46.64, 41.57, NA), n),
+    pedon.taxa_usda_txt        = rep_len(c(
+      "Fine-loamy, mixed, superactive, mesic Typic Argiustolls",
+      "",
+      "Coarse-silty, mixed, mesic",
+      "Mixed, thermic Lamellic Ustipsamment",
+      "Very-fine, kaolinitic, isohyperthermic Typic Hapludox"
+    ), n),
+    horizon.designation_usda_txt = rep_len(c("A", "Ap", "2Bt1", "", "AB", "Oi", "control sect", "Bw"), n),
+    layer.texture_usda_txt     = rep_len(c("Silt loam", "Gravelly Sandy clay loam", "",
+                                           "Very fine sandy loam", "Muck", "Clay"), n),
+    observation.date.begin_iso.8601_yyyy.mm.dd = rep_len(c("2004-01-01", "2016-01-01", "2009-01-01"), n),
+    id.project_ascii_txt       = rep_len(c("KSSL: Sand Hills", "KSSL: Meagher Co, Montana"), n),
+    id.dataset.site_ascii_txt  = rep_len(c("0421", "0421", "6990", "6990", "8784"), n),
+    id.layer_local_c           = as.character(25000L + seq_len(n)),
+    location.country_iso.3166_txt = "USA",
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+
+}
+
+
 ## ---------------------------------------------------------------------------
 ## local_mini_registry() — point the registry and the cache at a tempdir
 ## ---------------------------------------------------------------------------
 
-#' Point the registry at `entry` and the cache at a temporary directory
+#' Point the registry at `entry`, under its name, and the cache at a
+#' temporary directory
 #' @return [Character.] The cache directory.
 #' @noRd
 local_mini_registry <- function(entry, env = parent.frame()) {
 
   cache <- withr::local_tempdir(.local_envir = env)
   withr::local_options(horizons.cache_dir = cache, .local_envir = env)
-  local_mocked_bindings(library_registry = function() list(mini = entry), .env = env)
+  local_mocked_bindings(library_registry = function() stats::setNames(list(entry), entry$name),
+                        .env = env)
   cache
 
 }

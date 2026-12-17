@@ -27,11 +27,14 @@
 #' function rather than a constant so tests can substitute a small registry.
 #'
 #' @return `list.` Named by library name. Each entry has `name`, `version`,
-#'   `title`, `build` (see the entry), `sources` (a data.frame of `table`, `file`, `url`, `bytes`,
-#'   `md5`), `filters`, `properties` (short name, source column, unit),
-#'   `license`, `short_cite`, `citation`, `credit`, and
-#'   `recipe`, the name of the horizons function that builds the library
-#'   from the verified source files.
+#'   `title`, `build` and `build_note` (see the entry), `sources` (a
+#'   data.frame of `table`, `file`, `url`, `bytes`, `md5`), `filters`,
+#'   `site` (a data.frame of `column`, `source`, `type`, `unit`, `label`,
+#'   `derive`: the site columns the build keeps), `properties` (short name,
+#'   source column, unit), `license`, `short_cite`, `citation`, `credit`,
+#'   and `recipe`, the name of the horizons function that builds the library
+#'   from the verified source files. [library_columns()] lists the columns of
+#'   the library an entry builds.
 #' @noRd
 library_registry <- function() {
 
@@ -50,9 +53,16 @@ library_registry <- function() {
 
       ## The build of the library this version of horizons makes, recorded
       ## on every built library. Raise it whenever build_ossl_library(), the
-      ## filters or the property map change what is built: a library cached
-      ## from another build is then rebuilt rather than read (#154).
-      build = 2L,
+      ## filters, the site table or the property map change what is built: a
+      ## library cached from another build is then rebuilt rather than read
+      ## (#154). `build_note` says what this build changed; the question
+      ## before a rebuild and the log's note after it give it as the reason.
+      build      = 3L,
+      build_note = paste(
+        "This build keeps OSSL's site columns: lower depth, coordinates, soil order and great group,",
+        "master horizon, texture class, year, project, and site and layer ids.",
+        "The library's similarity space is fitted again, once."
+      ),
 
       ## Sizes and MD5s as published, verified by HTTP HEAD on 2026-09-11.
       ## OSSL's KSSL MIR data is the laboratory's July 2022 snapshot.
@@ -78,7 +88,6 @@ library_registry <- function() {
         dataset_value    = "KSSL.SSL",
         instrument_col   = "scan.mir.model.name_utf8_txt",
         instrument_value = "Bruker Vertex 70 with HTS-XT accessory",
-        depth_col        = "layer.upper.depth_usda_cm",
         spectral_pattern = "^scan_mir\\.([0-9]+)_abs$",
         wn_min           = 600L,
         wn_max           = 4000L,
@@ -87,6 +96,49 @@ library_registry <- function() {
         ## download to refuse hull-corrected targets (#107), and the build
         ## standardizes with it, so the two cannot disagree.
         baseline         = FALSE
+      ),
+
+      ## Site column -> OSSL v1.2 soilsite L0 column, kept as `meta`. Values
+      ## are OSSL's, in the type given, with empty text missing; `derive`
+      ## names the rule of site_value() that reads a column from OSSL's text
+      ## (`NA`: the value as published). `upper_depth_cm` is what `depth`
+      ## restricts by. Left out as constant or empty over the library's rows:
+      ## country, layer sequence, point error, the open location code, the
+      ## end date (31 December of the begin date's year) and the dataset and
+      ## surveyor columns.
+
+      site = data.frame(
+        column = c("upper_depth_cm", "lower_depth_cm", "longitude", "latitude",
+                   "county_longitude", "county_latitude", "soil_order", "great_group",
+                   "master_horizon", "texture_class", "observation_year", "project",
+                   "site_id", "layer_id"),
+        source = c("layer.upper.depth_usda_cm", "layer.lower.depth_usda_cm",
+                   "longitude.point_wgs84_dd", "latitude.point_wgs84_dd",
+                   "longitude.county_wgs84_dd", "latitude.county_wgs84_dd",
+                   "pedon.taxa_usda_txt", "pedon.taxa_usda_txt",
+                   "horizon.designation_usda_txt", "layer.texture_usda_txt",
+                   "observation.date.begin_iso.8601_yyyy.mm.dd", "id.project_ascii_txt",
+                   "id.dataset.site_ascii_txt", "id.layer_local_c"),
+        type   = c(rep("numeric", 6), rep("character", 4), "integer", rep("character", 3)),
+        unit   = c("cm", "cm", rep("decimal degrees, WGS84", 4), rep(NA, 4), "year",
+                   rep(NA, 3)),
+        label  = c("Upper depth of the layer",
+                   "Lower depth of the layer",
+                   "Longitude of the sampling point",
+                   "Latitude of the sampling point",
+                   "Longitude of the county's centroid",
+                   "Latitude of the county's centroid",
+                   "Soil order (Soil Taxonomy), read from the pedon's classification",
+                   "Great group (Soil Taxonomy), read from the pedon's classification",
+                   "Master horizon, read from the horizon designation",
+                   "USDA texture class, read from the layer's texture",
+                   "Year of the observation",
+                   "KSSL project",
+                   "OSSL site identifier, shared by a pedon's layers",
+                   "KSSL layer number"),
+        derive = c(rep(NA, 6), "soil_order", "great_group", "master_horizon", "texture_class",
+                   "year", rep(NA, 3)),
+        stringsAsFactors = FALSE
       ),
 
       ## Short property name -> OSSL v1.2 soillab L1 column. Units are OSSL's
@@ -136,6 +188,37 @@ library_registry <- function() {
 
     )
 
+  )
+
+}
+
+
+#' The columns of a registered library, from its registry entry
+#'
+#' @description
+#' Every non-spectral column the library an entry builds can hold, known
+#' without building or loading it: the id, the site columns and the
+#' properties. A column the published release lacks is left out of the build
+#' (see [build_ossl_library()]), so a built library holds these or fewer.
+#'
+#' @param entry A registry entry.
+#'
+#' @return `data.frame` with one row per column: `column` (its name in the
+#'   library), `type` (`"character"`, `"numeric"` or `"integer"`), `unit`
+#'   (`NA` where it has none), and `kind` (`"id"`, `"site"` or
+#'   `"property"`), in that order of kind.
+#' @noRd
+library_columns <- function(entry) {
+
+  site  <- entry$site
+  props <- entry$properties
+
+  data.frame(
+    column = c("sample_id", site$column, props$property),
+    type   = c("character", site$type, rep("numeric", nrow(props))),
+    unit   = c(NA_character_, site$unit, props$unit),
+    kind   = c("id", rep("site", nrow(site)), rep("property", nrow(props))),
+    stringsAsFactors = FALSE
   )
 
 }
@@ -392,7 +475,10 @@ resolve_registered <- function(entry, ask = interactive(), verbose = TRUE,
 
     library_consent(entry, path, ask = ask, rebuild = TRUE, consent = consent, verbose = verbose, call = call)
 
-    log_note(collector, "The cached {.val {entry$name}} library at {.path {path}} was built by an earlier version of horizons, so it was rebuilt.")
+    log_note(collector, paste(c(
+      "The cached {.val {entry$name}} library at {.path {path}} was built by an earlier version of horizons, so it was rebuilt.",
+      if (!is.null(entry$build_note)) "{entry$build_note}"
+    ), collapse = " "))
 
   } else {
 
@@ -524,7 +610,7 @@ clear_stale_builds <- function(entry, dir, max_age_hours = 24) {
 #'
 #' @param rebuild `logical.` Whether a cached library from an earlier
 #'   build is being replaced, which the message says instead of "not cached
-#'   yet".
+#'   yet", followed by the entry's `build_note`.
 #' @param consent `character(1).` `"ask"` (the above), `"defer"` or
 #'   `"given"`.
 #' @param verbose `logical.` Print the notice as tree lines when the option
@@ -551,7 +637,8 @@ library_consent <- function(entry, path, ask = interactive(), rebuild = FALSE,
   mb     <- round(sum(entry$sources$bytes) / 1e6)
   notice <- c(
     if (rebuild) {
-      cli::format_inline("The cached {.val {entry$name}} library was built by an earlier version of horizons, so it has to be built again.")
+      paste(c(cli::format_inline("The cached {.val {entry$name}} library was built by an earlier version of horizons, so it has to be built again."),
+              entry$build_note), collapse = " ")
     } else {
       cli::format_inline("The {.val {entry$name}} library is not cached yet.")
     },
@@ -675,17 +762,19 @@ download_sources <- function(entry, dir, verbose = TRUE, call = rlang::caller_en
 #'
 #' @description
 #' The operational definition of an OSSL-derived library, with the
-#' surface-only filter removed: every depth is kept and the upper depth is
-#' carried as a `meta` column, `upper_depth_cm`, so the draw can restrict to
-#' topsoil. Rows are the entry's dataset and instrument with a complete
-#' spectrum on the entry's grid and a matching lab row.
+#' surface-only filter removed: every depth is kept, and the site columns of
+#' the entry's `site` table are carried as `meta` columns, among them
+#' `upper_depth_cm`, so the draw can restrict to topsoil. Rows are the
+#' entry's dataset and instrument with a complete spectrum on the entry's
+#' grid, a matching lab row and a matching site row.
 #'
 #' @param raw Named paths: `mir`, `lab`, `site`, already MD5-verified.
 #' @param entry A registry entry.
 #'
-#' @return `horizons_data` with `sample_id`, `upper_depth_cm` (meta), the
-#'   spectra on the entry's grid and one response per mapped property present
-#'   in the lab table.
+#' @return `horizons_data` with `sample_id`, one `meta` column per site
+#'   column whose source the site table holds ([site_value()]), the spectra
+#'   on the entry's grid and one response per mapped property present in the
+#'   lab table.
 #' @noRd
 build_ossl_library <- function(raw, entry, verbose = TRUE) {
 
@@ -699,14 +788,24 @@ build_ossl_library <- function(raw, entry, verbose = TRUE) {
 
   raw <- vapply(raw, decompress_gz, character(1))
 
-  ## Site: the upper depth of every layer ------------------------------------
+  ## Site: the registered site columns present in this release ---------------
 
   ## fread() for speed, then plain data.frames: the package is not
-  ## data.table-aware, so `[` must not be data.table's.
+  ## data.table-aware, so `[` must not be data.table's. Text is read as text,
+  ## so an identifier keeps its digits as published and a date is read by
+  ## site_value() rather than by fread().
 
-  site <- read_ossl_table(raw[["site"]], c(f$id_col, f$depth_col))
-  site <- site[!duplicated(site[[f$id_col]]), , drop = FALSE]
-  names(site) <- c("sample_id", "upper_depth_cm")
+  site_hdr <- names(data.table::fread(raw[["site"]], nrows = 0))
+  sc       <- entry$site[entry$site$source %in% site_hdr, , drop = FALSE]
+  text     <- unique(sc$source[sc$type == "character" | !is.na(sc$derive)])
+
+  site     <- read_ossl_table(raw[["site"]], unique(c(f$id_col, sc$source)), character = text)
+  site     <- site[!duplicated(site[[f$id_col]]), , drop = FALSE]
+  site_ids <- site[[f$id_col]]
+  site     <- stats::setNames(
+    lapply(seq_len(nrow(sc)), function(i) site_value(site[[sc$source[i]]], sc$type[i], sc$derive[i])),
+    sc$column
+  )
 
   ## MIR: check the grid on the header before reading the body ---------------
 
@@ -761,7 +860,7 @@ build_ossl_library <- function(raw, entry, verbose = TRUE) {
   ## In radix order, which no locale changes, so a library's rows are in the
   ## same order wherever it is built, as the record's id hashes sort
 
-  ids <- sort(Reduce(intersect, list(mir_ids, lab$sample_id, site$sample_id)), method = "radix")
+  ids <- sort(Reduce(intersect, list(mir_ids, lab$sample_id, site_ids)), method = "radix")
 
   ## The registry's filters select the rows the release it pins holds; an
   ## empty join would otherwise build a library of no rows.
@@ -776,8 +875,10 @@ build_ossl_library <- function(raw, entry, verbose = TRUE) {
   spec <- spec[at, , drop = FALSE]
   colnames(spec) <- paste0("wn_", wn)
 
-  df <- data.frame(sample_id      = ids,
-                   upper_depth_cm = site$upper_depth_cm[match(ids, site$sample_id)],
+  at_site <- match(ids, site_ids)
+
+  df <- data.frame(sample_id = ids,
+                   list2DF(lapply(site, `[`, at_site), nrow = length(ids)),
                    spec, check.names = FALSE, stringsAsFactors = FALSE)
   rm(spec)
 
@@ -804,10 +905,208 @@ build_ossl_library <- function(raw, entry, verbose = TRUE) {
 
 
 #' Read selected columns of an OSSL table as a plain data.frame
+#'
+#' @param cols [Character.] The columns to read.
+#' @param character [Character.] Those of `cols` to read as text whatever
+#'   they hold; the rest take the type fread() finds.
 #' @noRd
-read_ossl_table <- function(path, cols) {
+read_ossl_table <- function(path, cols, character = NULL) {
 
-  as.data.frame(data.table::fread(path, select = cols, showProgress = FALSE))
+  classes <- if (length(character)) list(character = character)
+
+  as.data.frame(data.table::fread(path, select = cols, colClasses = classes, showProgress = FALSE))
+
+}
+
+
+## ---------------------------------------------------------------------------
+## Site columns
+## ---------------------------------------------------------------------------
+
+#' A site column's values, in the registry's type
+#'
+#' @description
+#' Empty text is missing. A column with a `derive` rule is read from OSSL's
+#' text by that rule: `"year"` takes the year of an ISO date, and
+#' `"soil_order"`, `"great_group"`, `"master_horizon"` and
+#' `"texture_class"` read a category from the free text by the published
+#' rules (see [soil_order_of()], [master_horizon_of()],
+#' [texture_class_of()]); text a rule cannot read is missing.
+#'
+#' @param x The source column as read.
+#' @param type `character(1).` `"numeric"`, `"integer"` or `"character"`.
+#' @param derive `character(1).` A rule, or `NA` for the value as read.
+#'
+#' @return A vector of `type`, as long as `x`.
+#' @noRd
+site_value <- function(x, type, derive = NA_character_) {
+
+  if (is.character(x)) x[!is.na(x) & !nzchar(trimws(x))] <- NA_character_
+
+  if (!is.na(derive)) {
+
+    x <- switch(derive,
+      year           = year_of(x),
+      soil_order     = soil_order_of(x),
+      great_group    = great_group_of(x),
+      master_horizon = master_horizon_of(x),
+      texture_class  = texture_class_of(x),
+      abort_horizons("The registry names a site rule horizons does not have: {.val {derive}}.",
+                     kind = "internal")
+    )
+
+  }
+
+  switch(type,
+    numeric   = as.numeric(x),
+    integer   = as.integer(x),
+    character = as.character(x),
+    abort_horizons("The registry names a site column type horizons does not have: {.val {type}}.",
+                   kind = "internal")
+  )
+
+}
+
+
+#' The year of an ISO 8601 date written as text
+#' @return `integer`; `NA` where `x` does not start with a date.
+#' @noRd
+year_of <- function(x) {
+
+  x   <- as.character(x)
+  out <- rep(NA_integer_, length(x))
+  ok  <- !is.na(x) & grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}", x)
+
+  out[ok] <- as.integer(substr(x[ok], 1L, 4L))
+  out
+
+}
+
+
+## The soil orders by the formative element that ends their great groups'
+## names (Soil Survey Staff, Keys to Soil Taxonomy), longest element first,
+## so an ending is matched by the longest element it carries.
+SOIL_ORDER_ELEMENTS <- c(
+  alf = "Alfisols", and = "Andisols", ent = "Entisols", ept = "Inceptisols",
+  ist = "Histosols", oll = "Mollisols", ult = "Ultisols", ert = "Vertisols",
+  id  = "Aridisols", el = "Gelisols", od = "Spodosols", ox = "Oxisols"
+)
+
+#' The great group a USDA classification names, as one lower-case word
+#'
+#' @description
+#' The last word of the classification ("Fine-loamy, mixed, mesic Typic
+#' Argiustolls" gives "argiustoll"), lower-cased, with a plural "s" dropped.
+#' Whether it is a great group is for [soil_order_of()] to say.
+#' @noRd
+great_group_word <- function(taxonomy) {
+
+  sub("s$", "", tolower(sub(".*\\s", "", trimws(taxonomy))))
+
+}
+
+#' The soil order of a USDA classification
+#'
+#' @description
+#' From the great group, the classification's last word, by the formative
+#' element of its order that ends it (`SOIL_ORDER_ELEMENTS`). A
+#' classification whose last word ends in no order's element names no great
+#' group ("Coarse-silty, mixed, mesic") and has no order.
+#'
+#' @param taxonomy `character.` OSSL's `pedon.taxa_usda_txt`.
+#' @return `character`: the order as Soil Taxonomy writes it ("Mollisols"),
+#'   or `NA`.
+#' @noRd
+soil_order_of <- function(taxonomy) {
+
+  word  <- great_group_word(taxonomy)
+  order <- rep(NA_character_, length(word))
+
+  for (element in names(SOIL_ORDER_ELEMENTS)) {
+
+    hit <- is.na(order) & !is.na(word) & endsWith(word, element)
+    order[hit] <- SOIL_ORDER_ELEMENTS[[element]]
+
+  }
+
+  order
+
+}
+
+#' The great group of a USDA classification
+#'
+#' @description
+#' The classification's last word, named as Soil Taxonomy names a great
+#' group: capitalized and plural ("Typic Argiustoll" gives "Argiustolls"),
+#' and an Oxisol's great group unchanged in the plural ("Hapludox"). `NA`
+#' where [soil_order_of()] finds no order.
+#' @noRd
+great_group_of <- function(taxonomy) {
+
+  word   <- great_group_word(taxonomy)
+  order  <- soil_order_of(taxonomy)
+  plural <- ifelse(order %in% "Oxisols", "", "s")
+  name   <- paste0(toupper(substr(word, 1L, 1L)), substr(word, 2L, nchar(word)), plural)
+
+  ifelse(is.na(order), NA_character_, name)
+
+}
+
+
+## The master horizons (Soil Survey Staff, Keys to Soil Taxonomy).
+MASTER_HORIZONS <- c("O", "A", "E", "B", "C", "R", "L", "W", "M")
+
+#' The master horizon of a horizon designation
+#'
+#' @description
+#' The designation's first letter once any discontinuity number is dropped
+#' ("2Bt" gives "B"), when it is a master horizon. A transitional horizon
+#' takes its first letter ("AB" gives "A"). Anything else is `NA`.
+#'
+#' @param designation `character.` OSSL's `horizon.designation_usda_txt`.
+#' @return `character`, one of `MASTER_HORIZONS` or `NA`.
+#' @noRd
+master_horizon_of <- function(designation) {
+
+  first <- substr(sub("^[0-9]+", "", trimws(designation)), 1L, 1L)
+
+  ifelse(first %in% MASTER_HORIZONS, first, NA_character_)
+
+}
+
+
+## The twelve USDA texture classes (Soil Survey Staff, Soil Survey Manual),
+## and the words that modify a class without changing it: rock-fragment and
+## organic-matter modifiers, their degrees, and the sand sizes, which name a
+## subclass of the class.
+TEXTURE_CLASSES <- c(
+  "sand", "loamy sand", "sandy loam", "loam", "silt loam", "silt", "sandy clay loam",
+  "clay loam", "silty clay loam", "sandy clay", "silty clay", "clay"
+)
+TEXTURE_MODIFIERS <- c(
+  "very", "extremely", "gravelly", "cobbly", "stony", "bouldery", "channery", "flaggy",
+  "paragravelly", "parachannery", "mucky", "peaty", "gypsiferous", "cindery", "ashy",
+  "medial", "hydrous", "fine", "coarse"
+)
+
+#' The USDA texture class of a layer's texture
+#'
+#' @description
+#' Lower-cased, with `TEXTURE_MODIFIERS` removed ("Very gravelly Fine sandy
+#' loam" gives "sandy loam"), then one of `TEXTURE_CLASSES`. Organic
+#' materials and bedrock ("Muck", "Peat", "Bedrock") are no texture class
+#' and are `NA`.
+#'
+#' @param texture `character.` OSSL's `layer.texture_usda_txt`.
+#' @return `character`, one of `TEXTURE_CLASSES` or `NA`.
+#' @noRd
+texture_class_of <- function(texture) {
+
+  words <- paste0("\\b(", paste(TEXTURE_MODIFIERS, collapse = "|"), ")\\b")
+  class <- gsub(words, "", tolower(trimws(texture)))
+  class <- gsub("\\s+", " ", trimws(class))
+
+  ifelse(class %in% TEXTURE_CLASSES, class, NA_character_)
 
 }
 
