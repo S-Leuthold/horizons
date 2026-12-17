@@ -797,13 +797,22 @@ test_that("the derived site columns read OSSL's text by the published rules", {
   expect_identical(master_horizon_of(names(hz)), unname(hz))
   expect_identical(master_horizon_of(NA_character_), NA_character_)
 
-  ## The texture class: modifiers and sand sizes removed, then one of the
-  ## twelve; organic materials and bedrock have none
+  ## The texture class: every USDA texture modifier and the sand sizes
+  ## removed, then one of the twelve; a term used in lieu of texture, a range
+  ## and a stratified texture have none
   tx <- c("Silt loam" = "silt loam", "Gravelly Sandy clay loam" = "sandy clay loam",
           "Very fine sandy loam" = "sandy loam", "Loamy fine sand" = "loamy sand",
           "Extremely cobbly Loam" = "loam", "Ashy Silt loam" = "silt loam",
-          "Very gravelly Coarse sand" = "sand",
-          "Mucky peat" = NA, "Muck" = NA, "Bedrock" = NA, "Slightly decomposed plant material" = NA)
+          "Very gravelly Coarse sand" = "sand", "Medium gravelly Loam" = "loam",
+          "Extremely paracobbly Clay loam" = "clay loam", "Parastony Loam" = "loam",
+          "Very shelly Very fine sandy loam" = "sandy loam", "Highly organic Silt loam" = "silt loam",
+          "Permanently frozen Silt loam" = "silt loam", "Diatomaceous Silt" = "silt",
+          "Marly Silt loam" = "silt loam", "Coprogenous Silt" = "silt", "Cemented Loam" = "loam",
+          "Woody Sandy loam" = "sandy loam", "Gravelly-artifactual Loam" = "loam",
+          "Mucky* Fine sand" = "sand", "Cherty Silt loam" = "silt loam",
+          "Mucky peat" = NA, "Muck" = NA, "Bedrock" = NA, "Slightly decomposed plant material" = NA,
+          "Highly decomposed plant material" = NA, "Cemented material" = NA,
+          "Silt loam to Loam" = NA, "Stratified Silt loam" = NA, "Stratified Sand to Loamy sand" = NA)
   expect_identical(texture_class_of(names(tx)), unname(tx))
   expect_identical(texture_class_of(tools::toTitleCase(TEXTURE_CLASSES)), TEXTURE_CLASSES)
   expect_identical(texture_class_of(NA_character_), NA_character_)

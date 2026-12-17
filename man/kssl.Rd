@@ -98,7 +98,7 @@ of the library's 76,813 that hold a value:\tabular{llllr}{
    \code{soil_order} \tab Soil order of the pedon (below) \tab character \tab  \tab 36,429 \cr
    \code{great_group} \tab Great group of the pedon (below) \tab character \tab  \tab 36,429 \cr
    \code{master_horizon} \tab Master horizon of the layer (below) \tab character \tab  \tab 59,011 \cr
-   \code{texture_class} \tab USDA texture class of the layer (below) \tab character \tab  \tab 30,947 \cr
+   \code{texture_class} \tab USDA texture class of the layer (below) \tab character \tab  \tab 31,125 \cr
    \code{observation_year} \tab Year OSSL records for the observation \tab integer \tab year \tab 76,813 \cr
    \code{project} \tab KSSL project \tab character \tab  \tab 76,813 \cr
    \code{site_id} \tab OSSL's site id, shared by a pedon's layers \tab character \tab  \tab 76,813 \cr
@@ -158,14 +158,17 @@ number, and the caret that marks human-transported material, are
 dropped ("2Bt" gives "B", "^Au" gives "A"), when it is one of O, A, E,
 B, C, R, L, W and M, so a transitional horizon takes its first letter
 ("AB" gives "A"): 59,011 of the 59,077 rows with a designation.
-\item \code{texture_class}: the texture lower-cased, with the USDA texture
-modifiers removed, the words that modify a class without changing it
-(rock-fragment modifiers such as gravelly and very cobbly, others such
-as mucky and gypsiferous, and the sand sizes fine and coarse), when
-what is left is one of the twelve USDA classes, as USDA writes them
-("silt loam"): 30,947 of the 33,773 rows with a texture. Organic
-materials and bedrock ("muck", "peat", "bedrock"), a range of classes
-("silt loam to loam") and a stratified texture have none.
+\item \code{texture_class}: the texture lower-cased, with every USDA texture
+modifier removed, the words that modify a class without changing it
+(rock and pararock fragment modifiers such as gravelly and very
+paracobbly, compositional ones such as mucky, highly organic and
+gypsiferous, the ones USDA has retired, and the sand sizes fine and
+coarse), when what is left is one of the twelve USDA classes, as USDA
+writes them ("silt loam"): 31,125 of the 33,773 rows with a texture. Of
+the 2,648 without a class, 1,917 hold a term used in lieu of texture
+("muck", "peat", "slightly decomposed plant material", "bedrock"), 586 a
+range of classes ("silt loam to loam"), 128 a stratified texture, and
+17 something else, most of them abbreviations ("sil").
 }
 
 A user who needs the text itself, a horizon's suffixes or the taxonomic

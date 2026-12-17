@@ -1086,26 +1086,41 @@ master_horizon_of <- function(designation) {
 
 
 ## The twelve USDA texture classes (Soil Survey Staff, Soil Survey Manual),
-## and the words that modify a class without changing it: rock-fragment and
-## organic-matter modifiers, their degrees, and the sand sizes, which name a
-## subclass of the class.
+## and the words that modify a class without changing it: every texture
+## modifier on USDA's list (NASIS's texture modifiers, which are the Field
+## Book's tables with shelly besides), and the ones USDA has retired, which
+## older descriptions use, except "stratified", which describes a layer of
+## several textures. A composite modifier ("gravelly-artifactual") is two of
+## them, and a retired one may carry an asterisk ("mucky*"). "fine",
+## "medium" and "coarse" name the size of the gravel, and "fine" and
+## "coarse" the sand sizes too, a subclass of the class.
 TEXTURE_CLASSES <- c(
   "sand", "loamy sand", "sandy loam", "loam", "silt loam", "silt", "sandy clay loam",
   "clay loam", "silty clay loam", "sandy clay", "silty clay", "clay"
 )
 TEXTURE_MODIFIERS <- c(
-  "very", "extremely", "gravelly", "cobbly", "stony", "bouldery", "channery", "flaggy",
-  "paragravelly", "parachannery", "mucky", "peaty", "gypsiferous", "cindery", "ashy",
-  "medial", "hydrous", "fine", "coarse"
+  ## Degrees, and sizes
+  "very", "extremely", "fine", "medium", "coarse",
+  ## Rock and pararock fragments, shells and artifacts
+  "gravelly", "cobbly", "stony", "bouldery", "channery", "flaggy",
+  "paragravelly", "paracobbly", "parastony", "parabouldery", "parachannery", "paraflaggy",
+  "shelly", "artifactual",
+  ## Compositional: volcanic, organic, highly organic, limnic and other
+  "ashy", "hydrous", "medial", "grassy", "herbaceous", "mossy", "woody",
+  "highly organic", "mucky", "peaty", "coprogenous", "diatomaceous", "marly",
+  "cemented", "gypsiferous", "permanently frozen",
+  ## Retired
+  "angular", "cherty", "cindery", "gritty", "hemic", "indurated", "shaly", "slaty"
 )
 
 #' The USDA texture class of a layer's texture
 #'
 #' @description
 #' Lower-cased, with `TEXTURE_MODIFIERS` removed ("Very gravelly Fine sandy
-#' loam" gives "sandy loam"), then one of `TEXTURE_CLASSES`. Organic
-#' materials and bedrock ("Muck", "Peat", "Bedrock") are no texture class
-#' and are `NA`.
+#' loam" gives "sandy loam", "Gravelly-artifactual Loam" gives "loam"), then
+#' one of `TEXTURE_CLASSES`. A term used in lieu of texture ("Muck", "Peat",
+#' "Bedrock"), a range of classes ("Silt loam to loam") and a stratified
+#' texture are no texture class and are `NA`.
 #'
 #' @param texture `character.` OSSL's `layer.texture_usda_txt`.
 #' @return `character`, one of `TEXTURE_CLASSES` or `NA`.
@@ -1113,7 +1128,7 @@ TEXTURE_MODIFIERS <- c(
 texture_class_of <- function(texture) {
 
   words <- paste0("\\b(", paste(TEXTURE_MODIFIERS, collapse = "|"), ")\\b")
-  class <- gsub(words, "", tolower(trimws(texture)))
+  class <- gsub(words, "", gsub("[*-]", " ", tolower(trimws(texture))))
   class <- gsub("\\s+", " ", trimws(class))
 
   ifelse(class %in% TEXTURE_CLASSES, class, NA_character_)
