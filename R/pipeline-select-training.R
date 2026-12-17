@@ -330,11 +330,12 @@
 #'   targets against the eligible rows.
 #'   Rows with no recorded depth are not topsoil. Depth is read from an
 #'   `upper_depth_cm` column; a library without one has every row eligible,
-#'   and `x$selection$depth` records that. Depth combines with a registered
-#'   library's filters ([kssl()]): a row is eligible when it passes the depth
-#'   rule and every filter, and `x$selection$eligible` records the rows
-#'   eligible under them all, with each rule's own count. Global returns the
-#'   eligible rows.
+#'   and `x$selection$depth$recorded` is `FALSE`. Depth combines with a
+#'   registered library's filters ([kssl()]): a row is eligible when it
+#'   passes the depth rule and every filter, and `x$selection$eligible`
+#'   records the rows eligible under them all and each rule that applied,
+#'   depth's among them, with its own count. Global returns the eligible
+#'   rows.
 #'   Default: `"topsoil"`.
 #' @param clusters `integer or NULL.` `scope = "cluster"` only: the cluster
 #'   count, or `NULL` to choose by silhouette. Default: `NULL`.
@@ -1899,9 +1900,9 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
                             n_rows  = nrow(x$data$analysis),
                             id_hash = hash_object(sort(x$data$analysis$sample_id, method = "radix"))),
     library          = library_record,
-    depth            = list(requested = depth, recorded = depth_recorded, applied = depth_applied,
-                            max_cm = if (depth_applied) SELECT_TOPSOIL_MAX_CM else NULL,
-                            n_eligible = sum(depth_pass)),
+    ## The depth asked for, and whether the library records one; depth's
+    ## rule and every count are in `eligible`
+    depth            = list(requested = depth, recorded = depth_recorded),
     ## Every restriction of the draw, depth's and the filters', and the
     ## rows eligible under them all
     eligible         = list(n_library = length(pool_ids), n_eligible = sum(eligible), rules = rules),

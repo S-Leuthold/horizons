@@ -116,11 +116,12 @@ and not the axes they are measured on. The resemblance check measures
 targets against the eligible rows.
 Rows with no recorded depth are not topsoil. Depth is read from an
 \code{upper_depth_cm} column; a library without one has every row eligible,
-and \code{x$selection$depth} records that. Depth combines with a registered
-library's filters (\code{\link[=kssl]{kssl()}}): a row is eligible when it passes the depth
-rule and every filter, and \code{x$selection$eligible} records the rows
-eligible under them all, with each rule's own count. Global returns the
-eligible rows.
+and \code{x$selection$depth$recorded} is \code{FALSE}. Depth combines with a
+registered library's filters (\code{\link[=kssl]{kssl()}}): a row is eligible when it
+passes the depth rule and every filter, and \code{x$selection$eligible}
+records the rows eligible under them all and each rule that applied,
+depth's among them, with its own count. Global returns the eligible
+rows.
 Default: \code{"topsoil"}.}
 
 \item{clusters}{\verb{integer or NULL.} \code{scope = "cluster"} only: the cluster

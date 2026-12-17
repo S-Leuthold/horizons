@@ -1027,9 +1027,11 @@ test_that("topsoil, the default, draws only rows under 30 cm and records it", {
 
   expect_true(all(out$data$analysis$sample_id %in% top))
   expect_identical(out$selection$settings$depth, "topsoil")
-  expect_true(out$selection$depth$applied)
-  expect_identical(out$selection$depth$max_cm, SELECT_TOPSOIL_MAX_CM)
-  expect_identical(out$selection$depth$n_eligible, length(top))
+  expect_identical(out$selection$depth, list(requested = "topsoil", recorded = TRUE))
+  expect_identical(out$selection$eligible$rules,
+                   tibble::tibble(source = "depth", rule = paste0("upper_depth_cm < ", SELECT_TOPSOIL_MAX_CM),
+                                  n_pass = length(top)))
+  expect_identical(out$selection$eligible$n_eligible, length(top))
 
 })
 
@@ -1042,7 +1044,8 @@ test_that("depth = 'all' can draw deep rows", {
                                                      fx$pool$data$analysis$sample_id)]
 
   expect_true(any(upper >= 30, na.rm = TRUE))
-  expect_false(out$selection$depth$applied)
+  expect_identical(out$selection$depth, list(requested = "all", recorded = TRUE))
+  expect_identical(nrow(out$selection$eligible$rules), 0L)
 
 })
 
@@ -1052,8 +1055,8 @@ test_that("a library with no depth column draws from every row and says so", {
   out <- select_training(fx$targets, fx$pool, k = 20L)
 
   expect_false(out$selection$depth$recorded)
-  expect_false(out$selection$depth$applied)
-  expect_identical(out$selection$depth$n_eligible, nrow(fx$pool$data$analysis))
+  expect_identical(nrow(out$selection$eligible$rules), 0L)
+  expect_identical(out$selection$eligible$n_eligible, nrow(fx$pool$data$analysis))
 
   ## The record says which library the draw came from
   expect_identical(out$selection$library$form, "object")
@@ -1065,7 +1068,7 @@ test_that("global under topsoil returns the eligible rows, not the whole pool", 
   fx  <- with_depth(select_fixture())
   out <- select_training(fx$targets, fx$pool, k = 20L, scope = "global")
 
-  expect_identical(nrow(out$data$analysis), out$selection$depth$n_eligible)
+  expect_identical(nrow(out$data$analysis), out$selection$eligible$n_eligible)
 
 })
 
@@ -1551,7 +1554,12 @@ test_that("a filter and depth combine, and a filter on upper_depth_cm under dept
   out <- draw_kssl(m, kssl(master_horizon == "A"), properties = "clay", scope = "global")
 
   expect_setequal(out$data$analysis$sample_id, a$sample_id[top & isA])
-  expect_identical(out$selection$depth$n_eligible, sum(top))
+
+  ## Depth's record is what was asked and whether the library records it;
+  ## every count, depth's among them, is the eligible record's, and a global
+  ## draw returns the rows it says are eligible
+  expect_identical(out$selection$depth, list(requested = "topsoil", recorded = TRUE))
+  expect_identical(nrow(out$data$analysis), out$selection$eligible$n_eligible)
   expect_identical(out$selection$eligible$n_library, nrow(a))
   expect_identical(out$selection$eligible$n_eligible, sum(top & isA))
   expect_identical(out$selection$eligible$rules,

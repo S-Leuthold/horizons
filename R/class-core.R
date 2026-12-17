@@ -41,8 +41,10 @@
 #' the library's columns they share, and those the library lacks),
 #' `search` (the axis distances were measured on, and whether a cached space
 #' was used), `pool` (row count and an id hash of the source pool),
-#' `library` (where the library came from), `depth` (the depth restriction as
-#' applied), `units` (the photometric comparison), `membership` (one
+#' `library` (where the library came from), `depth` (the depth asked for,
+#' and whether the library records one), `eligible` (the rows eligible under
+#' depth and a registered library's filters, and each rule that applied),
+#' `units` (the photometric comparison), `membership` (one
 #' row per target-property-pool_id draw, with distance and rank), `groups`
 #' (one row per scope group, carrying its target and pool ids), `pool_sizes`
 #' (drawn and available per property), `target_distances`, `resemblance`,

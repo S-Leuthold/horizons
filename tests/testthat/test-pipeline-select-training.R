@@ -310,7 +310,8 @@ test_that("the record says what restricted the draw, under every form of library
   expect_identical(out$selection$eligible$rules,
                    tibble::tibble(source = character(), rule = character(), n_pass = integer()))
 
-  ## Depth is a rule of its own, and depth's record keeps its own count
+  ## Depth is a rule of its own, with its count; depth's record holds what
+  ## was asked and whether the library records it
   deep <- fx
   upper <- rep(c(0, 15, 60), length.out = n)
   deep$pool$data$analysis$upper_depth_cm <- upper
@@ -322,7 +323,7 @@ test_that("the record says what restricted the draw, under every form of library
   expect_identical(top$selection$eligible$rules,
                    tibble::tibble(source = "depth", rule = "upper_depth_cm < 30", n_pass = sum(upper < 30)))
   expect_identical(top$selection$eligible$n_eligible, sum(upper < 30))
-  expect_identical(top$selection$depth$n_eligible, sum(upper < 30))
+  expect_identical(top$selection$depth, list(requested = "topsoil", recorded = TRUE))
 
   ## A library file: no options either
   path <- withr::local_tempfile(fileext = ".qs2")
@@ -2001,7 +2002,7 @@ test_that("scope = 'global' returns the eligible rows the similarity space holds
 
   expect_identical(out$data$n_rows, 58L)
   expect_false(any(c("P001", "P002") %in% out$data$analysis$sample_id))
-  expect_identical(out$selection$depth$n_eligible, 58L)
+  expect_identical(out$selection$eligible$n_eligible, 58L)
 
   ## The pool's identity is still the library's
   expect_identical(out$selection$pool$n_rows, 60L)
