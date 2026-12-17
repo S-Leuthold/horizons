@@ -1710,6 +1710,57 @@ test_that("a named property with too few eligible rows is refused naming the fil
 
 })
 
+test_that("a skipped resemblance check names fewer or looser filters when filters restricted the draw", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  top <- ids_where(m$pool, a$upper_depth_cm < 30)
+  isA <- ids_where(m$pool, a$master_horizon == "A")
+  el  <- intersect(top, isA)
+
+  ## Fewer eligible rows than the check needs, under the filter alone too
+  expect_lt(length(isA), SELECT_RESEMBLANCE_MIN_ROWS)
+
+  ## The call's one skipped warning about the resemblance check, as plain text
+  skip_text <- function(library, ...) {
+    run <- collect_warnings(select_training(m$targets, library, k = 5L, properties = "clay", ...),
+                            pattern = "resemblance check did not run", class = "horizons_warning_skipped")
+    expect_length(run$warnings, 1L)
+    list(out  = run$value,
+         text = gsub("[[:space:]\u00a0]+", " ", cli::ansi_strip(conditionMessage(run$warnings[[1]]))))
+  }
+
+  ## Depth and a filter: both named, with what reaches more
+  both <- skip_text(kssl(master_horizon == "A"))
+
+  expect_identical(both$out$selection$resemblance$skipped,
+                   sprintf("only %d rows the draw can reach; the check needs %d", length(el), SELECT_RESEMBLANCE_MIN_ROWS))
+  expect_match(both$text, sprintf(paste0(
+    "%d of the library's %d rows are eligible under `depth = \"topsoil\"` (upper depth < 30 cm) ",
+    "and `kssl()`'s filter `master_horizon == \"A\"` (each alone: topsoil %d rows, `master_horizon == \"A\"` %d). ",
+    "`depth = \"all\"` draws from every depth, and fewer or looser filters draw from more."),
+    length(el), nrow(a), length(top), length(isA)), fixed = TRUE)
+  expect_match(both$text, "`control_horizons(min_resemblance_rows = )` sets how many it needs.", fixed = TRUE)
+  expect_false(grepl("gives it more rows", both$text, fixed = TRUE))
+
+  ## A filter alone, under depth = "all": the filters are the way to more
+  only <- skip_text(kssl(master_horizon == "A"), depth = "all")
+
+  expect_match(only$text, sprintf(paste0(
+    "%d of the library's %d rows are eligible under `kssl()`'s filter `master_horizon == \"A\"`. ",
+    "Fewer or looser filters draw from more."), length(isA), nrow(a)), fixed = TRUE)
+  expect_false(grepl("depth = \"all\"", only$text, fixed = TRUE))
+
+  ## No filter: the warning as it was, depth's way to more and no hint
+  plain <- skip_text("kssl", control = control_horizons(min_resemblance_rows = length(top) + 1L))
+
+  expect_match(plain$text, paste0(
+    "Nothing says whether the targets resemble the rows they were drawn from; `depth = \"all\"` gives it more ",
+    "rows to measure against, and `control_horizons(min_resemblance_rows = )` sets how many it needs."), fixed = TRUE)
+  expect_false(grepl("eligible under", plain$text, fixed = TRUE))
+
+})
+
 test_that("the tree says what the options did: the filters with the rows eligible, and the rows the convention filled", {
 
   m   <- local_mini_kssl()

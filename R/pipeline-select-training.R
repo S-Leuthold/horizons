@@ -37,11 +37,11 @@
 #'   centroid); one group per cluster.
 #' * `"sample"`: one group per target, its own `k` nearest.
 #' * `"global"`: no draw; every row the others draw from (the library's
-#'   rows at the depth asked for, less the flagged ones), kept so the
-#'   comparison is one argument away. `k` only sets how many rows the
-#'   recorded `mean_k` averages over, so a `k` above a property's measured
-#'   rows is capped there under global, where the drawing scopes refuse or
-#'   skip the property (see `properties`).
+#'   rows eligible under `depth` and a registered library's filters, less
+#'   the flagged ones), kept so the comparison is one argument away. `k`
+#'   only sets how many rows the recorded `mean_k` averages over, so a `k`
+#'   above a property's measured rows is capped there under global, where
+#'   the drawing scopes refuse or skip the property (see `properties`).
 #'
 #' For `"cluster"` and `"sample"` the return is still the single union, and
 #' fitting one model per group is the caller's loop over
@@ -202,8 +202,21 @@
 #' `horizons.cache_dir` moves the cache. Every later draw reads the cache,
 #' until a version of horizons that builds the library differently: a
 #' library cached by an earlier build is built again, after asking as on
-#' first use, and the log notes it. `x$selection$library` records which
-#' library was drawn from, and its `build`.
+#' first use, and the log notes why. Besides the spectra and the
+#' properties, the library keeps OSSL's site columns (coordinates, depths,
+#' soil order and great group, master horizon, texture class, year,
+#' project and site), which a drawn training set carries as `meta` columns.
+#'
+#' `library = kssl(...)` names the same library with options for the draw
+#' ([kssl()]): filters on its columns, which limit the rows a training set
+#' can be drawn from as `depth` does and leave the similarity space as it
+#' is, and KSSL's convention for a missing carbonate. `kssl()` checks the
+#' filters against the library's columns when it is called, and
+#' `select_training()` checks the object again with the other arguments,
+#' so a mistake in either costs no download. `kssl()` with no options draws
+#' what `"kssl"` draws. `x$selection$library` records which library was
+#' drawn from, its `build`, the options asked of it (`options`) and the
+#' rows the carbonate convention filled (`n_filled`).
 #'
 #' **The draw's process.** From the library's load to the record, the draw
 #' runs in a process started for it, which ends once the training set is
@@ -248,10 +261,14 @@
 #'   averaged first with [average()]. On a grid that shares columns with the
 #'   library's, as [standardize()] puts them (see "Two axes"), and
 #'   standardized as the library was (see "Standardized alike").
-#' @param library `horizons_data` or `character`. The reference library:
-#'   a `horizons_data` with one or more response columns (your own pool,
+#' @param library `horizons_data`, `character` or a registered library's
+#'   options. The reference library: a `horizons_data` with one or more
+#'   response columns (your own pool,
 #'   `spectra() |> standardize() |> add_response()`), the name of a
-#'   registered library (`"kssl"`), or a path to a library file. A pool that
+#'   registered library (`"kssl"`) or its options ([kssl()], filters on its
+#'   columns and its carbonate convention), or a path to a library file.
+#'   Options are a registered library's alone: a pool you hold is limited
+#'   before the draw, by id with [keep_samples()]. A pool that
 #'   has been through [configure()] or [validate()] is refused, since the
 #'   training set would inherit that state; pass it as it was before. A
 #'   registered library is built on your machine from its public sources the
@@ -265,9 +282,10 @@
 #'   `"global"`. Default: `"batch"`.
 #' @param properties `character or NULL.` Response columns of the pool to
 #'   draw for. `NULL` means all of them. A property named here needs at
-#'   least one measured pool row at the depth asked for, under every scope,
-#'   and at least `k` under the drawing scopes, or the call is refused;
-#'   under `NULL` a response short of either is skipped, with one
+#'   least one measured pool row eligible under `depth` and a registered
+#'   library's filters, under every scope, and at least `k` under the
+#'   drawing scopes, or the call is refused; under `NULL` a response short
+#'   of either is skipped, with one
 #'   `horizons_warning_skipped`, and the call is refused only when none is
 #'   left. Default: `NULL`.
 #' @param snv `logical.` SNV in the similarity space. Default: `TRUE`.
@@ -309,10 +327,14 @@
 #'   upper depth is under 30 cm; `"all"` draws from every depth. The space is
 #'   fit on every row either way, so depth restricts which rows can be drawn
 #'   and not the axes they are measured on. The resemblance check measures
-#'   targets against the depth-eligible rows.
+#'   targets against the eligible rows.
 #'   Rows with no recorded depth are not topsoil. Depth is read from an
 #'   `upper_depth_cm` column; a library without one has every row eligible,
-#'   and `x$selection$depth` records that. Global returns the eligible rows.
+#'   and `x$selection$depth` records that. Depth combines with a registered
+#'   library's filters ([kssl()]): a row is eligible when it passes the depth
+#'   rule and every filter, and `x$selection$eligible` records the rows
+#'   eligible under them all, with each rule's own count. Global returns the
+#'   eligible rows.
 #'   Default: `"topsoil"`.
 #' @param clusters `integer or NULL.` `scope = "cluster"` only: the cluster
 #'   count, or `NULL` to choose by silhouette. Default: `NULL`.
@@ -380,12 +402,15 @@
 #'   out, so the call did not complete in full; `applicability` for targets
 #'   beyond the library's spread), a note that a model evaluated on the
 #'   training set is scored on library rows drawn near the targets, not on
-#'   the targets, which the tree says too, and a note for each cost paid
+#'   the targets, which the tree says too, a note for each cost paid
 #'   once (a cached library or similarity space rebuilt, a first-use space
-#'   not built).
+#'   not built), and a note of the rows `kssl(missing_carbonate = "zero")`
+#'   filled.
 #'
-#' @seealso [keep_samples()] and [exclude_samples()], which remove drawn
-#'   samples by id and keep the record in `x$selection` true.
+#' @seealso [kssl()], options on the registered KSSL library: filters on
+#'   its columns and its carbonate convention. [keep_samples()] and
+#'   [exclude_samples()], which remove drawn samples by id and keep the
+#'   record in `x$selection` true.
 #'
 #' @examples
 #' \dontrun{
@@ -829,13 +854,25 @@ select_training <- function(x, library,
 
   }
 
+  ## The check measures against the eligible rows, so a draw a registered
+  ## library's filters restricted says what restricted it and what reaches
+  ## more, in the hint the refusals of a thin property give; a draw without
+  ## filters keeps its one line.
+
   resemblance <- out$selection$resemblance
 
   if (!is.null(resemblance$skipped)) {
 
+    restricted <- out$selection$eligible
+    filtered   <- any(restricted$rules$source == "filter")
+
     log_warning(collector, "skipped", c(
       "The resemblance check did not run: {resemblance$skipped}.",
-      "i" = "Nothing says whether the targets resemble the rows they were drawn from; {.code depth = \"all\"} gives it more rows to measure against, and {.code control_horizons(min_resemblance_rows = )} sets how many it needs."
+      "i" = paste0("Nothing says whether the targets resemble the rows they were drawn from; ",
+                   if (!filtered) "{.code depth = \"all\"} gives it more rows to measure against, and ",
+                   "{.code control_horizons(min_resemblance_rows = )} sets how many it needs."),
+      if (filtered) restriction_hint(restricted$rules, restricted$n_eligible, restricted$n_library,
+                                     out$selection$library$name)
     ))
 
   }
@@ -2274,7 +2311,8 @@ abort_select_inputs <- function(findings, call = rlang::caller_env()) {
 #' @description
 #' The `i` bullet the refusals and warnings about a property with too few
 #' rows carry when depth or a registered library's filters restricted the
-#' draw: the rows eligible under them all, of
+#' draw, and the resemblance check's skip warning when filters did: the rows
+#' eligible under them all, of
 #' the library's, each rule's own count when there are several, and what
 #' draws from more. Plain text, escaped, since a filter's text can hold a
 #' brace.

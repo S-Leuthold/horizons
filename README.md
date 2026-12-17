@@ -80,7 +80,7 @@ To run the whole pipeline on synthetic spectra, with no data of your own, see [`
 - `ensemble()` stacks fitted models into an ensemble.
 - `predict()` predicts new samples, with intervals and applicability flags.
 - `score_predictions()` scores predictions against measured values with the package's metrics, by configuration and by group.
-- `select_training()` draws a training set from a reference spectral library, such as the Kellogg Soil Survey Laboratory MIR library from the Open Soil Spectral Library, for samples without laboratory measurements of their own.
+- `select_training()` draws a training set from a reference spectral library, such as the Kellogg Soil Survey Laboratory MIR library from the Open Soil Spectral Library, for samples without laboratory measurements of their own; `kssl()` limits a draw from that library to the rows that meet conditions on its site and laboratory columns, such as a region, a soil order or a depth.
 
 ## Current development
 
