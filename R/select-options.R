@@ -774,6 +774,15 @@ filter_findings <- function(filter, cols, library) {
 
   unnamed <- function(e) is.null(names(e)) || all(!nzchar(names(e)[-1]))
 
+  ## A call as written with its argument names, which deparse() drops from an
+  ## operator: `<`(e1 = oc, e2 = 7)
+  with_names <- function(e) {
+    fn   <- as.character(e[[1]])
+    args <- vapply(as.list(e)[-1], deparse1, character(1))
+    tags <- ifelse(nzchar(names(e)[-1]), paste0(names(e)[-1], " = "), "")
+    paste0(if (identical(make.names(fn), fn)) fn else paste0("`", fn, "`"), "(", paste0(tags, args, collapse = ", "), ")")
+  }
+
   ## An operand of a comparison, %in% or between(): its kind, "text" or
   ## "numbers", with the column's name when it is one, or NULL once said
   operand <- function(e, part) {
@@ -843,12 +852,21 @@ filter_findings <- function(filter, cols, library) {
       return(invisible(NULL))
     }
 
-    if (name %in% c("&", "|") && length(args) == 2L && unnamed(e)) {
+    ## Every function of the subset takes its arguments in order, unnamed;
+    ## the names are shown where the call prints without them
+    if (!unnamed(e)) {
+      shown <- with_names(e)
+      as    <- if (identical(deparse1(e), shown)) "" else cli::format_inline(", as {.code {shown}}")
+      say(e, paste0("names its arguments", as, "; a filter's functions take them in order, unnamed"))
+      return(invisible(NULL))
+    }
+
+    if (name %in% c("&", "|") && length(args) == 2L) {
       condition(args[[1]])
       condition(args[[2]])
-    } else if (name %in% c("!", "(") && length(args) == 1L && unnamed(e)) {
+    } else if (name %in% c("!", "(") && length(args) == 1L) {
       condition(args[[1]])
-    } else if (name %in% FILTER_COMPARISONS && length(args) == 2L && unnamed(e)) {
+    } else if (name %in% FILTER_COMPARISONS && length(args) == 2L) {
       a <- operand(args[[1]], e)
       b <- operand(args[[2]], e)
       if (is.null(a) || is.null(b)) return(invisible(NULL))
@@ -864,7 +882,7 @@ filter_findings <- function(filter, cols, library) {
       a <- operand(args[[1]], e)
       b <- operand(args[[2]], e)
       if (!is.null(b)) agree(a, b, e)
-    } else if (identical(name, "between") && length(args) == 3L && unnamed(e) && is_column(args[[1]]) &&
+    } else if (identical(name, "between") && length(args) == 3L && is_column(args[[1]]) &&
                !is.symbol(args[[2]]) && !is.symbol(args[[3]])) {
       a     <- operand(args[[1]], e)
       ends  <- lapply(args[2:3], operand, part = e)
@@ -874,14 +892,14 @@ filter_findings <- function(filter, cols, library) {
       } else if (agree(a, ends[[1]], e)) {
         agree(a, ends[[2]], e)
       }
-    } else if (identical(name, "is.na") && length(args) == 1L && unnamed(e) && is_column(args[[1]])) {
+    } else if (identical(name, "is.na") && length(args) == 1L && is_column(args[[1]])) {
       NULL
     } else {
       form <- switch(name,
         "%in%"  = "must be written {.code column %in% values}",
         between = "must be written {.code between(column, low, high)}",
         is.na   = "must be written {.code is.na(column)}",
-        "must be a condition on a column, with no named arguments"
+        "must be a condition on a column"
       )
       say(e, cli::format_inline(form))
     }

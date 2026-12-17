@@ -249,6 +249,30 @@ test_that("a name in ... is a mistyped == when it is a column, else an argument 
 
 })
 
+test_that("a call with named arguments is refused, %in% as every other, by kssl() and at the door", {
+
+  local_no_download()
+
+  ## A named %in% swaps its sides as written: kssl() refuses it rather than
+  ## storing it for the draw
+  cnd <- expect_error(kssl(`%in%`(table = oc, x = c(1, 2))), class = "horizons_error_input")
+  expect_match(cnd$findings, "names its arguments", fixed = TRUE)
+  expect_match(cnd$findings, "table = oc, x = c(1, 2)", fixed = TRUE)
+
+  ## An operator's names, which it prints without, are shown
+  cnd <- expect_error(kssl(`<`(e1 = oc, e2 = 7)), class = "horizons_error_input")
+  expect_match(cnd$findings, "e1 = oc, e2 = 7", fixed = TRUE)
+
+  ## between()'s named arguments are put in order and stored without names
+  expect_identical(kssl(between(oc, right = 5, left = 1))$filters, list(quote(between(oc, 1, 5))))
+
+  ## The door refuses the same call built by hand
+  x <- kssl(oc < 7)
+  x$filters <- list(call("%in%", table = quote(oc), x = c(1, 2)))
+  expect_match(check_library_options(x), "names its arguments", fixed = TRUE)
+
+})
+
 test_that("the checker refuses an object edited or built by hand, as the door will", {
 
   x <- kssl(oc < 7)
@@ -278,8 +302,8 @@ test_that("the checker refuses an object edited or built by hand, as the door wi
   odd <- x
   odd$filters <- list(call("<", quote(oc), 3, 4), quote(is.na(x = oc)))
   found <- check_library_options(odd)
-  expect_match(found[1], "must be a condition on a column, with no named arguments", fixed = TRUE)
-  expect_match(found[2], "must be written `is.na(column)`", fixed = TRUE)
+  expect_match(found[1], "must be a condition on a column", fixed = TRUE)
+  expect_match(found[2], "names its arguments, as `is.na(x = oc)`", fixed = TRUE)
 
   ## A stored value with a class or names is not one the constructor wrote
   classed <- x
