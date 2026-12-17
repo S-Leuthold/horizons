@@ -835,7 +835,10 @@ test_that("library_columns() names the id, the site columns and the properties w
   entry <- library_registry()$kssl
   cols  <- library_columns(entry)
 
-  expect_named(cols, c("column", "type", "unit", "kind"))
+  expect_named(cols, c("column", "type", "unit", "kind", "derive"))
+  expect_identical(cols$derive[match(c("soil_order", "great_group", "master_horizon", "texture_class",
+                                       "observation_year", "sample_id", "oc"), cols$column)],
+                   c("soil_order", "great_group", "master_horizon", "texture_class", "year", NA, NA))
   expect_identical(cols$column, c("sample_id", entry$site$column, entry$properties$property))
   expect_identical(cols$kind, c("id", rep("site", nrow(entry$site)), rep("property", nrow(entry$properties))))
   expect_false(anyDuplicated(cols$column) > 0L)

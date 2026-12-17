@@ -132,19 +132,19 @@ test_that("what names no column is stored as its value when kssl() is called", {
   local_no_download()
 
   limit  <- 7
-  hz     <- c("A", "Ap")
+  hz     <- c("A", "E")
   orders <- factor(c("Mollisols", "Alfisols"))
 
   x <- kssl(oc < limit, master_horizon %in% hz, longitude > -100, upper_depth_cm < 60 / 2,
-            master_horizon == paste0("A", "p"), soil_order %in% orders, observation_year >= 2010L,
+            project == paste0("A", "p"), soil_order %in% orders, observation_year >= 2010L,
             dplyr::between(lower_depth_cm, right = 50, left = 10), base::is.na(oc))
 
   expect_identical(x$filters, list(
     quote(oc < 7),
-    call("%in%", quote(master_horizon), c("A", "Ap")),
+    call("%in%", quote(master_horizon), c("A", "E")),
     call(">", quote(longitude), -100),
     quote(upper_depth_cm < 30),
-    quote(master_horizon == "Ap"),
+    quote(project == "Ap"),
     call("%in%", quote(soil_order), c("Mollisols", "Alfisols")),
     quote(observation_year >= 2010L),
     quote(between(lower_depth_cm, 10, 50)),
@@ -313,6 +313,52 @@ test_that("a column of text is matched and never ordered, so a quoted number is 
   x <- kssl(oc < 7)
   x$filters <- list(call(">=", quote(site_id), "100"))
   expect_true(says(check_library_options(x), "orders site_id, which holds text"))
+
+})
+
+test_that("a category is matched ignoring case, stored as it writes its values, and an unknown value refused", {
+
+  local_no_download()
+
+  says  <- function(findings, text) any(grepl(text, findings, fixed = TRUE))
+  input <- function(expr) rlang::catch_cnd(expr, classes = "horizons_error_input")
+
+  ## A value in another case is stored as the category writes it, on either
+  ## side of a comparison and in a set
+  x <- kssl(soil_order == "mollisols", master_horizon %in% c("a", "B"), texture_class != "Silt Loam",
+            "o" == master_horizon)
+
+  expect_identical(x$filters, list(
+    quote(soil_order == "Mollisols"),
+    call("%in%", quote(master_horizon), c("A", "B")),
+    quote(texture_class != "silt loam"),
+    quote("O" == master_horizon)
+  ))
+
+  ## Stored so, the filter matches the rows the published value is on
+  rows <- data.frame(soil_order = c("Mollisols", "Alfisols", NA), stringsAsFactors = FALSE)
+  expect_identical(filter_pass(x$filters[1], rows), list(c(TRUE, FALSE, FALSE)))
+
+  ## A value the category does not hold in any case is refused, with the
+  ## values it holds
+  cnd <- input(kssl(soil_order == "Molisols", texture_class %in% c("loam", "loamy clay"), master_horizon != "Ap"))
+  expect_s3_class(cnd, "horizons_error_input")
+  expect_identical(length(cnd$findings), 3L)
+  expect_true(says(cnd$findings[1], "matches soil_order with \"Molisols\", which is not among its values"))
+  expect_true(says(cnd$findings[1], "\"Mollisols\""))
+  expect_true(says(cnd$findings[2], "with \"loamy clay\", which is not among its values"))
+  expect_true(says(cnd$findings[2], "\"silty clay loam\""))
+  expect_true(says(cnd$findings[3], "with \"Ap\", which is not among its values"))
+
+  ## A great group has no fixed list: its values are written as great groups
+  ## are, and none is refused
+  gg <- kssl(great_group %in% c("argiustolls", "HAPLUDOX", "Notagroups"))
+  expect_identical(gg$filters, list(call("%in%", quote(great_group), c("Argiustolls", "Hapludox", "Notagroups"))))
+
+  ## The door checks the stored form, which kssl() writes as the category does
+  edited <- kssl(oc < 7)
+  edited$filters <- list(quote(soil_order == "mollisols"))
+  expect_true(says(check_library_options(edited), "is not among its values"))
 
 })
 

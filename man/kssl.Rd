@@ -69,8 +69,9 @@ is compared with a column of text, and numbers with a column of numbers.
 against the columns horizons records of the library, and refuses a name
 that is neither a column nor a variable, a function outside those above,
 a value that is not numbers or text, text compared with numbers, a column
-of text ordered, and a named argument in \code{...} (\code{oc = 7} for \code{oc == 7}),
-with one \code{horizons_error_input} that lists each. \code{select_training()} checks the
+of text ordered, a value a category does not hold (below), and a named
+argument in \code{...} (\code{oc = 7} for \code{oc == 7}), with one
+\code{horizons_error_input} that lists each. \code{select_training()} checks the
 object again at its door.
 
 \strong{Filters limit the draw, not the similarity space.} A filter works as
@@ -174,6 +175,16 @@ the 2,648 without a class, 1,917 hold a term used in lieu of texture
 range of classes ("silt loam to loam"), 128 a stratified texture, and
 17 something else, most of them abbreviations ("sil").
 }
+
+A filter matches a category whole, ignoring case. A value it matches
+\code{soil_order}, \code{master_horizon} or \code{texture_class} with is stored as the
+category writes it, so \code{kssl(soil_order == "mollisols")} stores
+\code{soil_order == "Mollisols"}, and a value the category does not hold in
+any case ("Molisols", "Ap") is refused when \code{kssl()} is called, with the
+values it holds. The great groups are not a fixed list, so a \code{great_group}
+value is not checked; it is stored as the great groups are written, with
+a capital first letter and the rest in lower case ("argiustolls" is
+stored "Argiustolls"). The columns hold the categories as published.
 
 A user who needs the text itself, a horizon's suffixes or the taxonomic
 family can join it from KSSL's own data, or from OSSL's site table, by

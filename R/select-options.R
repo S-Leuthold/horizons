@@ -33,6 +33,16 @@ FILTER_FUNCTIONS_TEXT <- "<, <=, >, >=, ==, !=, %in%, between(), is.na(), &, |, 
 ## The values of `missing_carbonate`, the default first
 MISSING_CARBONATE <- c("na", "zero")
 
+## The values a category read from OSSL's text can hold, by the site table's
+## rule for it, where the rule's values are a fixed list: the soil orders,
+## the master horizons and the texture classes, as the build writes them. A
+## great group has no fixed list.
+CATEGORY_VALUES <- list(
+  soil_order     = sort(unique(unname(SOIL_ORDER_ELEMENTS)), method = "radix"),
+  master_horizon = MASTER_HORIZONS,
+  texture_class  = TEXTURE_CLASSES
+)
+
 
 ## ---------------------------------------------------------------------------
 ## kssl()
@@ -84,8 +94,9 @@ MISSING_CARBONATE <- c("na", "zero")
 #' against the columns horizons records of the library, and refuses a name
 #' that is neither a column nor a variable, a function outside those above,
 #' a value that is not numbers or text, text compared with numbers, a column
-#' of text ordered, and a named argument in `...` (`oc = 7` for `oc == 7`),
-#' with one `horizons_error_input` that lists each. `select_training()` checks the
+#' of text ordered, a value a category does not hold (below), and a named
+#' argument in `...` (`oc = 7` for `oc == 7`), with one
+#' `horizons_error_input` that lists each. `select_training()` checks the
 #' object again at its door.
 #'
 #' **Filters limit the draw, not the similarity space.** A filter works as
@@ -189,6 +200,16 @@ MISSING_CARBONATE <- c("na", "zero")
 #'   ("muck", "peat", "slightly decomposed plant material", "bedrock"), 586 a
 #'   range of classes ("silt loam to loam"), 128 a stratified texture, and
 #'   17 something else, most of them abbreviations ("sil").
+#'
+#' A filter matches a category whole, ignoring case. A value it matches
+#' `soil_order`, `master_horizon` or `texture_class` with is stored as the
+#' category writes it, so `kssl(soil_order == "mollisols")` stores
+#' `soil_order == "Mollisols"`, and a value the category does not hold in
+#' any case ("Molisols", "Ap") is refused when `kssl()` is called, with the
+#' values it holds. The great groups are not a fixed list, so a `great_group`
+#' value is not checked; it is stored as the great groups are written, with
+#' a capital first letter and the rest in lower case ("argiustolls" is
+#' stored "Argiustolls"). The columns hold the categories as published.
 #'
 #' A user who needs the text itself, a horizon's suffixes or the taxonomic
 #' family can join it from KSSL's own data, or from OSSL's site table, by
@@ -295,7 +316,9 @@ kssl <- function(..., missing_carbonate = c("na", "zero")) {
 #'
 #' @description
 #' What each registered library's constructor calls: translates the filters
-#' to their stored form ([translate_filter()]), resolves `missing_carbonate`
+#' to their stored form ([translate_filter()]), writes the values they match
+#' a category with as the category writes them ([category_forms()]),
+#' resolves `missing_carbonate`
 #' as `select_training()` resolves `depth` (a value of the choices, or the
 #' first of several), and checks the object it builds with the checker the
 #' door uses ([check_library_options()]). Every problem with the filters and
@@ -329,7 +352,8 @@ library_options <- function(name, filters = list(), missing_carbonate = "na",
 
   }
 
-  columns <- library_columns(entry)$column
+  cols    <- library_columns(entry)
+  columns <- cols$column
 
   ## A named filter is a mistyped `==` or an argument the constructor does
   ## not have; the rest are translated to their stored form
@@ -342,6 +366,7 @@ library_options <- function(name, filters = list(), missing_carbonate = "na",
   translated <- lapply(filters[!named], translate_filter, columns = columns, library = name)
   findings   <- c(findings, unlist(lapply(translated, `[[`, "findings")))
   stored     <- Filter(Negate(is.null), lapply(translated, `[[`, "filter"))
+  stored     <- lapply(stored, category_forms, cols = cols)
 
   if (is.character(missing_carbonate) && length(missing_carbonate) >= 1L &&
       all(missing_carbonate %in% MISSING_CARBONATE)) {
@@ -724,6 +749,81 @@ named_filter_finding <- function(name, quo, columns, library) {
 }
 
 
+#' A filter's category values, as the categories write them
+#'
+#' @description
+#' The values a stored filter matches a category with (`==`, `!=`,
+#' `%in%`), written as the category writes them ([category_form()]), so
+#' `soil_order == "mollisols"` is stored `soil_order == "Mollisols"`. A
+#' value a category with a fixed list does not hold, in any case, is left as
+#' written for [filter_findings()] to refuse.
+#'
+#' @param filter A stored filter.
+#' @param cols The library's columns, [library_columns()].
+#' @return The filter, its category values rewritten.
+#' @noRd
+category_forms <- function(filter, cols) {
+
+  if (!is.call(filter) || !is.symbol(filter[[1]])) return(filter)
+
+  name <- as.character(filter[[1]])
+
+  if (name %in% c("&", "|", "!")) {
+
+    for (i in seq_along(filter)[-1]) filter[[i]] <- category_forms(filter[[i]], cols)
+
+  } else if (name %in% c("==", "!=", "%in%") && length(filter) == 3L) {
+
+    for (side in 2:3) {
+
+      column <- filter[[side]]
+      value  <- filter[[5L - side]]
+      rule   <- if (is.symbol(column)) cols$derive[match(as.character(column), cols$column)] else NA
+
+      if (!is.na(rule) && is.character(value)) filter[[5L - side]] <- category_form(value, rule)
+
+    }
+
+  }
+
+  filter
+
+}
+
+
+#' Values as a category writes them
+#'
+#' @description
+#' A category with a fixed list of values (`CATEGORY_VALUES`) takes the
+#' list's value each one matches ignoring case, and a value that matches
+#' none stays as written. A great group, which has no fixed list, is written
+#' with a capital first letter and the rest in lower case ("Argiustolls"),
+#' as the build writes great groups. Another rule leaves the values alone.
+#'
+#' @param value `character.` The values.
+#' @param rule `character(1).` The column's rule, the site table's `derive`.
+#' @return `character`, as long as `value`.
+#' @noRd
+category_form <- function(value, rule) {
+
+  if (identical(rule, "great_group")) {
+
+    return(paste0(toupper(substr(value, 1L, 1L)), tolower(substring(value, 2L))))
+
+  }
+
+  known <- CATEGORY_VALUES[[rule]]
+
+  if (is.null(known)) return(value)
+
+  hit <- match(tolower(value), tolower(known))
+  value[!is.na(hit)] <- known[hit[!is.na(hit)]]
+
+  value
+
+}
+
+
 ## ---------------------------------------------------------------------------
 ## Checking a stored filter
 ## ---------------------------------------------------------------------------
@@ -838,6 +938,22 @@ filter_findings <- function(filter, cols, library) {
 
   }
 
+  ## A category with a fixed list holds only its values, so a value a
+  ## filter matches it with is one of them, as category_forms() writes it
+  known_values <- function(column, value, part) {
+
+    rule    <- cols$derive[match(as.character(column), cols$column)]
+    known   <- if (!is.na(rule)) CATEGORY_VALUES[[rule]]
+    unknown <- if (is.character(value)) setdiff(value, known) else character()
+
+    if (is.null(known) || !length(unknown)) return(invisible(NULL))
+
+    say(part, cli::format_inline(
+      "matches {.field {as.character(column)}} with {.val {unknown}}, which {?is/are} not among its values: {.val {known}}"
+    ))
+
+  }
+
   ## A column's kind against a value's, or another column's
   agree <- function(a, b, part) {
 
@@ -901,12 +1017,15 @@ filter_findings <- function(filter, cols, library) {
         n <- c(a$n, b$n)
         if (length(n) && n != 1L) {
           say(e, cli::format_inline("compares with {n} values; a comparison takes one, and {.code %in%} several"))
+        } else if (xor(is_column(args[[1]]), is_column(args[[2]]))) {
+          column <- if (is_column(args[[1]])) 1L else 2L
+          known_values(args[[column]], args[[3L - column]], e)
         }
       }
     } else if (identical(name, "%in%") && length(args) == 2L && is_column(args[[1]]) && !is.symbol(args[[2]]) && !is.call(args[[2]])) {
       a <- operand(args[[1]], e)
       b <- operand(args[[2]], e)
-      if (!is.null(b)) agree(a, b, e)
+      if (!is.null(b) && agree(a, b, e)) known_values(args[[1]], args[[2]], e)
     } else if (identical(name, "between") && length(args) == 3L && is_column(args[[1]]) &&
                !is.symbol(args[[2]]) && !is.symbol(args[[3]])) {
       a     <- operand(args[[1]], e)

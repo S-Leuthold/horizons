@@ -205,8 +205,9 @@ library_registry <- function() {
 #'
 #' @return `data.frame` with one row per column: `column` (its name in the
 #'   library), `type` (`"character"`, `"numeric"` or `"integer"`), `unit`
-#'   (`NA` where it has none), and `kind` (`"id"`, `"site"` or
-#'   `"property"`), in that order of kind.
+#'   (`NA` where it has none), `kind` (`"id"`, `"site"` or `"property"`), in
+#'   that order of kind, and `derive` (the site table's rule for a column
+#'   read from OSSL's text, such as `"soil_order"`; `NA` for the rest).
 #' @noRd
 library_columns <- function(entry) {
 
@@ -218,6 +219,7 @@ library_columns <- function(entry) {
     type   = c("character", site$type, rep("numeric", nrow(props))),
     unit   = c(NA_character_, site$unit, props$unit),
     kind   = c("id", rep("site", nrow(site)), rep("property", nrow(props))),
+    derive = c(NA_character_, site$derive, rep(NA_character_, nrow(props))),
     stringsAsFactors = FALSE
   )
 
