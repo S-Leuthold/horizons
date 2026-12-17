@@ -628,8 +628,9 @@ test_that("the build's ids, spectra, upper depth and responses are the fixture's
 
   a <- suppressMessages(resolve_source("mini", verbose = FALSE))$pool$data$analysis
 
-  ## The fixture's tables as written, read back as the build reads them
-  read <- function(table) as.data.frame(data.table::fread(file.path(dir, paste0(table, ".csv.gz"))))
+  ## The fixture's tables as written, read back as the build reads them:
+  ## decompressed with base R, since fread() needs R.utils for a .gz
+  read <- function(table) as.data.frame(data.table::fread(decompress_gz(file.path(dir, paste0(table, ".csv.gz")))))
   mir  <- read("mir")
   lab  <- read("lab")
   site <- read("site")
@@ -680,7 +681,7 @@ test_that("the recipe keeps every registered site column as meta, in its type, w
   ## The fixture's site table, row for row with the library: its numbers as
   ## fread() parses them, its text as written
   path <- file.path(dir, "site.csv.gz")
-  n    <- as.data.frame(data.table::fread(path))
+  n    <- as.data.frame(data.table::fread(decompress_gz(path)))
   n    <- n[match(a$sample_id, n$id.layer_uuid_txt), ]
   site <- utils::read.csv(gzfile(path), colClasses = "character", check.names = FALSE)
   s    <- site[match(a$sample_id, site$id.layer_uuid_txt), ]
