@@ -303,7 +303,7 @@ test_that("the checker refuses an object edited or built by hand, as the door wi
   odd$filters <- list(call("<", quote(oc), 3, 4), quote(is.na(x = oc)))
   found <- check_library_options(odd)
   expect_match(found[1], "must be a condition on a column", fixed = TRUE)
-  expect_match(found[2], "names its arguments, as `is.na(x = oc)`", fixed = TRUE)
+  expect_match(found[2], "`is.na(x = oc)` names its arguments", fixed = TRUE)
 
   ## A stored value with a class or names is not one the constructor wrote
   classed <- x
