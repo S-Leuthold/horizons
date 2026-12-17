@@ -1731,7 +1731,7 @@ test_that("a named property with too few eligible rows is refused naming the fil
 
 })
 
-test_that("a skipped resemblance check names fewer or looser filters when filters restricted the draw", {
+test_that("a skipped resemblance check says what restricted the draw, in the hint a thin property's refusal gives", {
 
   m   <- local_mini_kssl()
   a   <- m$pool$data$analysis
@@ -1772,13 +1772,26 @@ test_that("a skipped resemblance check names fewer or looser filters when filter
     "Fewer or looser filters draw from more."), length(isA), nrow(a)), fixed = TRUE)
   expect_false(grepl("depth = \"all\"", only$text, fixed = TRUE))
 
-  ## No filter: the warning as it was, depth's way to more and no hint
+  ## Depth alone: the same hint, depth's way to more and no filters'
   plain <- skip_text("kssl", control = control_horizons(min_resemblance_rows = length(top) + 1L))
 
   expect_match(plain$text, paste0(
-    "Nothing says whether the targets resemble the rows they were drawn from; `depth = \"all\"` gives it more ",
-    "rows to measure against, and `control_horizons(min_resemblance_rows = )` sets how many it needs."), fixed = TRUE)
-  expect_false(grepl("eligible under", plain$text, fixed = TRUE))
+    "Nothing says whether the targets resemble the rows they were drawn from; ",
+    "`control_horizons(min_resemblance_rows = )` sets how many it needs."), fixed = TRUE)
+  expect_match(plain$text, sprintf(paste0(
+    "%d of the library's %d rows are eligible under `depth = \"topsoil\"` (upper depth < 30 cm). ",
+    "`depth = \"all\"` draws from every depth."), length(top), nrow(a)), fixed = TRUE)
+  expect_false(grepl("filters", plain$text, fixed = TRUE))
+
+  ## Nothing restricted the draw: no hint, and no word of depth, which would
+  ## reach no more rows
+  open <- skip_text("kssl", depth = "all", control = control_horizons(min_resemblance_rows = nrow(a) + 1L))
+
+  expect_match(open$text, paste0(
+    "Nothing says whether the targets resemble the rows they were drawn from; ",
+    "`control_horizons(min_resemblance_rows = )` sets how many it needs."), fixed = TRUE)
+  expect_false(grepl("depth", open$text, fixed = TRUE))
+  expect_false(grepl("eligible under", open$text, fixed = TRUE))
 
 })
 

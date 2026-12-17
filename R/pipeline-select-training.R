@@ -855,25 +855,23 @@ select_training <- function(x, library,
 
   }
 
-  ## The check measures against the eligible rows, so a draw a registered
-  ## library's filters restricted says what restricted it and what reaches
-  ## more, in the hint the refusals of a thin property give; a draw without
-  ## filters keeps its one line.
+  ## The check measures against the eligible rows, so its skip warning says
+  ## what restricted them, depth or a registered library's filters, and what
+  ## reaches more, in the hint the refusals of a thin property give; a draw
+  ## nothing restricted gets no hint.
 
   resemblance <- out$selection$resemblance
 
   if (!is.null(resemblance$skipped)) {
 
     restricted <- out$selection$eligible
-    filtered   <- any(restricted$rules$source == "filter")
 
     log_warning(collector, "skipped", c(
       "The resemblance check did not run: {resemblance$skipped}.",
       "i" = paste0("Nothing says whether the targets resemble the rows they were drawn from; ",
-                   if (!filtered) "{.code depth = \"all\"} gives it more rows to measure against, and ",
                    "{.code control_horizons(min_resemblance_rows = )} sets how many it needs."),
-      if (filtered) restriction_hint(restricted$rules, restricted$n_eligible, restricted$n_library,
-                                     out$selection$library$name)
+      restriction_hint(restricted$rules, restricted$n_eligible, restricted$n_library,
+                       out$selection$library$name)
     ))
 
   }
@@ -2313,11 +2311,10 @@ abort_select_inputs <- function(findings, call = rlang::caller_env()) {
 #'
 #' @description
 #' The `i` bullet the refusals and warnings about a property with too few
-#' rows carry when depth or a registered library's filters restricted the
-#' draw, and the resemblance check's skip warning when filters did: the rows
-#' eligible under them all, of
-#' the library's, each rule's own count when there are several, and what
-#' draws from more. Plain text, escaped, since a filter's text can hold a
+#' rows, and the resemblance check's skip warning, carry when depth or a
+#' registered library's filters restricted the draw: the rows eligible under
+#' them all, of the library's, each rule's own count when there are several,
+#' and what draws from more. Plain text, escaped, since a filter's text can hold a
 #' brace.
 #'
 #' @param rules The record's `eligible$rules`: `source`, `rule`, `n_pass`.
