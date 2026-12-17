@@ -682,8 +682,9 @@ selection_facts <- function(x) {
 #' @description
 #' At print length three lines: the scope, groups, k and the rows the draw
 #' started from; the rows drawn per property; the space and the twins
-#' excluded. At summary length every fact of the record, with the rows
-#' removed since the draw when there are some.
+#' excluded. At summary length every fact of the record, the library drawn
+#' from and the rows eligible under what restricted the draw among them,
+#' with the rows removed since the draw when there are some.
 #'
 #' @inheritParams data_lines
 #' @param facts [selection_facts()]'s list, or `NULL`.
@@ -712,6 +713,7 @@ selection_lines <- function(facts, detail, all, n, width) {
     paste0(facts$scope, " scope (", facts$groups, "); properties: ", facts$properties, "; ", facts$k),
     paste0("targets: ", facts$target_rows, " rows (source: ", facts$target_source, ")"),
     paste0("pool: ", facts$pool_rows, " rows, ", facts$n_membership, " membership rows"),
+    paste0("library: ", facts$library, "; eligible: ", facts$eligible),
     paste0("drawn per property: ", facts$drawn),
     paste0("space: ", facts$space, ", ", facts$metric),
     paste0("twins excluded: ", facts$twins),

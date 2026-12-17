@@ -3478,6 +3478,71 @@ test_that("print() and summary() give k per property when the draw had one for e
 })
 
 
+test_that("summary() says which library was drawn from and the rows eligible under what restricted the draw", {
+
+  obj <- make_selected_object()
+
+  ## An object library with nothing restricting the draw
+  expect_true(printed_field("", "library: an object in memory; eligible: 12 of 12 rows") %in% summary_lines(obj))
+
+  ## A registered library with depth, a filter and the carbonate convention
+  obj$selection$library <- list(form = "registered", name = "kssl", version = "v1.2", path = NULL,
+                                citation = NULL, license = NULL, built_at = NULL, build = 3L,
+                                options = list(filters = list(quote(oc < 7)), missing_carbonate = "zero"),
+                                n_filled = 30L)
+  obj$selection$eligible <- list(n_library = 12L, n_eligible = 5L,
+                                 rules = tibble::tibble(source = c("depth", "filter"),
+                                                        rule   = c("upper_depth_cm < 30", "oc < 7"),
+                                                        n_pass = c(8L, 9L)))
+
+  expect_true(printed_field("", paste0("library: kssl v1.2, build 3, missing carbonate set to 0 on 30 rows; ",
+                                       "eligible: 5 of 12 rows (topsoil; oc < 7)")) %in% summary_lines(obj))
+
+  ## Without the convention, the library's name, version and build alone
+  obj$selection$library$options$missing_carbonate <- "na"
+  obj$selection$library$n_filled <- 0L
+
+  expect_true(printed_field("", "library: kssl v1.2, build 3; eligible: 5 of 12 rows (topsoil; oc < 7)") %in%
+                summary_lines(obj))
+
+  ## A library file is named by its path
+  obj$selection$library <- list(form = "path", path = "/data/pool.qs2")
+
+  expect_true(any(startsWith(summary_lines(obj), printed_field("", "library: file /data/pool.qs2; "))))
+
+  ## print() is unchanged
+  expect_false(any(grepl("eligible:", format(obj, width = Inf), fixed = TRUE)))
+
+})
+
+
+test_that("a record from before the eligible rows were kept validates, and summary() reads its parts as unknown", {
+
+  obj <- make_selected_object()
+  obj$selection$eligible <- NULL
+  obj$selection$library$options  <- NULL
+  obj$selection$library$n_filled <- NULL
+
+  expect_no_error(validate_horizons_data(obj))
+  expect_true(printed_field("", "library: an object in memory; eligible: unknown") %in% summary_lines(obj))
+
+  ## Parts set by hand to what they never hold read as unknown, and never
+  ## stop summary()
+  obj$selection$library  <- "kssl"
+  obj$selection$eligible <- list(n_library = "60", n_eligible = 5L, rules = "upper_depth_cm < 30")
+
+  expect_no_error(lines <- summary_lines(obj))
+  expect_true(printed_field("", "library: unknown; eligible: unknown") %in% lines)
+
+  obj$selection$library  <- list(form = "registered", name = "kssl", options = "zero")
+  obj$selection$eligible <- list(n_library = 60L, n_eligible = 5L, rules = "upper_depth_cm < 30")
+
+  expect_no_error(lines <- summary_lines(obj))
+  expect_true(printed_field("", "library: kssl unknown, build unknown; eligible: 5 of 60 rows") %in% lines)
+
+})
+
+
 test_that("summary.horizons_data has no selection block without a record", {
 
   obj    <- make_selected_object()
