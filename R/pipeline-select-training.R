@@ -1228,10 +1228,12 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   ## leave the space alone: a row is eligible when it passes depth's rule and
   ## every filter, and a filter that is NA on a row fails it, as in
   ## dplyr::filter(). The record keeps each rule with the rows it passes
-  ## alone.
+  ## alone, of the library's rows; a flagged row is one of them, and is never
+  ## eligible and passes no rule, since it is never drawn.
 
   filter_passes <- filter_pass(filters, usable)
   eligible      <- Reduce(`&`, filter_passes, depth_pass)
+  n_library     <- nrow(pool$data$analysis)
 
   if (!all(eligible)) for (p in properties) resp_tbl[[p]][!eligible] <- NA
 
@@ -1254,7 +1256,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   unmeasured <- properties[n_measured < 1L]
   thin       <- if (scope == "global") character() else setdiff(properties[n_measured < k_by[properties]], unmeasured)
 
-  rules_hint <- restriction_hint(rules, sum(eligible), length(eligible), lib_options$name)
+  rules_hint <- restriction_hint(rules, sum(eligible), n_library, lib_options$name)
   thin_rows  <- cli_escape(sprintf("%s: %d measured row%s, k = %d.", thin, n_measured[thin],
                                    ifelse(n_measured[thin] == 1L, "", "s"), k_by[thin]))
 
@@ -1905,7 +1907,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
     depth            = list(requested = depth, recorded = depth_recorded),
     ## Every restriction of the draw, depth's and the filters', and the
     ## rows eligible under them all
-    eligible         = list(n_library = length(pool_ids), n_eligible = sum(eligible), rules = rules),
+    eligible         = list(n_library = n_library, n_eligible = sum(eligible), rules = rules),
     membership       = membership,
     groups           = groups,
     pool_sizes       = pool_sizes,
@@ -2319,8 +2321,8 @@ abort_select_inputs <- function(findings, call = rlang::caller_env()) {
 #' brace.
 #'
 #' @param rules The record's `eligible$rules`: `source`, `rule`, `n_pass`.
-#' @param n_eligible,n_library The rows eligible, and the library's usable
-#'   rows.
+#' @param n_eligible,n_library The rows eligible, and the library's rows,
+#'   the flagged ones among them.
 #' @param library_name The registered library's name, for its constructor;
 #'   `NULL` for any other library, which has no filters.
 #' @return `NULL` when nothing restricted the draw; otherwise a named

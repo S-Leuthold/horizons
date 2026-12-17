@@ -338,6 +338,41 @@ test_that("the record says what restricted the draw, under every form of library
 })
 
 
+test_that("a flagged library row is one of the library's rows and never eligible, so summary() and the hint count the pool's rows", {
+
+  fx <- select_fixture(n_pool = 60)
+  a  <- fx$pool$data$analysis
+  n  <- nrow(a)
+
+  upper <- rep(c(0, 15, 60), length.out = n)
+  fx$pool$data$analysis$upper_depth_cm <- upper
+  fx$pool$data$role_map <- rbind(fx$pool$data$role_map, tibble::tibble(variable = "upper_depth_cm", role = "meta"))
+
+  ## A topsoil row flagged by an earlier step: never drawn, so not eligible
+  flagged  <- a$sample_id[upper < 30][1]
+  fx$pool  <- with_flag(fx$pool, flagged)
+  eligible <- sum(upper < 30 & a$sample_id != flagged)
+
+  out <- suppressWarnings(quiet_select(fx, k = 5))
+
+  expect_identical(out$selection$pool$n_rows, n)
+  expect_identical(out$selection$eligible$n_library, n)
+  expect_identical(out$selection$eligible$n_eligible, eligible)
+  expect_identical(out$selection$eligible$rules$n_pass, eligible)
+
+  ## summary() says the library's rows as its pool line does
+  lines <- summary_lines(out)
+  expect_true(any(grepl(sprintf("pool: %d rows", n), lines, fixed = TRUE)))
+  expect_true(any(grepl(sprintf("eligible: %d of %d rows (topsoil)", eligible, n), lines, fixed = TRUE)))
+
+  ## and so does the hint of a property refused for too few eligible rows
+  cnd <- rlang::catch_cnd(quiet_select(fx, k = eligible + 1L, properties = "clay"), classes = "horizons_error_input")
+  msg <- gsub("\\s+", " ", cli::ansi_strip(if (is.null(cnd)) "" else conditionMessage(cnd)))
+  expect_true(grepl(sprintf("%d of the library's %d rows are eligible", eligible, n), msg, fixed = TRUE))
+
+})
+
+
 test_that("a named k missing a property is reported with the pool's other problems", {
 
   fx <- select_fixture(n_pool = 60)
