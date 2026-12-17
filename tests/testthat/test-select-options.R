@@ -253,15 +253,20 @@ test_that("a call with named arguments is refused, %in% as every other, by kssl(
 
   local_no_download()
 
+  ## Whether a refusal holds a finding with this text
+  says <- function(findings, text) any(grepl(text, findings, fixed = TRUE))
+
   ## A named %in% swaps its sides as written: kssl() refuses it rather than
   ## storing it for the draw
-  cnd <- expect_error(kssl(`%in%`(table = oc, x = c(1, 2))), class = "horizons_error_input")
-  expect_match(cnd$findings, "names its arguments", fixed = TRUE)
-  expect_match(cnd$findings, "table = oc, x = c(1, 2)", fixed = TRUE)
+  cnd <- rlang::catch_cnd(kssl(`%in%`(table = oc, x = c(1, 2))), classes = "horizons_error_input")
+  expect_s3_class(cnd, "horizons_error_input")
+  expect_true(says(cnd$findings, "names its arguments"))
+  expect_true(says(cnd$findings, "table = oc, x = c(1, 2)"))
 
   ## An operator's names, which it prints without, are shown
-  cnd <- expect_error(kssl(`<`(e1 = oc, e2 = 7)), class = "horizons_error_input")
-  expect_match(cnd$findings, "e1 = oc, e2 = 7", fixed = TRUE)
+  cnd <- rlang::catch_cnd(kssl(`<`(e1 = oc, e2 = 7)), classes = "horizons_error_input")
+  expect_true(says(cnd$findings, "names its arguments, as"))
+  expect_true(says(cnd$findings, "e1 = oc, e2 = 7"))
 
   ## between()'s named arguments are put in order and stored without names
   expect_identical(kssl(between(oc, right = 5, left = 1))$filters, list(quote(between(oc, 1, 5))))
@@ -269,7 +274,7 @@ test_that("a call with named arguments is refused, %in% as every other, by kssl(
   ## The door refuses the same call built by hand
   x <- kssl(oc < 7)
   x$filters <- list(call("%in%", table = quote(oc), x = c(1, 2)))
-  expect_match(check_library_options(x), "names its arguments", fixed = TRUE)
+  expect_true(says(check_library_options(x), "names its arguments"))
 
 })
 
