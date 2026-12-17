@@ -278,6 +278,44 @@ test_that("a call with named arguments is refused, %in% as every other, by kssl(
 
 })
 
+test_that("a column of text is matched and never ordered, so a quoted number is refused against an id", {
+
+  local_no_download()
+
+  says  <- function(findings, text) any(grepl(text, findings, fixed = TRUE))
+  input <- function(expr) rlang::catch_cnd(expr, classes = "horizons_error_input")
+
+  ## An id written as text, ordered by a quoted number, would compare as
+  ## text ("9" after "25000")
+  cnd <- input(kssl(layer_id < "25001"))
+  expect_s3_class(cnd, "horizons_error_input")
+  expect_true(says(cnd$findings, "orders layer_id, which holds text; a filter orders numbers"))
+
+  ## between() on text, and a text column ordered by another
+  cnd <- input(kssl(between(soil_order, "A", "M"), soil_order < great_group))
+  expect_identical(length(cnd$findings), 2L)
+  expect_true(says(cnd$findings[1], "orders soil_order, which holds text"))
+  expect_true(says(cnd$findings[2], "orders soil_order, which holds text"))
+
+  ## Ordered by a number: the same refusal, without the advice to quote
+  ## the number, which is given only where text is matched
+  cnd <- input(kssl(layer_id > 25000, between(site_id, 1, 9)))
+  expect_identical(length(cnd$findings), 2L)
+  expect_true(says(cnd$findings[1], "orders layer_id"))
+  expect_true(says(cnd$findings[2], "orders site_id"))
+  expect_false(says(cnd$findings, "write the value in quotes"))
+  expect_true(says(input(kssl(layer_id == 25001))$findings, "write the value in quotes"))
+
+  ## Text matched is accepted
+  expect_length(kssl(layer_id == "25001", project != "x", site_id %in% c("1", "2"), is.na(soil_order))$filters, 4L)
+
+  ## The door refuses the same ordering built by hand
+  x <- kssl(oc < 7)
+  x$filters <- list(call(">=", quote(site_id), "100"))
+  expect_true(says(check_library_options(x), "orders site_id, which holds text"))
+
+})
+
 test_that("the checker refuses an object edited or built by hand, as the door will", {
 
   x <- kssl(oc < 7)

@@ -24,6 +24,7 @@
 ## Parentheses are dropped as a filter is stored, so a stored filter holds
 ## none, but one built by hand may.
 FILTER_COMPARISONS <- c("<", "<=", ">", ">=", "==", "!=")
+FILTER_ORDERINGS   <- c("<", "<=", ">", ">=")
 FILTER_FUNCTIONS   <- c(FILTER_COMPARISONS, "%in%", "between", "is.na", "&", "|", "!", "(")
 
 ## The same list, as a refusal says it
@@ -53,13 +54,17 @@ MISSING_CARBONATE <- c("na", "zero")
 #' **Filters.** Each argument in `...` is a condition on the library's
 #' columns, written as in `dplyr::filter()`, and a row can be drawn only
 #' where every condition is `TRUE`. A condition compares a column with a
-#' value or with another column (`<`, `<=`, `>`, `>=`, `==`, `!=`), tests a
-#' column against a set of values (`column %in% values`) or a range
-#' (`between(column, low, high)`, both ends included), or asks whether it is
-#' missing (`is.na(column)`), and conditions combine with `&`, `|`, `!` and
-#' parentheses. Nothing else can be used on a column: no arithmetic, no
-#' other function and no matching of text, so the categories below are
-#' matched exactly, as in `soil_order %in% c("Mollisols", "Alfisols")`. A
+#' value or with another column (`==`, `!=`, and for numbers `<`, `<=`, `>`,
+#' `>=`), tests a column against a set of values (`column %in% values`) or
+#' a column of numbers against a range (`between(column, low, high)`, both
+#' ends included), or asks whether it is missing (`is.na(column)`), and
+#' conditions combine with `&`, `|`, `!` and parentheses. Text is matched,
+#' never ordered: a column of text takes `==`, `!=`, `%in%` and `is.na()`,
+#' since text orders as text (`layer_id`, a number written as text, would
+#' put "9" after "25000"). Nothing else can be used on a column: no
+#' arithmetic, no other function and no matching of part of a text, so the
+#' categories below are matched whole, as in
+#' `soil_order %in% c("Mollisols", "Alfisols")`. A
 #' row where a condition is `NA`, because the column is missing there, is
 #' not drawn, as in `filter()`. `%in%` is `FALSE` on a missing value, as in
 #' R, and `is.na(oc) | oc < 7` keeps the rows with no organic carbon.
@@ -78,9 +83,9 @@ MISSING_CARBONATE <- c("na", "zero")
 #' **Checked before anything is downloaded.** `kssl()` checks every filter
 #' against the columns horizons records of the library, and refuses a name
 #' that is neither a column nor a variable, a function outside those above,
-#' a value that is not numbers or text, text compared with numbers, and a
-#' named argument in `...` (`oc = 7` for `oc == 7`), with one
-#' `horizons_error_input` that lists each. `select_training()` checks the
+#' a value that is not numbers or text, text compared with numbers, a column
+#' of text ordered, and a named argument in `...` (`oc = 7` for `oc == 7`),
+#' with one `horizons_error_input` that lists each. `select_training()` checks the
 #' object again at its door.
 #'
 #' **Filters limit the draw, not the similarity space.** A filter works as
@@ -734,8 +739,10 @@ named_filter_finding <- function(name, quo, columns, library) {
 #' no `NA` and no attributes, one value in a comparison and at each end of
 #' `between()`. Text is compared with a text column and numbers with a
 #' numeric one, by the column types the registry lists, since R compares
-#' text with a number as text without a word. Anything else, an environment,
-#' a quosure or a function among them, is a finding.
+#' text with a number as text without a word; and only numbers are ordered
+#' (`<`, `<=`, `>`, `>=`, `between()`), since text orders as text ("9" after
+#' "25000") and by the session's collation. Anything else, an environment, a
+#' quosure or a function among them, is a finding.
 #'
 #' @param filter A stored filter.
 #' @param cols The library's columns, [library_columns()].
@@ -815,6 +822,22 @@ filter_findings <- function(filter, cols, library) {
 
   }
 
+  ## An ordering takes numbers: a text column, whatever it is ordered by, is
+  ## matched with ==, != or %in%
+  orders_numbers <- function(operands, part) {
+
+    text <- Filter(function(o) !is.null(o$column) && identical(o$kind, "text"), operands)
+
+    if (!length(text)) return(TRUE)
+
+    say(part, cli::format_inline(
+      "orders {.field {text[[1]]$column}}, which holds text; a filter orders numbers, and matches text with {.code ==}, {.code !=} and {.code %in%}"
+    ))
+
+    FALSE
+
+  }
+
   ## A column's kind against a value's, or another column's
   agree <- function(a, b, part) {
 
@@ -872,6 +895,8 @@ filter_findings <- function(filter, cols, library) {
       if (is.null(a) || is.null(b)) return(invisible(NULL))
       if (is.null(a$column) && is.null(b$column)) {
         say(e, cli::format_inline("names no column of the {.val {library}} library"))
+      } else if (name %in% FILTER_ORDERINGS && !orders_numbers(list(a, b), e)) {
+        NULL
       } else if (agree(a, b, e)) {
         n <- c(a$n, b$n)
         if (length(n) && n != 1L) {
@@ -887,7 +912,9 @@ filter_findings <- function(filter, cols, library) {
       a     <- operand(args[[1]], e)
       ends  <- lapply(args[2:3], operand, part = e)
       if (any(vapply(ends, is.null, logical(1)))) return(invisible(NULL))
-      if (any(vapply(ends, function(b) b$n != 1L, logical(1)))) {
+      if (!orders_numbers(list(a), e)) {
+        NULL
+      } else if (any(vapply(ends, function(b) b$n != 1L, logical(1)))) {
         say(e, cli::format_inline("must be written {.code between(column, low, high)}, with one value at each end"))
       } else if (agree(a, ends[[1]], e)) {
         agree(a, ends[[2]], e)

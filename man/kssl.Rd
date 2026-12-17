@@ -39,13 +39,17 @@ exactly what \code{"kssl"} draws.
 \strong{Filters.} Each argument in \code{...} is a condition on the library's
 columns, written as in \code{dplyr::filter()}, and a row can be drawn only
 where every condition is \code{TRUE}. A condition compares a column with a
-value or with another column (\code{<}, \code{<=}, \code{>}, \code{>=}, \code{==}, \code{!=}), tests a
-column against a set of values (\code{column \%in\% values}) or a range
-(\code{between(column, low, high)}, both ends included), or asks whether it is
-missing (\code{is.na(column)}), and conditions combine with \code{&}, \code{|}, \code{!} and
-parentheses. Nothing else can be used on a column: no arithmetic, no
-other function and no matching of text, so the categories below are
-matched exactly, as in \code{soil_order \%in\% c("Mollisols", "Alfisols")}. A
+value or with another column (\code{==}, \code{!=}, and for numbers \code{<}, \code{<=}, \code{>},
+\code{>=}), tests a column against a set of values (\code{column \%in\% values}) or
+a column of numbers against a range (\code{between(column, low, high)}, both
+ends included), or asks whether it is missing (\code{is.na(column)}), and
+conditions combine with \code{&}, \code{|}, \code{!} and parentheses. Text is matched,
+never ordered: a column of text takes \code{==}, \code{!=}, \code{\%in\%} and \code{is.na()},
+since text orders as text (\code{layer_id}, a number written as text, would
+put "9" after "25000"). Nothing else can be used on a column: no
+arithmetic, no other function and no matching of part of a text, so the
+categories below are matched whole, as in
+\code{soil_order \%in\% c("Mollisols", "Alfisols")}. A
 row where a condition is \code{NA}, because the column is missing there, is
 not drawn, as in \code{filter()}. \code{\%in\%} is \code{FALSE} on a missing value, as in
 R, and \code{is.na(oc) | oc < 7} keeps the rows with no organic carbon.
@@ -64,9 +68,9 @@ is compared with a column of text, and numbers with a column of numbers.
 \strong{Checked before anything is downloaded.} \code{kssl()} checks every filter
 against the columns horizons records of the library, and refuses a name
 that is neither a column nor a variable, a function outside those above,
-a value that is not numbers or text, text compared with numbers, and a
-named argument in \code{...} (\code{oc = 7} for \code{oc == 7}), with one
-\code{horizons_error_input} that lists each. \code{select_training()} checks the
+a value that is not numbers or text, text compared with numbers, a column
+of text ordered, and a named argument in \code{...} (\code{oc = 7} for \code{oc == 7}),
+with one \code{horizons_error_input} that lists each. \code{select_training()} checks the
 object again at its door.
 
 \strong{Filters limit the draw, not the similarity space.} A filter works as
