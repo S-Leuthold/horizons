@@ -997,11 +997,18 @@ SOIL_ORDER_ELEMENTS <- c(
 #' @description
 #' The last word of the classification ("Fine-loamy, mixed, mesic Typic
 #' Argiustolls" gives "argiustoll"), lower-cased, with a plural "s" dropped.
-#' Whether it is a great group is for [soil_order_of()] to say.
+#' A classification names a great group only in its subgroup, which is two
+#' words or more after the family's last comma ("mesic Typic Argiustolls",
+#' or "Typic Argiustoll" alone), so one whose last comma-separated part is a
+#' single word ends in a family class ("Isotic, frigid") and gives `NA`.
+#' Whether the word is a great group is for [soil_order_of()] to say.
 #' @noRd
 great_group_word <- function(taxonomy) {
 
-  sub("s$", "", tolower(sub(".*\\s", "", trimws(taxonomy))))
+  last <- trimws(sub(".*,", "", trimws(taxonomy)))
+  word <- sub("s$", "", tolower(sub(".*\\s", "", last)))
+
+  ifelse(grepl("\\s", last), word, NA_character_)
 
 }
 
@@ -1010,8 +1017,9 @@ great_group_word <- function(taxonomy) {
 #' @description
 #' From the great group, the classification's last word, by the formative
 #' element of its order that ends it (`SOIL_ORDER_ELEMENTS`). A
-#' classification whose last word ends in no order's element names no great
-#' group ("Coarse-silty, mixed, mesic") and has no order.
+#' classification with no subgroup ([great_group_word()]), or whose last
+#' word ends in no order's element, names no great group ("Coarse-silty,
+#' mixed, mesic", "Isotic, frigid") and has no order.
 #'
 #' @param taxonomy `character.` OSSL's `pedon.taxa_usda_txt`.
 #' @return `character`: the order as Soil Taxonomy writes it ("Mollisols"),
@@ -1060,15 +1068,17 @@ MASTER_HORIZONS <- c("O", "A", "E", "B", "C", "R", "L", "W", "M")
 #'
 #' @description
 #' The designation's first letter once any discontinuity number is dropped
-#' ("2Bt" gives "B"), when it is a master horizon. A transitional horizon
-#' takes its first letter ("AB" gives "A"). Anything else is `NA`.
+#' ("2Bt" gives "B"), with the caret that marks human-transported material
+#' after it ("^Au" and "2^C1" give "A" and "C"), when it is a master
+#' horizon. A transitional horizon takes its first letter ("AB" gives "A").
+#' Anything else is `NA`.
 #'
 #' @param designation `character.` OSSL's `horizon.designation_usda_txt`.
 #' @return `character`, one of `MASTER_HORIZONS` or `NA`.
 #' @noRd
 master_horizon_of <- function(designation) {
 
-  first <- substr(sub("^[0-9]+", "", trimws(designation)), 1L, 1L)
+  first <- substr(sub("^[0-9]*\\^?", "", trimws(designation)), 1L, 1L)
 
   ifelse(first %in% MASTER_HORIZONS, first, NA_character_)
 

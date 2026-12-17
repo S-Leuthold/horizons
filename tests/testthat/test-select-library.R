@@ -776,10 +776,23 @@ test_that("the derived site columns read OSSL's text by the published rules", {
   expect_identical(soil_order_of(NA_character_), NA_character_)
   expect_identical(great_group_of(NA_character_), NA_character_)
 
-  ## The master horizon: discontinuity digits dropped, a transitional
-  ## horizon's first letter, anything else missing
+  ## A great group is read only from a subgroup, two words or more after
+  ## the last comma: a classification ending in a family class has none,
+  ## though "frigid" ends in an Aridisol's element, and neither has a great
+  ## group named alone
+  no_group <- c("Frigid", "Isotic, frigid", "Coarse-loamy, mixed, superactive, frigid",
+                "Fine-loamy, mixed, superactive, frigid", "Argiustolls")
+  expect_identical(soil_order_of(no_group),  rep(NA_character_, 5))
+  expect_identical(great_group_of(no_group), rep(NA_character_, 5))
+  expect_identical(soil_order_of(c("frigid Typic Haplocryid", "Isotic, frigid Typic Haplocryids")),
+                   c("Aridisols", "Aridisols"))
+
+  ## The master horizon: discontinuity digits dropped, with the caret of
+  ## human-transported material after them, a transitional horizon's first
+  ## letter, anything else missing
   hz <- c("2Bt" = "B", AB = "A", Ap = "A", Oi = "O", E = "E", Cr = "C", R = "R", "3Bk2" = "B",
-          "E/B" = "E", Ha = NA, "control sect" = NA)
+          "E/B" = "E", "^A" = "A", "^Au" = "A", "^C1" = "C", "2^C1" = "C",
+          Ha = NA, "control sect" = NA, "^" = NA, "2(E/B)" = NA)
   expect_identical(master_horizon_of(names(hz)), unname(hz))
   expect_identical(master_horizon_of(NA_character_), NA_character_)
 
