@@ -167,6 +167,8 @@ test_that("the download notice is one text: the tree says what the question says
 
     expect_identical(words(tree), asked)
     expect_match(asked, if (rebuild) "was built by an earlier version of horizons" else "is not cached yet", fixed = TRUE)
+    ## A rebuild says what the build changed; a first use has nothing to compare
+    expect_identical(grepl(entry$build_note, asked, fixed = TRUE), rebuild)
     expect_match(asked, paste0(entry$credit, " Please cite: ", entry$citation), fixed = TRUE)
 
   }
@@ -425,14 +427,14 @@ test_that("a cached library from another build is built again, after asking why,
   first <- suppressMessages(resolve_source("mini", verbose = FALSE))
   path  <- library_cache_path(entry)
 
-  expect_identical(first$record$build, 2L)
+  expect_identical(first$record$build, 3L)
   expect_identical(nrow(first$pool$data$analysis), 8L)
 
   ## The issue's case: a release whose recipe keeps two rows, under the same
   ## name and version, and a raised build. The entry names its recipe, so
   ## the recipe it names is replaced
   newer       <- entry
-  newer$build <- 3L
+  newer$build <- 4L
   real_build  <- build_ossl_library
   local_mocked_bindings(
     library_registry   = function() list(mini = newer),
@@ -451,8 +453,8 @@ test_that("a cached library from another build is built again, after asking why,
   )
 
   expect_identical(nrow(rebuilt$pool$data$analysis), 2L)
-  expect_identical(rebuilt$record$build, 3L)
-  expect_identical(qs2::qs_read(path)$record$build, 3L)
+  expect_identical(rebuilt$record$build, 4L)
+  expect_identical(qs2::qs_read(path)$record$build, 4L)
   expect_match(log_rows(collector)$message, "was built by an earlier version of horizons, so it was rebuilt", fixed = TRUE)
 
   ## A library cached before builds were recorded has none, and is built
@@ -467,7 +469,7 @@ test_that("a cached library from another build is built again, after asking why,
 
   withr::local_options(horizons.library_download = TRUE)
   again <- suppressMessages(resolve_source("mini", verbose = FALSE))
-  expect_identical(again$record$build, 3L)
+  expect_identical(again$record$build, 4L)
 
   ## And the next draw reads the current build, without building
   local_mocked_bindings(download_sources = function(...) stop("downloaded again"))
@@ -612,6 +614,315 @@ test_that("the recipe maps every registered property from its own column, decomp
 
 })
 
+
+## ---------------------------------------------------------------------------
+## The site columns
+## ---------------------------------------------------------------------------
+
+test_that("the build's ids, spectra, upper depth and responses are the fixture's, with the site columns beside them", {
+
+  dir   <- withr::local_tempdir()
+  entry <- make_mini_ossl(dir)
+  local_mini_registry(entry)
+  withr::local_options(horizons.library_download = TRUE)
+
+  a <- suppressMessages(resolve_source("mini", verbose = FALSE))$pool$data$analysis
+
+  ## The fixture's tables as written, read back as the build reads them:
+  ## decompressed with base R, since fread() needs R.utils for a .gz
+  read <- function(table) as.data.frame(data.table::fread(decompress_gz(file.path(dir, paste0(table, ".csv.gz")))))
+  mir  <- read("mir")
+  lab  <- read("lab")
+  site <- read("site")
+
+  ## The rows the recipe keeps (KSSL, the Vertex 70, a complete spectrum), in
+  ## radix order of their ids
+  kept <- mir$id.layer_uuid_txt[mir$dataset.code_ascii_txt == "KSSL.SSL" &
+                                  mir$scan.mir.model.name_utf8_txt == "Bruker Vertex 70 with HTS-XT accessory" &
+                                  stats::complete.cases(mir)]
+  expect_identical(a$sample_id, sort(kept, method = "radix"))
+
+  wn   <- as.integer(sub("^wn_", "", grep("^wn_", names(a), value = TRUE)))
+  spec <- as.matrix(mir[match(a$sample_id, mir$id.layer_uuid_txt), sprintf("scan_mir.%d_abs", wn)])
+  expect_identical(unname(as.matrix(a[, paste0("wn_", wn)])), unname(spec))
+
+  expect_identical(a$upper_depth_cm,
+                   as.numeric(site$layer.upper.depth_usda_cm[match(a$sample_id, site$id.layer_uuid_txt)]))
+  expect_identical(a$clay, lab$clay.tot_usda.a334_w.pct[match(a$sample_id, lab$id.layer_uuid_txt)])
+  expect_identical(a$oc, lab$oc_usda.c729_w.pct[match(a$sample_id, lab$id.layer_uuid_txt)])
+
+  ## The site columns sit between the id and the spectra, in the registry's
+  ## order, and nothing the registry does not name is kept
+  expect_identical(names(a)[!grepl("^wn_", names(a))],
+                   c("sample_id", entry$site$column, "clay", "oc"))
+
+})
+
+test_that("the recipe keeps every registered site column as meta, in its type, with empty text missing", {
+
+  dir   <- withr::local_tempdir()
+  entry <- make_mini_ossl(dir)
+  local_mini_registry(entry)
+  withr::local_options(horizons.library_download = TRUE)
+
+  pool <- suppressMessages(resolve_source("mini", verbose = FALSE))$pool
+  a    <- pool$data$analysis
+  rm   <- pool$data$role_map
+  st   <- entry$site
+
+  expect_identical(rm$role[match(st$column, rm$variable)], rep("meta", nrow(st)))
+
+  for (i in seq_len(nrow(st))) {
+
+    expect_type(a[[st$column[i]]], c(numeric = "double", integer = "integer", character = "character")[[st$type[i]]])
+
+  }
+
+  ## The fixture's site table, row for row with the library: its numbers as
+  ## fread() parses them, its text as written
+  path <- file.path(dir, "site.csv.gz")
+  n    <- as.data.frame(data.table::fread(decompress_gz(path)))
+  n    <- n[match(a$sample_id, n$id.layer_uuid_txt), ]
+  site <- utils::read.csv(gzfile(path), colClasses = "character", check.names = FALSE)
+  s    <- site[match(a$sample_id, site$id.layer_uuid_txt), ]
+  txt  <- function(x) ifelse(nzchar(x), x, NA_character_)
+  look <- function(x, map) unname(map[match(x, names(map))])
+
+  expect_identical(a$lower_depth_cm,   as.numeric(n$layer.lower.depth_usda_cm))
+  expect_identical(a$longitude,        as.numeric(n$longitude.point_wgs84_dd))
+  expect_identical(a$latitude,         as.numeric(n$latitude.point_wgs84_dd))
+  expect_identical(a$county_longitude, as.numeric(n$longitude.county_wgs84_dd))
+  expect_identical(a$county_latitude,  as.numeric(n$latitude.county_wgs84_dd))
+  expect_identical(a$project,          txt(s$id.project_ascii_txt))
+  expect_identical(a$layer_id,         s$id.layer_local_c)
+  expect_true(anyNA(a$lower_depth_cm))
+  expect_true(anyNA(a$longitude))
+
+  ## Identifiers are text as published, leading zeros kept
+  expect_identical(a$site_id, s$id.dataset.site_ascii_txt)
+  expect_true("0421" %in% a$site_id)
+
+  ## The year of the begin date
+  expect_identical(a$observation_year, as.integer(substr(s$observation.date.begin_iso.8601_yyyy.mm.dd, 1, 4)))
+
+  ## The categories read from the text; empty text and text no rule reads
+  ## are missing
+  expect_identical(a$soil_order, look(s$pedon.taxa_usda_txt, c(
+    "Fine-loamy, mixed, superactive, mesic Typic Argiustolls" = "Mollisols",
+    "Mixed, thermic Lamellic Ustipsamment"                    = "Entisols",
+    "Very-fine, kaolinitic, isohyperthermic Typic Hapludox"   = "Oxisols")))
+  expect_identical(a$great_group, look(s$pedon.taxa_usda_txt, c(
+    "Fine-loamy, mixed, superactive, mesic Typic Argiustolls" = "Argiustolls",
+    "Mixed, thermic Lamellic Ustipsamment"                    = "Ustipsamments",
+    "Very-fine, kaolinitic, isohyperthermic Typic Hapludox"   = "Hapludox")))
+  expect_identical(a$master_horizon, look(s$horizon.designation_usda_txt, c(
+    A = "A", Ap = "A", "2Bt1" = "B", AB = "A", Oi = "O", Bw = "B")))
+  expect_identical(a$texture_class, look(s$layer.texture_usda_txt, c(
+    "Silt loam" = "silt loam", "Gravelly Sandy clay loam" = "sandy clay loam",
+    "Very fine sandy loam" = "sandy loam", Clay = "clay")))
+
+  ## The fixture holds each kind of text the rules leave missing
+  expect_true(all(c("", "Coarse-silty, mixed, mesic") %in% s$pedon.taxa_usda_txt))
+  expect_true(all(c("", "control sect") %in% s$horizon.designation_usda_txt))
+  expect_true(all(c("", "Muck") %in% s$layer.texture_usda_txt))
+
+})
+
+test_that("a site column the release lacks is left out of the build, as a property the lab table lacks is", {
+
+  dropped <- c("layer.lower.depth_usda_cm", "pedon.taxa_usda_txt")
+  rel     <- mini_release_with(function(site) site[, !names(site) %in% dropped], table = "site")
+
+  a <- build_ossl_library(rel$raw, rel$entry, verbose = FALSE)$data$analysis
+
+  expect_false(any(c("lower_depth_cm", "soil_order", "great_group") %in% names(a)))
+  expect_true(all(setdiff(rel$entry$site$column, c("lower_depth_cm", "soil_order", "great_group")) %in% names(a)))
+
+  ## A site table holding only the ids builds a library with no site column,
+  ## so no depth to restrict by
+  rel <- mini_release_with(function(site) site["id.layer_uuid_txt"], table = "site")
+  a   <- build_ossl_library(rel$raw, rel$entry, verbose = FALSE)$data$analysis
+
+  expect_identical(names(a)[!grepl("^wn_", names(a))], c("sample_id", "clay", "oc"))
+  expect_identical(nrow(a), 8L)
+
+})
+
+test_that("the derived site columns read OSSL's text by the published rules", {
+
+  ## One great group of each order, in the classifications' forms: a family
+  ## and subgroup, a subgroup alone, plural or singular
+  tax <- c(
+    "Fine, mixed, active, mesic Typic Hapludalfs"             = "Alfisols|Hapludalfs",
+    "Ashy, glassy, frigid Typic Udivitrands"                  = "Andisols|Udivitrands",
+    "Loamy, mixed, superactive, thermic Typic Haplargids"     = "Aridisols|Haplargids",
+    "Loamy, mixed, hypergelic Typic Histoturbels"             = "Gelisols|Histoturbels",
+    "Mixed, thermic Lamellic Ustipsamment"                    = "Entisols|Ustipsamments",
+    "Fine-loamy, mixed, active, mesic Typic Dystrudepts"      = "Inceptisols|Dystrudepts",
+    "Euic, frigid Typic Haplosaprists"                        = "Histosols|Haplosaprists",
+    "Typic Argiustoll"                                        = "Mollisols|Argiustolls",
+    "Sandy, isotic, frigid Typic Haplorthods"                 = "Spodosols|Haplorthods",
+    "Very-fine, kaolinitic, isohyperthermic Typic Hapludox"   = "Oxisols|Hapludox",
+    "Fine, kaolinitic, thermic Typic Paleudults"              = "Ultisols|Paleudults",
+    "Fine, smectitic, thermic Typic Haplusterts"              = "Vertisols|Haplusterts",
+    ## No great group: a family alone
+    "Coarse-silty, mixed, mesic"                              = "NA|NA",
+    "Mixed"                                                   = "NA|NA"
+  )
+  want <- strsplit(unname(tax), "|", fixed = TRUE)
+  na   <- function(x) ifelse(x == "NA", NA_character_, x)
+
+  expect_identical(soil_order_of(names(tax)),  na(vapply(want, `[`, "", 1L)))
+  expect_identical(great_group_of(names(tax)), na(vapply(want, `[`, "", 2L)))
+  expect_identical(soil_order_of(NA_character_), NA_character_)
+  expect_identical(great_group_of(NA_character_), NA_character_)
+
+  ## A great group is read only from a subgroup, two words or more after
+  ## the last comma: a classification ending in a family class has none,
+  ## though "frigid" ends in an Aridisol's element, and neither has a great
+  ## group named alone
+  no_group <- c("Frigid", "Isotic, frigid", "Coarse-loamy, mixed, superactive, frigid",
+                "Fine-loamy, mixed, superactive, frigid", "Argiustolls")
+  expect_identical(soil_order_of(no_group),  rep(NA_character_, 5))
+  expect_identical(great_group_of(no_group), rep(NA_character_, 5))
+  expect_identical(soil_order_of(c("frigid Typic Haplocryid", "Isotic, frigid Typic Haplocryids")),
+                   c("Aridisols", "Aridisols"))
+
+  ## The master horizon: discontinuity digits dropped, with the caret of
+  ## human-transported material after them, a transitional horizon's first
+  ## letter, anything else missing
+  hz <- c("2Bt" = "B", AB = "A", Ap = "A", Oi = "O", E = "E", Cr = "C", R = "R", "3Bk2" = "B",
+          "E/B" = "E", "^A" = "A", "^Au" = "A", "^C1" = "C", "2^C1" = "C",
+          Ha = NA, "control sect" = NA, "^" = NA, "2(E/B)" = NA)
+  expect_identical(master_horizon_of(names(hz)), unname(hz))
+  expect_identical(master_horizon_of(NA_character_), NA_character_)
+
+  ## The texture class: every USDA texture modifier and the sand sizes
+  ## removed, then one of the twelve; a term used in lieu of texture, a range
+  ## and a stratified texture have none
+  tx <- c("Silt loam" = "silt loam", "Gravelly Sandy clay loam" = "sandy clay loam",
+          "Very fine sandy loam" = "sandy loam", "Loamy fine sand" = "loamy sand",
+          "Extremely cobbly Loam" = "loam", "Ashy Silt loam" = "silt loam",
+          "Very gravelly Coarse sand" = "sand", "Medium gravelly Loam" = "loam",
+          "Extremely paracobbly Clay loam" = "clay loam", "Parastony Loam" = "loam",
+          "Very shelly Very fine sandy loam" = "sandy loam", "Highly organic Silt loam" = "silt loam",
+          "Permanently frozen Silt loam" = "silt loam", "Diatomaceous Silt" = "silt",
+          "Marly Silt loam" = "silt loam", "Coprogenous Silt" = "silt", "Cemented Loam" = "loam",
+          "Woody Sandy loam" = "sandy loam", "Gravelly-artifactual Loam" = "loam",
+          "Mucky* Fine sand" = "sand", "Cherty Silt loam" = "silt loam",
+          "Mucky peat" = NA, "Muck" = NA, "Bedrock" = NA, "Slightly decomposed plant material" = NA,
+          "Highly decomposed plant material" = NA, "Cemented material" = NA,
+          "Silt loam to Loam" = NA, "Stratified Silt loam" = NA, "Stratified Sand to Loamy sand" = NA)
+  expect_identical(texture_class_of(names(tx)), unname(tx))
+  expect_identical(texture_class_of(tools::toTitleCase(TEXTURE_CLASSES)), TEXTURE_CLASSES)
+  expect_identical(texture_class_of(NA_character_), NA_character_)
+
+  ## The year of an ISO date written as text
+  expect_identical(year_of(c("2004-01-01", "2022-12-31", "not a date", NA)), c(2004L, 2022L, NA, NA))
+
+  ## Empty text is missing before any rule, and the type is the registry's
+  expect_identical(site_value(c("A", "", " "), "character", "master_horizon"), c("A", NA, NA))
+  expect_identical(site_value(c("KSSL: Sand Hills", ""), "character"), c("KSSL: Sand Hills", NA))
+  expect_identical(site_value(c(10L, NA), "numeric"), c(10, NA))
+  expect_identical(site_value(c("2004-01-01", ""), "integer", "year"), c(2004L, NA))
+  expect_error(site_value("A", "character", "horizon"), class = "horizons_error_internal")
+  expect_error(site_value("A", "logical"), class = "horizons_error_internal")
+
+})
+
+test_that("library_columns() names the id, the site columns and the properties with their types, from the entry alone", {
+
+  entry <- library_registry()$kssl
+  cols  <- library_columns(entry)
+
+  expect_named(cols, c("column", "type", "unit", "kind", "derive"))
+  expect_identical(cols$derive[match(c("soil_order", "great_group", "master_horizon", "texture_class",
+                                       "observation_year", "sample_id", "oc"), cols$column)],
+                   c("soil_order", "great_group", "master_horizon", "texture_class", "year", NA, NA))
+  expect_identical(cols$column, c("sample_id", entry$site$column, entry$properties$property))
+  expect_identical(cols$kind, c("id", rep("site", nrow(entry$site)), rep("property", nrow(entry$properties))))
+  expect_false(anyDuplicated(cols$column) > 0L)
+
+  expect_identical(entry$site$column, c(
+    "upper_depth_cm", "lower_depth_cm", "longitude", "latitude", "county_longitude",
+    "county_latitude", "soil_order", "great_group", "master_horizon", "texture_class",
+    "observation_year", "project", "site_id", "layer_id"))
+
+  type_of <- stats::setNames(cols$type, cols$column)
+  expect_identical(unname(type_of[c("sample_id", "soil_order", "great_group", "master_horizon",
+                                    "texture_class", "project", "site_id", "layer_id")]),
+                   rep("character", 8))
+  expect_identical(unname(type_of[c("upper_depth_cm", "lower_depth_cm", "longitude", "latitude",
+                                    "county_longitude", "county_latitude")]),
+                   rep("numeric", 6))
+  expect_identical(unname(type_of["observation_year"]), "integer")
+  expect_true(all(cols$type[cols$kind == "property"] == "numeric"))
+  expect_identical(cols$unit[cols$column %in% c("upper_depth_cm", "lower_depth_cm")], c("cm", "cm"))
+
+  ## The library built from an entry holds these columns, in these types,
+  ## besides its spectra: the miniature's lab table maps clay and oc
+  mini <- make_mini_ossl(withr::local_tempdir())
+  local_mini_registry(mini)
+  withr::local_options(horizons.library_download = TRUE)
+
+  a     <- suppressMessages(resolve_source("mini", verbose = FALSE))$pool$data$analysis
+  built <- names(a)[!grepl("^wn_", names(a))]
+  mc    <- library_columns(mini)
+
+  expect_identical(built, mc$column[mc$kind != "property" | mc$column %in% c("clay", "oc")])
+
+  for (col in built) {
+
+    expect_type(a[[col]], c(numeric = "double", integer = "integer", character = "character")[[type_of[[col]]]])
+
+  }
+
+})
+
+test_that("a library cached at build 2 is built again at build 3, and the question and the log say why", {
+
+  entry <- make_mini_ossl(withr::local_tempdir())
+  local_mini_registry(entry)
+  withr::local_options(horizons.library_download = TRUE)
+
+  expect_identical(library_registry()$mini$build, 3L)
+
+  suppressMessages(resolve_source("mini", verbose = FALSE))
+  path <- library_cache_path(entry)
+
+  as_build_2 <- function() {
+    lib <- qs2::qs_read(path)
+    lib$record$build <- 2L
+    qs2::qs_save(lib, path)
+  }
+
+  words <- function(s) trimws(gsub("\\s+", " ", gsub("[\u251C\u2500\u2502]", " ", paste(cli::ansi_strip(s), collapse = " "))))
+
+  ## Consented by the option: the tree says why, and so does the log
+  as_build_2()
+  collector <- log_open("select_training")
+  tree <- utils::capture.output(suppressMessages(
+    rebuilt <- resolve_source("mini", verbose = TRUE, collector = collector)
+  ))
+
+  expect_match(words(tree), paste("so it has to be built again.", entry$build_note), fixed = TRUE)
+  expect_match(log_rows(collector)$message, paste("so it was rebuilt.", entry$build_note), fixed = TRUE)
+  expect_identical(rebuilt$record$build, 3L)
+  expect_true("soil_order" %in% names(rebuilt$pool$data$analysis))
+
+  ## Asked in a session: the question says it before anything is downloaded
+  as_build_2()
+  withr::local_options(horizons.library_download = NULL)
+  local_mocked_bindings(askYesNo = function(...) FALSE, .package = "utils")
+
+  m <- expect_message(
+    expect_error(resolve_source("mini", ask = TRUE, verbose = FALSE), class = "horizons_error_consent"),
+    "has to be built again", fixed = TRUE)
+  expect_match(words(conditionMessage(m)), entry$build_note, fixed = TRUE)
+  expect_identical(qs2::qs_read(path)$record$build, 2L)
+
+})
+
 test_that("the cache file also resolves through the path form", {
 
   entry <- make_mini_ossl(withr::local_tempdir())
@@ -716,9 +1027,11 @@ test_that("topsoil, the default, draws only rows under 30 cm and records it", {
 
   expect_true(all(out$data$analysis$sample_id %in% top))
   expect_identical(out$selection$settings$depth, "topsoil")
-  expect_true(out$selection$depth$applied)
-  expect_identical(out$selection$depth$max_cm, SELECT_TOPSOIL_MAX_CM)
-  expect_identical(out$selection$depth$n_eligible, length(top))
+  expect_identical(out$selection$depth, list(requested = "topsoil", recorded = TRUE))
+  expect_identical(out$selection$eligible$rules,
+                   tibble::tibble(source = "depth", rule = paste0("upper_depth_cm < ", SELECT_TOPSOIL_MAX_CM),
+                                  n_pass = length(top)))
+  expect_identical(out$selection$eligible$n_eligible, length(top))
 
 })
 
@@ -731,7 +1044,8 @@ test_that("depth = 'all' can draw deep rows", {
                                                      fx$pool$data$analysis$sample_id)]
 
   expect_true(any(upper >= 30, na.rm = TRUE))
-  expect_false(out$selection$depth$applied)
+  expect_identical(out$selection$depth, list(requested = "all", recorded = TRUE))
+  expect_identical(nrow(out$selection$eligible$rules), 0L)
 
 })
 
@@ -741,8 +1055,8 @@ test_that("a library with no depth column draws from every row and says so", {
   out <- select_training(fx$targets, fx$pool, k = 20L)
 
   expect_false(out$selection$depth$recorded)
-  expect_false(out$selection$depth$applied)
-  expect_identical(out$selection$depth$n_eligible, nrow(fx$pool$data$analysis))
+  expect_identical(nrow(out$selection$eligible$rules), 0L)
+  expect_identical(out$selection$eligible$n_eligible, nrow(fx$pool$data$analysis))
 
   ## The record says which library the draw came from
   expect_identical(out$selection$library$form, "object")
@@ -754,7 +1068,7 @@ test_that("global under topsoil returns the eligible rows, not the whole pool", 
   fx  <- with_depth(select_fixture())
   out <- select_training(fx$targets, fx$pool, k = 20L, scope = "global")
 
-  expect_identical(nrow(out$data$analysis), out$selection$depth$n_eligible)
+  expect_identical(nrow(out$data$analysis), out$selection$eligible$n_eligible)
 
 })
 
@@ -1161,5 +1475,351 @@ test_that("the window's point count does not flip with floating-point noise at a
 
   expect_identical(window_to_points(40, 8), window_to_points(40, 8 + 1e-12))
   expect_identical(window_to_points(40, 8), window_to_points(40, 8 - 1e-12))
+
+})
+
+
+## ---------------------------------------------------------------------------
+## Options on a registered library: kssl()
+## ---------------------------------------------------------------------------
+## The miniature registered as "kssl" (local_mini_kssl()), so kssl() names
+## it. The pool is read by sample_id, never by position.
+
+#' A draw from the miniature, k = 5, its warnings muffled
+#' @noRd
+draw_kssl <- function(m, library, ...) {
+  suppressWarnings(select_training(m$targets, library, k = 5L, ...))
+}
+
+#' Which of the pool's ids a condition on its columns keeps, NA dropped
+#' @noRd
+ids_where <- function(pool, keep) {
+  a <- pool$data$analysis
+  a$sample_id[!is.na(keep) & keep]
+}
+
+test_that("a filter's rows are never drawn, under every scope, and global returns the rows that pass", {
+
+  m    <- local_mini_kssl()
+  a    <- m$pool$data$analysis
+  pass <- ids_where(m$pool, a$master_horizon == "A")
+
+  ## Some rows fail, and some of those for a missing value
+  expect_lt(length(pass), nrow(a))
+  expect_true(anyNA(a$master_horizon))
+
+  for (scope in c("batch", "cluster", "sample", "global")) {
+
+    out <- draw_kssl(m, kssl(master_horizon == "A"), scope = scope, depth = "all")
+
+    expect_true(all(out$data$analysis$sample_id %in% pass), info = scope)
+    expect_true(all(out$selection$membership$pool_id %in% pass), info = scope)
+    expect_identical(out$selection$eligible$n_eligible, length(pass), info = scope)
+
+  }
+
+  expect_setequal(out$data$analysis$sample_id, pass)
+
+})
+
+test_that("a filter leaves the similarity space and its cache as an unfiltered draw has them", {
+
+  m <- local_mini_kssl()
+
+  plain    <- draw_kssl(m, "kssl", properties = "clay")
+  filtered <- draw_kssl(m, kssl(master_horizon == "A"), properties = "clay")
+
+  ## The same cached space, read from the one file the build wrote
+  expect_true(filtered$selection$search$cache$hit)
+  expect_identical(filtered$selection$search$cache$key, plain$selection$search$cache$key)
+  expect_identical(filtered$selection$search$cache$path, plain$selection$search$cache$path)
+  expect_length(list.files(m$cache, pattern = "\\.space-", all.files = TRUE), 1L)
+  expect_identical(filtered$selection$settings$ncomp_retained, plain$selection$settings$ncomp_retained)
+
+  ## A row both drew is as far from its target in either: one space
+  both <- merge(plain$selection$membership, filtered$selection$membership,
+                by = c("target_id", "property", "pool_id"))
+  expect_gt(nrow(both), 0L)
+  expect_equal(both$distance.x, both$distance.y, tolerance = 1e-12)
+
+})
+
+test_that("a filter and depth combine, and a filter on upper_depth_cm under depth = 'all' draws what topsoil does", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  top <- !is.na(a$upper_depth_cm) & a$upper_depth_cm < 30
+  isA <- !is.na(a$master_horizon) & a$master_horizon == "A"
+
+  out <- draw_kssl(m, kssl(master_horizon == "A"), properties = "clay", scope = "global")
+
+  expect_setequal(out$data$analysis$sample_id, a$sample_id[top & isA])
+
+  ## Depth's record is what was asked and whether the library records it;
+  ## every count, depth's among them, is the eligible record's, and a global
+  ## draw returns the rows it says are eligible
+  expect_identical(out$selection$depth, list(requested = "topsoil", recorded = TRUE))
+  expect_identical(nrow(out$data$analysis), out$selection$eligible$n_eligible)
+  expect_identical(out$selection$eligible$n_library, nrow(a))
+  expect_identical(out$selection$eligible$n_eligible, sum(top & isA))
+  expect_identical(out$selection$eligible$rules,
+                   tibble::tibble(source = c("depth", "filter"),
+                                  rule   = c("upper_depth_cm < 30", "master_horizon == \"A\""),
+                                  n_pass = c(sum(top), sum(isA))))
+
+  ## The filter saying what depth says draws what depth draws
+  by_filter <- draw_kssl(m, kssl(upper_depth_cm < 30), depth = "all")
+  by_depth  <- draw_kssl(m, "kssl")
+
+  expect_identical(by_filter$data, by_depth$data)
+  for (part in c("membership", "groups", "pool_sizes", "target_distances", "exclusions", "resemblance")) {
+    expect_identical(by_filter$selection[[part]], by_depth$selection[[part]], info = part)
+  }
+  expect_identical(by_filter$selection$eligible$n_eligible, by_depth$selection$eligible$n_eligible)
+
+})
+
+test_that("a row where a filtered column is missing is not drawn, and is.na() keeps it", {
+
+  m   <- local_mini_kssl()
+  lat <- m$pool$data$analysis$latitude
+
+  expect_true(anyNA(lat))
+
+  north <- draw_kssl(m, kssl(latitude > 40), depth = "all", scope = "global")
+  or_na <- draw_kssl(m, kssl(is.na(latitude) | latitude > 41), depth = "all", scope = "global")
+
+  expect_setequal(north$data$analysis$sample_id, ids_where(m$pool, lat > 40))
+  expect_setequal(or_na$data$analysis$sample_id, ids_where(m$pool, is.na(lat) | lat > 41))
+  expect_true(all(is.na(or_na$data$analysis$latitude) | or_na$data$analysis$latitude > 41))
+
+})
+
+test_that("kssl() with no options returns what \"kssl\" returns, record and all", {
+
+  m <- local_mini_kssl()
+
+  by_name    <- draw_kssl(m, "kssl")
+  by_options <- draw_kssl(m, kssl())
+
+  same <- function(x) {
+    x$selection$timestamp <- NULL
+    x$log$time <- NULL
+    x
+  }
+
+  expect_identical(same(by_options), same(by_name))
+
+  ## The record says what was asked of the library: nothing
+  expect_identical(by_name$selection$library$options, list(filters = list(), missing_carbonate = "na"))
+  expect_identical(by_name$selection$library$n_filled, 0L)
+  expect_identical(by_name$selection$library$form, "registered")
+
+})
+
+test_that("the training set carries every site column the library holds, as meta", {
+
+  m    <- local_mini_kssl()
+  out  <- draw_kssl(m, kssl(master_horizon == "A"))
+  cols <- library_columns(library_registry()$kssl)
+  site <- cols$column[cols$kind == "site"]
+
+  ## The miniature's site table holds every registered site column
+  expect_true(all(site %in% names(m$pool$data$analysis)))
+
+  expect_true(all(site %in% names(out$data$analysis)))
+  expect_setequal(out$data$role_map$variable[out$data$role_map$variable %in% site], site)
+  expect_true(all(out$data$role_map$role[out$data$role_map$variable %in% site] == "meta"))
+
+  ## Each drawn row's values are its own row's in the library
+  at <- match(out$data$analysis$sample_id, m$pool$data$analysis$sample_id)
+  for (col in site) {
+    expect_identical(out$data$analysis[[col]], m$pool$data$analysis[[col]][at], info = col)
+  }
+
+})
+
+test_that("the carbonate convention lets a draw for carbonate reach the rows it fills, which hold its zeros", {
+
+  m <- local_mini_kssl()
+  a <- m$pool$data$analysis
+
+  filled   <- ids_where(m$pool, is.na(a$carbonate) & !is.na(a$total_carbon) & !is.na(a$oc))
+  measured <- ids_where(m$pool, !is.na(a$carbonate))
+  neither  <- setdiff(a$sample_id, c(filled, measured))
+
+  ## The miniature has rows of all three kinds
+  expect_gt(length(filled), 0L)
+  expect_gt(length(neither), 0L)
+
+  off <- draw_kssl(m, kssl(), properties = "carbonate", depth = "all", scope = "global")
+  on  <- draw_kssl(m, kssl(missing_carbonate = "zero"), properties = "carbonate", depth = "all", scope = "global")
+
+  ## Off, the library as published
+  expect_identical(off$selection$pool_sizes$available, length(measured))
+  expect_identical(off$selection$library$n_filled, 0L)
+  expect_false(any(grepl("missing_carbonate", off$log$message, fixed = TRUE)))
+
+  ## On: the filled rows join the draw, at 0; the measured keep their
+  ## values; the rest stay missing
+  expect_identical(on$selection$pool_sizes$available, length(measured) + length(filled))
+  expect_identical(on$selection$library$n_filled, length(filled))
+  expect_identical(on$selection$library$options$missing_carbonate, "zero")
+
+  got <- stats::setNames(on$data$analysis$carbonate, on$data$analysis$sample_id)
+  expect_true(all(got[filled] == 0))
+  expect_identical(unname(got[measured]), a$carbonate[match(measured, a$sample_id)])
+  expect_true(all(is.na(got[neither])))
+
+  ## One note, with the count
+  note <- on$log$message[grepl("missing_carbonate", on$log$message, fixed = TRUE)]
+  expect_length(note, 1L)
+  expect_match(note, paste0("set a missing carbonate to 0 on ", length(filled), " rows"), fixed = TRUE)
+
+  ## A batch draw for carbonate reaches the filled rows too
+  batch <- draw_kssl(m, kssl(missing_carbonate = "zero"), properties = "carbonate", depth = "all")
+  expect_true(any(batch$data$analysis$sample_id %in% filled))
+
+})
+
+test_that("the filters read the carbonate the convention filled", {
+
+  m <- local_mini_kssl()
+  a <- m$pool$data$analysis
+
+  filled <- ids_where(m$pool, is.na(a$carbonate) & !is.na(a$total_carbon) & !is.na(a$oc))
+  low    <- ids_where(m$pool, a$carbonate < 1)
+
+  out <- draw_kssl(m, kssl(carbonate < 1, missing_carbonate = "zero"), properties = "clay",
+                   depth = "all", scope = "global")
+
+  expect_setequal(out$data$analysis$sample_id, c(filled, low))
+
+})
+
+test_that("a named property with too few eligible rows is refused naming the filters, and skipped when not named", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  el  <- !is.na(a$upper_depth_cm) & a$upper_depth_cm < 30 & !is.na(a$master_horizon) & a$master_horizon == "A"
+  top <- sum(!is.na(a$upper_depth_cm) & a$upper_depth_cm < 30)
+  isA <- sum(!is.na(a$master_horizon) & a$master_horizon == "A")
+
+  hint <- sprintf(paste0("%d of the library's %d rows are eligible under `depth = \"topsoil\"` (upper depth < 30 cm) ",
+                         "and `kssl()`'s filter `master_horizon == \"A\"` (each alone: topsoil %d rows, ",
+                         "`master_horizon == \"A\"` %d). `depth = \"all\"` draws from every depth, and fewer or ",
+                         "looser filters draw from more."),
+                  sum(el), nrow(a), top, isA)
+
+  err <- expect_error(select_training(m$targets, kssl(master_horizon == "A"), k = sum(el) + 1L, properties = "clay"),
+                      class = "horizons_error_input")
+  expect_match(gsub("\\s+", " ", cli::ansi_strip(conditionMessage(err))), hint, fixed = TRUE)
+
+  ## Not named: a property short of k under the filter is skipped with the
+  ## same hint, and the others drawn
+  n_carb <- sum(el & !is.na(a$carbonate))
+  expect_lt(n_carb, sum(el))
+
+  run <- collect_warnings(select_training(m$targets, kssl(master_horizon == "A"), k = n_carb + 1L),
+                          class = "horizons_warning_skipped")
+  skipped <- Filter(function(w) "carbonate" %in% w$log$ids[[1]], run$warnings)
+
+  expect_length(skipped, 1L)
+  expect_match(gsub("\\s+", " ", cli::ansi_strip(conditionMessage(skipped[[1]]))), hint, fixed = TRUE)
+  expect_true("clay" %in% run$value$selection$settings$properties)
+  expect_false("carbonate" %in% run$value$selection$settings$properties)
+
+})
+
+test_that("a skipped resemblance check says what restricted the draw, in the hint a thin property's refusal gives", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  top <- ids_where(m$pool, a$upper_depth_cm < 30)
+  isA <- ids_where(m$pool, a$master_horizon == "A")
+  el  <- intersect(top, isA)
+
+  ## Fewer eligible rows than the check needs, under the filter alone too
+  expect_lt(length(isA), SELECT_RESEMBLANCE_MIN_ROWS)
+
+  ## The call's one skipped warning about the resemblance check, as plain text
+  skip_text <- function(library, ...) {
+    run <- collect_warnings(select_training(m$targets, library, k = 5L, properties = "clay", ...),
+                            pattern = "resemblance check did not run", class = "horizons_warning_skipped")
+    expect_length(run$warnings, 1L)
+    list(out  = run$value,
+         text = gsub("[[:space:]\u00a0]+", " ", cli::ansi_strip(conditionMessage(run$warnings[[1]]))))
+  }
+
+  ## Depth and a filter: both named, with what reaches more
+  both <- skip_text(kssl(master_horizon == "A"))
+
+  expect_identical(both$out$selection$resemblance$skipped,
+                   sprintf("only %d rows the draw can reach; the check needs %d", length(el), SELECT_RESEMBLANCE_MIN_ROWS))
+  expect_match(both$text, sprintf(paste0(
+    "%d of the library's %d rows are eligible under `depth = \"topsoil\"` (upper depth < 30 cm) ",
+    "and `kssl()`'s filter `master_horizon == \"A\"` (each alone: topsoil %d rows, `master_horizon == \"A\"` %d). ",
+    "`depth = \"all\"` draws from every depth, and fewer or looser filters draw from more."),
+    length(el), nrow(a), length(top), length(isA)), fixed = TRUE)
+  expect_match(both$text, "`control_horizons(min_resemblance_rows = )` sets how many it needs.", fixed = TRUE)
+  expect_false(grepl("gives it more rows", both$text, fixed = TRUE))
+
+  ## A filter alone, under depth = "all": the filters are the way to more
+  only <- skip_text(kssl(master_horizon == "A"), depth = "all")
+
+  expect_match(only$text, sprintf(paste0(
+    "%d of the library's %d rows are eligible under `kssl()`'s filter `master_horizon == \"A\"`. ",
+    "Fewer or looser filters draw from more."), length(isA), nrow(a)), fixed = TRUE)
+  expect_false(grepl("depth = \"all\"", only$text, fixed = TRUE))
+
+  ## Depth alone: the same hint, depth's way to more and no filters'
+  plain <- skip_text("kssl", control = control_horizons(min_resemblance_rows = length(top) + 1L))
+
+  expect_match(plain$text, paste0(
+    "Nothing says whether the targets resemble the rows they were drawn from; ",
+    "`control_horizons(min_resemblance_rows = )` sets how many it needs."), fixed = TRUE)
+  expect_match(plain$text, sprintf(paste0(
+    "%d of the library's %d rows are eligible under `depth = \"topsoil\"` (upper depth < 30 cm). ",
+    "`depth = \"all\"` draws from every depth."), length(top), nrow(a)), fixed = TRUE)
+  expect_false(grepl("filters", plain$text, fixed = TRUE))
+
+  ## Nothing restricted the draw: no hint, and no word of depth, which would
+  ## reach no more rows
+  open <- skip_text("kssl", depth = "all", control = control_horizons(min_resemblance_rows = nrow(a) + 1L))
+
+  expect_match(open$text, paste0(
+    "Nothing says whether the targets resemble the rows they were drawn from; ",
+    "`control_horizons(min_resemblance_rows = )` sets how many it needs."), fixed = TRUE)
+  expect_false(grepl("depth", open$text, fixed = TRUE))
+  expect_false(grepl("eligible under", open$text, fixed = TRUE))
+
+})
+
+test_that("the tree says what the options did: the filters with the rows eligible, and the rows the convention filled", {
+
+  m   <- local_mini_kssl()
+  a   <- m$pool$data$analysis
+  top <- !is.na(a$upper_depth_cm) & a$upper_depth_cm < 30
+  isA <- !is.na(a$master_horizon) & a$master_horizon == "A"
+  n   <- sum(is.na(a$carbonate) & !is.na(a$total_carbon) & !is.na(a$oc))
+
+  printed <- capture.output(suppressWarnings(
+    select_training(m$targets, kssl(master_horizon == "A", missing_carbonate = "zero"), k = 5L,
+                    properties = "clay", control = control_horizons(verbose = TRUE))
+  ))
+
+  ## Depth's line keeps depth's own count; the filters' line counts both
+  expect_true(any(grepl(sprintf("Depth: topsoil (upper depth < 30 cm), %d of %d rows eligible", sum(top), nrow(a)),
+                        printed, fixed = TRUE)))
+  expect_true(any(grepl(sprintf("Filters: master_horizon == \"A\"; %d of %d rows eligible with depth", sum(top & isA), nrow(a)),
+                        printed, fixed = TRUE)))
+  expect_true(any(grepl(sprintf("Carbonate: %d missing values set to 0", n), printed, fixed = TRUE)))
+
+  ## Neither line without options
+  plain <- capture.output(suppressWarnings(
+    select_training(m$targets, "kssl", k = 5L, properties = "clay", control = control_horizons(verbose = TRUE))
+  ))
+
+  expect_false(any(grepl("Filters:|Carbonate:", plain)))
 
 })

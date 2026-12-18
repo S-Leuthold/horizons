@@ -37,11 +37,11 @@
 #'   centroid); one group per cluster.
 #' * `"sample"`: one group per target, its own `k` nearest.
 #' * `"global"`: no draw; every row the others draw from (the library's
-#'   rows at the depth asked for, less the flagged ones), kept so the
-#'   comparison is one argument away. `k` only sets how many rows the
-#'   recorded `mean_k` averages over, so a `k` above a property's measured
-#'   rows is capped there under global, where the drawing scopes refuse or
-#'   skip the property (see `properties`).
+#'   rows eligible under `depth` and a registered library's filters, less
+#'   the flagged ones), kept so the comparison is one argument away. `k`
+#'   only sets how many rows the recorded `mean_k` averages over, so a `k`
+#'   above a property's measured rows is capped there under global, where
+#'   the drawing scopes refuse or skip the property (see `properties`).
 #'
 #' For `"cluster"` and `"sample"` the return is still the single union, and
 #' fitting one model per group is the caller's loop over
@@ -202,8 +202,21 @@
 #' `horizons.cache_dir` moves the cache. Every later draw reads the cache,
 #' until a version of horizons that builds the library differently: a
 #' library cached by an earlier build is built again, after asking as on
-#' first use, and the log notes it. `x$selection$library` records which
-#' library was drawn from, and its `build`.
+#' first use, and the log notes why. Besides the spectra and the
+#' properties, the library keeps OSSL's site columns (coordinates, depths,
+#' soil order and great group, master horizon, texture class, year,
+#' project and site), which a drawn training set carries as `meta` columns.
+#'
+#' `library = kssl(...)` names the same library with options for the draw
+#' ([kssl()]): filters on its columns, which limit the rows a training set
+#' can be drawn from as `depth` does and leave the similarity space as it
+#' is, and KSSL's convention for a missing carbonate. `kssl()` checks the
+#' filters against the library's columns when it is called, and
+#' `select_training()` checks the object again with the other arguments,
+#' so a mistake in either costs no download. `kssl()` with no options draws
+#' what `"kssl"` draws. `x$selection$library` records which library was
+#' drawn from, its `build`, the options asked of it (`options`) and the
+#' rows the carbonate convention filled (`n_filled`).
 #'
 #' **The draw's process.** From the library's load to the record, the draw
 #' runs in a process started for it, which ends once the training set is
@@ -248,10 +261,14 @@
 #'   averaged first with [average()]. On a grid that shares columns with the
 #'   library's, as [standardize()] puts them (see "Two axes"), and
 #'   standardized as the library was (see "Standardized alike").
-#' @param library `horizons_data` or `character`. The reference library:
-#'   a `horizons_data` with one or more response columns (your own pool,
+#' @param library `horizons_data`, `character` or a registered library's
+#'   options. The reference library: a `horizons_data` with one or more
+#'   response columns (your own pool,
 #'   `spectra() |> standardize() |> add_response()`), the name of a
-#'   registered library (`"kssl"`), or a path to a library file. A pool that
+#'   registered library (`"kssl"`) or its options ([kssl()], filters on its
+#'   columns and its carbonate convention), or a path to a library file.
+#'   Options are a registered library's alone: a pool you hold is limited
+#'   before the draw, by id with [keep_samples()]. A pool that
 #'   has been through [configure()] or [validate()] is refused, since the
 #'   training set would inherit that state; pass it as it was before. A
 #'   registered library is built on your machine from its public sources the
@@ -265,9 +282,10 @@
 #'   `"global"`. Default: `"batch"`.
 #' @param properties `character or NULL.` Response columns of the pool to
 #'   draw for. `NULL` means all of them. A property named here needs at
-#'   least one measured pool row at the depth asked for, under every scope,
-#'   and at least `k` under the drawing scopes, or the call is refused;
-#'   under `NULL` a response short of either is skipped, with one
+#'   least one measured pool row eligible under `depth` and a registered
+#'   library's filters, under every scope, and at least `k` under the
+#'   drawing scopes, or the call is refused; under `NULL` a response short
+#'   of either is skipped, with one
 #'   `horizons_warning_skipped`, and the call is refused only when none is
 #'   left. Default: `NULL`.
 #' @param snv `logical.` SNV in the similarity space. Default: `TRUE`.
@@ -309,10 +327,15 @@
 #'   upper depth is under 30 cm; `"all"` draws from every depth. The space is
 #'   fit on every row either way, so depth restricts which rows can be drawn
 #'   and not the axes they are measured on. The resemblance check measures
-#'   targets against the depth-eligible rows.
+#'   targets against the eligible rows.
 #'   Rows with no recorded depth are not topsoil. Depth is read from an
 #'   `upper_depth_cm` column; a library without one has every row eligible,
-#'   and `x$selection$depth` records that. Global returns the eligible rows.
+#'   and `x$selection$depth$recorded` is `FALSE`. Depth combines with a
+#'   registered library's filters ([kssl()]): a row is eligible when it
+#'   passes the depth rule and every filter, and `x$selection$eligible`
+#'   records the rows eligible under them all and each rule that applied,
+#'   depth's among them, with its own count. Global returns the eligible
+#'   rows.
 #'   Default: `"topsoil"`.
 #' @param clusters `integer or NULL.` `scope = "cluster"` only: the cluster
 #'   count, or `NULL` to choose by silhouette. Default: `NULL`.
@@ -380,12 +403,15 @@
 #'   out, so the call did not complete in full; `applicability` for targets
 #'   beyond the library's spread), a note that a model evaluated on the
 #'   training set is scored on library rows drawn near the targets, not on
-#'   the targets, which the tree says too, and a note for each cost paid
+#'   the targets, which the tree says too, a note for each cost paid
 #'   once (a cached library or similarity space rebuilt, a first-use space
-#'   not built).
+#'   not built), and a note of the rows `kssl(missing_carbonate = "zero")`
+#'   filled.
 #'
-#' @seealso [keep_samples()] and [exclude_samples()], which remove drawn
-#'   samples by id and keep the record in `x$selection` true.
+#' @seealso [kssl()], options on the registered KSSL library: filters on
+#'   its columns and its carbonate convention. [keep_samples()] and
+#'   [exclude_samples()], which remove drawn samples by id and keep the
+#'   record in `x$selection` true.
 #'
 #' @examples
 #' \dontrun{
@@ -533,9 +559,16 @@ select_training <- function(x, library,
   }
 
   ## library's form: a horizons_data, a library object holding one, a
-  ## registered name, or the path of a file that exists. Checked with the
-  ## other arguments, so a mistyped name or a missing file is reported with
-  ## them, before the targets are validated or anything is downloaded.
+  ## registered library by its name or by its options (kssl()), or the path
+  ## of a file that exists. Checked with the other arguments, so a mistyped
+  ## name or a missing file is reported with them, before the targets are
+  ## validated or anything is downloaded.
+  ##
+  ## A registered library leaves the door in one form, its options: a name
+  ## becomes library_options(name), with none asked, and an options object is
+  ## checked by the checker its constructor ran, so one built by hand,
+  ## edited or saved by another version is refused here. Everything after
+  ## reads `library$name` where it read the name.
 
   registry   <- names(library_registry())
   registered <- FALSE
@@ -548,6 +581,7 @@ select_training <- function(x, library,
 
     } else if (library %in% registry) {
 
+      library    <- library_options(library, call = call)
       registered <- TRUE
 
     } else if (!grepl("[/\\\\]", library) && !grepl("\\.[A-Za-z0-9]+$", library) &&
@@ -565,6 +599,12 @@ select_training <- function(x, library,
 
     }
 
+  } else if (inherits(library, "horizons_library_options")) {
+
+    found      <- check_library_options(library)
+    errors     <- c(errors, found)
+    registered <- !length(found)
+
   } else if (inherits(library, "horizons_library")) {
 
     if (!inherits(library$pool, "horizons_data")) {
@@ -577,7 +617,7 @@ select_training <- function(x, library,
   } else if (!inherits(library, "horizons_data")) {
 
     errors <- c(errors, cli::format_inline(
-      "{.arg library} must be a horizons_data, the name of a registered library ({.val {registry}}), or a path to a library file, not {.obj_type_friendly {library}}"))
+      "{.arg library} must be a horizons_data, the name of a registered library ({.val {registry}}) or its options ({.fn {registry}}), or a path to a library file, not {.obj_type_friendly {library}}"))
 
   }
 
@@ -588,8 +628,8 @@ select_training <- function(x, library,
 
   if (registered && window_ok && deriv_ok && poly_ok && derivative > 0) {
 
-    errors <- c(errors, window_poly_finding(window, library_registry()[[library]]$filters$wn_step, poly,
-                                            grid = paste0("the ", library, " library's")))
+    errors <- c(errors, window_poly_finding(window, library_registry()[[library$name]]$filters$wn_step, poly,
+                                            grid = paste0("the ", library$name, " library's")))
 
   }
 
@@ -610,13 +650,13 @@ select_training <- function(x, library,
 
   } else {
 
-    known     <- if (registered) library_registry()[[library]]$properties$property
+    known     <- if (registered) library_registry()[[library$name]]$properties$property
     drawn_for <- properties %||% known
 
     if (registered) {
 
       errors <- c(errors, unknown_properties_finding(properties, known,
-                                                     where = paste0("the ", library, " library's properties")))
+                                                     where = paste0("the ", library$name, " library's properties")))
 
     }
 
@@ -732,7 +772,7 @@ select_training <- function(x, library,
 
   if (registered) {
 
-    reg_grid <- library_registry()[[library]]$filters
+    reg_grid <- library_registry()[[library$name]]$filters
     reg_vars <- paste0("wn_", canonical_grid(reg_grid$wn_min, reg_grid$wn_max, reg_grid$wn_step))
 
     check_shared_columns(target_vars, reg_vars, restandardize = restandardize,
@@ -768,7 +808,7 @@ select_training <- function(x, library,
   in_session <- draw_in_session(control)
 
   drawn <- run_draw(list(
-    x = x, library = library, registry_entry = if (registered) library_registry()[[library]],
+    x = x, library = library, registry_entry = if (registered) library_registry()[[library$name]],
     k = k, scope = scope, properties = properties, snv = snv, derivative = derivative,
     window = window, poly = poly, mask = mask, space = space, ncomp = ncomp,
     sdev_floor = sdev_floor, metric = metric, depth = depth, clusters = clusters,
@@ -815,13 +855,23 @@ select_training <- function(x, library,
 
   }
 
+  ## The check measures against the eligible rows, so its skip warning says
+  ## what restricted them, depth or a registered library's filters, and what
+  ## reaches more, in the hint the refusals of a thin property give; a draw
+  ## nothing restricted gets no hint.
+
   resemblance <- out$selection$resemblance
 
   if (!is.null(resemblance$skipped)) {
 
+    restricted <- out$selection$eligible
+
     log_warning(collector, "skipped", c(
       "The resemblance check did not run: {resemblance$skipped}.",
-      "i" = "Nothing says whether the targets resemble the rows they were drawn from; {.code depth = \"all\"} gives it more rows to measure against, and {.code control_horizons(min_resemblance_rows = )} sets how many it needs."
+      "i" = paste0("Nothing says whether the targets resemble the rows they were drawn from; ",
+                   "{.code control_horizons(min_resemblance_rows = )} sets how many it needs."),
+      restriction_hint(restricted$rules, restricted$n_eligible, restricted$n_library,
+                       out$selection$library$name)
     ))
 
   }
@@ -874,9 +924,10 @@ select_training <- function(x, library,
 #' the verb's; a refusal reports `call`.
 #'
 #' @param x The targets, certified at the verb's door.
-#' @param library As the verb was given it.
-#' @param registry_entry The registry entry when `library` names a
-#'   registered library, else `NULL`.
+#' @param library As the verb's door left it: a registered library's
+#'   options ([library_options()]), or the library as given.
+#' @param registry_entry The registry entry when `library` is a registered
+#'   library's options, else `NULL`.
 #' @param k,scope,properties,snv,derivative,window,poly,mask,space,ncomp,sdev_floor,metric,depth,clusters,cluster_min,twin_ratio
 #'   As the verb's door resolved them.
 #' @param seed The run's root.
@@ -964,6 +1015,35 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
 
   if (length(errors) > 0) abort_select_inputs(errors)
 
+  ## A registered library's options (kssl()) ---------------------------------
+
+  ## The carbonate convention rewrites the pool's carbonate before anything
+  ## reads it, so the draw, a PLS space fitted against carbonate and the
+  ## training set returned all hold the same values. The filters are applied
+  ## where depth's rule is (Step 2), on the library as the convention left
+  ## it. A file or object library has no options.
+
+  lib_options <- if (!is.null(registry_entry)) library
+  filters     <- lib_options$filters %||% list()
+  n_filled    <- if (!is.null(lib_options)) 0L
+
+  if (identical(lib_options$missing_carbonate, "zero")) {
+
+    filled   <- fill_missing_carbonate(pool)
+    pool     <- filled$pool
+    n_filled <- filled$n_filled
+
+    ### Only the pool holds the filled library, so it is released with the
+    ### pool once the draw is done with it (Step 5)
+    rm(filled)
+
+    log_note(collector, paste0(
+      "{.code {lib_options$name}(missing_carbonate = \"zero\")} set a missing {.field carbonate} to 0 on ",
+      "{n_filled} row{?s}, where {.field total_carbon} and {.field oc} were both measured."
+    ))
+
+  }
+
   ## The library's axis, by the targets' rule ---------------------------------
 
   check_select_axis(axis_wavenumbers(pool), "library", "the pool")
@@ -1042,7 +1122,8 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
 
   if (any(target_flagged)) tm$matrix <- tm$matrix[!target_flagged, , drop = FALSE]
 
-  read_cols <- intersect(c("sample_id", properties, "upper_depth_cm"), names(pool$data$analysis))
+  read_cols <- intersect(c("sample_id", properties, "upper_depth_cm", unlist(lapply(filters, all.vars))),
+                         names(pool$data$analysis))
   usable    <- pool$data$analysis[!pool_flagged, read_cols, drop = FALSE]
 
   if (any(target_flagged)) {
@@ -1119,7 +1200,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
 
   depth_recorded <- "upper_depth_cm" %in% names(usable)
   depth_applied  <- identical(depth, "topsoil") && depth_recorded
-  eligible       <- rep(TRUE, length(pool_ids))
+  depth_pass     <- rep(TRUE, length(pool_ids))
 
   if (depth_applied) {
 
@@ -1137,11 +1218,29 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
 
     }
 
-    eligible <- !is.na(upper) & upper < SELECT_TOPSOIL_MAX_CM
-
-    for (p in properties) resp_tbl[[p]][!eligible] <- NA
+    depth_pass <- !is.na(upper) & upper < SELECT_TOPSOIL_MAX_CM
 
   }
+
+  ## A registered library's filters restrict the draw as depth does, and
+  ## leave the space alone: a row is eligible when it passes depth's rule and
+  ## every filter, and a filter that is NA on a row fails it, as in
+  ## dplyr::filter(). The record keeps each rule with the rows it passes
+  ## alone, of the library's rows; a flagged row is one of them, and is never
+  ## eligible and passes no rule, since it is never drawn.
+
+  filter_passes <- filter_pass(filters, usable)
+  eligible      <- Reduce(`&`, filter_passes, depth_pass)
+  n_library     <- nrow(pool$data$analysis)
+
+  if (!all(eligible)) for (p in properties) resp_tbl[[p]][!eligible] <- NA
+
+  rules <- tibble::tibble(
+    source = as.character(c(if (depth_applied) "depth", rep("filter", length(filters)))),
+    rule   = as.character(c(if (depth_applied) paste0("upper_depth_cm < ", SELECT_TOPSOIL_MAX_CM),
+                            filter_text(filters))),
+    n_pass = as.integer(c(if (depth_applied) sum(depth_pass), vapply(filter_passes, sum, integer(1))))
+  )
 
   ## The property is the unit (decision 5) -----------------------------------
 
@@ -1155,7 +1254,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
   unmeasured <- properties[n_measured < 1L]
   thin       <- if (scope == "global") character() else setdiff(properties[n_measured < k_by[properties]], unmeasured)
 
-  depth_hint <- if (depth_applied) c("i" = "Only topsoil rows (upper depth < {SELECT_TOPSOIL_MAX_CM} cm) count under {.code depth = \"topsoil\"}; {.code depth = \"all\"} draws from every depth.")
+  rules_hint <- restriction_hint(rules, sum(eligible), n_library, lib_options$name)
   thin_rows  <- cli_escape(sprintf("%s: %d measured row%s, k = %d.", thin, n_measured[thin],
                                    ifelse(n_measured[thin] == 1L, "", "s"), k_by[thin]))
 
@@ -1164,7 +1263,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
     abort_horizons(c(
       "{.arg library} has no measured rows for {.field {unmeasured}}.",
       "i" = "Drop {cli::qty(unmeasured)}{?it/them} from {.arg properties}, or add the lab values to the library first.",
-      depth_hint
+      rules_hint
     ), kind = "input")
 
   }
@@ -1175,7 +1274,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
       "{.arg library} has fewer measured rows than {.arg k} for {.field {thin}}.",
       stats::setNames(thin_rows, rep("x", length(thin))),
       "i" = "Lower {.arg k} for {cli::qty(thin)}{?it/them} (a named {.arg k} sets one per property), or bring more measured rows into the library.",
-      depth_hint
+      rules_hint
     ), kind = "input")
 
   }
@@ -1185,7 +1284,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
     log_warning(collector, "skipped", c(
       "No training rows were drawn for {.field {unmeasured}}: the library has no measured rows for {cli::qty(unmeasured)}{?it/them}.",
       "i" = "Add the lab values to the library, or name the properties to draw for in {.arg properties}.",
-      depth_hint
+      rules_hint
     ), ids = unmeasured)
 
   }
@@ -1196,7 +1295,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
       "No training rows were drawn for {.field {thin}}: the library has fewer measured rows than {.arg k} for {cli::qty(thin)}{?it/them}.",
       stats::setNames(thin_rows, rep("*", length(thin))),
       "i" = "A named {.arg k} sets one per property.",
-      depth_hint
+      rules_hint
     ), ids = thin)
 
   }
@@ -1210,7 +1309,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
       "x" = if (length(unmeasured)) "No measured rows: {.field {unmeasured}}.",
       stats::setNames(thin_rows, rep("x", length(thin))),
       "i" = "Add the lab values to the library, or lower {.arg k}.",
-      depth_hint
+      rules_hint
     ), kind = "input")
 
   }
@@ -1430,7 +1529,7 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
     }
 
     depth_line <- if (depth_applied) {
-      paste0("topsoil (upper depth < ", SELECT_TOPSOIL_MAX_CM, " cm), ", sum(eligible), " of ",
+      paste0("topsoil (upper depth < ", SELECT_TOPSOIL_MAX_CM, " cm), ", sum(depth_pass), " of ",
              length(pool_ids), " rows eligible")
     } else if (identical(depth, "topsoil")) {
       "not recorded in the library, every row eligible"
@@ -1439,6 +1538,24 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
     }
 
     cat(paste0("\u2502  \u251C\u2500 Depth: ", depth_line, "\n"))
+
+    ### A registered library's options: its filters, with the rows eligible
+    ### under them and depth together, and the carbonate convention's fill
+
+    if (length(filters)) {
+
+      cat(paste0("\u2502  \u251C\u2500 Filters: ", paste(filter_text(filters), collapse = "; "), "; ",
+                 sum(eligible), " of ", length(pool_ids), " rows eligible",
+                 if (depth_applied) " with depth" else "", "\n"))
+
+    }
+
+    if (identical(lib_options$missing_carbonate, "zero")) {
+
+      cat(paste0("\u2502  \u251C\u2500 Carbonate: ", n_filled, " missing values set to 0, where total carbon ",
+                 "and organic carbon were measured (missing_carbonate = \"zero\")\n"))
+
+    }
 
     if (!is.null(space_note)) {
 
@@ -1737,8 +1854,16 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
 
   pool_record    <- list(n_rows = nrow(pool$data$analysis),
                          id_hash = hash_object(sort(pool$data$analysis$sample_id, method = "radix")))
-  library_record <- resolved$record
   released       <- 8 * nrow(pool$data$analysis) * length(pool_vars)
+
+  ## Which library, and what was asked of a registered one: its options as
+  ## stored (the filters as calls, the carbonate setting) and the rows the
+  ## convention filled; both NULL for a file or object library
+  library_record <- c(resolved$record, list(
+    options  = if (!is.null(lib_options)) list(filters = lib_options$filters,
+                                               missing_carbonate = lib_options$missing_carbonate),
+    n_filled = n_filled
+  ))
 
   rm(pool, resolved)
   collect_released(released)
@@ -1775,9 +1900,12 @@ draw_training_set <- function(x, library, registry_entry, k, scope, properties, 
                             n_rows  = nrow(x$data$analysis),
                             id_hash = hash_object(sort(x$data$analysis$sample_id, method = "radix"))),
     library          = library_record,
-    depth            = list(requested = depth, recorded = depth_recorded, applied = depth_applied,
-                            max_cm = if (depth_applied) SELECT_TOPSOIL_MAX_CM else NULL,
-                            n_eligible = sum(eligible)),
+    ## The depth asked for, and whether the library records one; depth's
+    ## rule and every count are in `eligible`
+    depth            = list(requested = depth, recorded = depth_recorded),
+    ## Every restriction of the draw, depth's and the filters', and the
+    ## rows eligible under them all
+    eligible         = list(n_library = n_library, n_eligible = sum(eligible), rules = rules),
     membership       = membership,
     groups           = groups,
     pool_sizes       = pool_sizes,
@@ -2175,6 +2303,55 @@ abort_select_inputs <- function(findings, call = rlang::caller_env()) {
 
   abort_findings(findings, "The inputs failed {length(findings)} check{?s}.",
                  kind = "input", call = call)
+
+}
+
+
+#' What restricted the draw, as a hint
+#'
+#' @description
+#' The `i` bullet the refusals and warnings about a property with too few
+#' rows, and the resemblance check's skip warning, carry when depth or a
+#' registered library's filters restricted the draw: the rows eligible under
+#' them all, of the library's, each rule's own count when there are several,
+#' and what draws from more. Plain text, escaped, since a filter's text can hold a
+#' brace.
+#'
+#' @param rules The record's `eligible$rules`: `source`, `rule`, `n_pass`.
+#' @param n_eligible,n_library The rows eligible, and the library's rows,
+#'   the flagged ones among them.
+#' @param library_name The registered library's name, for its constructor;
+#'   `NULL` for any other library, which has no filters.
+#' @return `NULL` when nothing restricted the draw; otherwise a named
+#'   character of one `i` bullet.
+#' @noRd
+restriction_hint <- function(rules, n_eligible, n_library, library_name) {
+
+  if (!nrow(rules)) return(NULL)
+
+  depth  <- rules$source == "depth"
+  filter <- rules$source == "filter"
+
+  under <- c(
+    if (any(depth))      sprintf("`depth = \"topsoil\"` (upper depth < %s cm)", SELECT_TOPSOIL_MAX_CM),
+    if (sum(filter) == 1L) sprintf("`%s()`'s filter `%s`", library_name, rules$rule[filter]),
+    if (sum(filter) > 1L)  sprintf("`%s()`'s filters", library_name)
+  )
+
+  alone <- if (nrow(rules) > 1L) {
+    label <- ifelse(depth, "topsoil", paste0("`", rules$rule, "`"))
+    paste0(" (each alone: ", paste(paste0(label, " ", rules$n_pass, c(" rows", rep("", nrow(rules) - 1L))),
+                                   collapse = ", "), ")")
+  }
+
+  remedy <- paste(c(if (any(depth))  "`depth = \"all\"` draws from every depth",
+                    if (any(filter)) "fewer or looser filters draw from more"),
+                  collapse = ", and ")
+
+  c("i" = cli_escape(paste0(
+    n_eligible, " of the library's ", n_library, " rows are eligible under ", paste(under, collapse = " and "),
+    alone, ". ", toupper(substr(remedy, 1L, 1L)), substring(remedy, 2L), "."
+  )))
 
 }
 

@@ -41,8 +41,10 @@
 #' the library's columns they share, and those the library lacks),
 #' `search` (the axis distances were measured on, and whether a cached space
 #' was used), `pool` (row count and an id hash of the source pool),
-#' `library` (where the library came from), `depth` (the depth restriction as
-#' applied), `units` (the photometric comparison), `membership` (one
+#' `library` (where the library came from), `depth` (the depth asked for,
+#' and whether the library records one), `eligible` (the rows eligible under
+#' depth and a registered library's filters, and each rule that applied),
+#' `units` (the photometric comparison), `membership` (one
 #' row per target-property-pool_id draw, with distance and rank), `groups`
 #' (one row per scope group, carrying its target and pool ids), `pool_sizes`
 #' (drawn and available per property), `target_distances`, `resemblance`,
@@ -1468,7 +1470,11 @@ check_selection_shape <- function(selection, sample_ids = NULL) {
 #'
 #' @return [List.] Character fields: `scope`, `groups`, `k` (the phrase as
 #'   printed: "k = 50", or "k per property: clay 3, oc 5"), `target_rows`,
-#'   `target_source`, `pool_rows`, `drawn`, `space`, `metric`, `twins`,
+#'   `target_source`, `pool_rows`, `library` (a registered library's name,
+#'   version and build, with the rows its carbonate convention filled; a
+#'   file's path; or "an object in memory"), `eligible` (the rows eligible
+#'   of the library's, with each rule that restricted them: "topsoil" for
+#'   depth, a filter as written), `drawn`, `space`, `metric`, `twins`,
 #'   `properties`; `n_membership`, the membership table's rows (an integer)
 #'   or "unknown"; and `rows_removed`, a number.
 #'
@@ -1537,6 +1543,51 @@ describe_selection <- function(selection) {
 
   }
 
+  ## The library, and what was asked of a registered one ----------------------
+
+  lib <- if (is.list(selection$library)) selection$library
+
+  library_fact <- if (rlang::is_string(lib$form)) {
+
+    switch(lib$form,
+      registered = paste0(or_unknown(lib$name), " ", or_unknown(lib$version), ", build ", or_unknown(lib$build),
+                          if (is.list(lib$options) && identical(lib$options$missing_carbonate, "zero")) {
+                            paste0(", missing carbonate set to 0 on ", or_unknown(lib$n_filled), " rows")
+                          }),
+      path       = paste0("file ", or_unknown(lib$path)),
+      object     = "an object in memory",
+      "unknown"
+    )
+
+  } else {
+
+    "unknown"
+
+  }
+
+  ## The rows eligible, under what restricted them ---------------------------
+
+  el       <- if (is.list(selection$eligible)) selection$eligible
+  is_count <- function(v) is.numeric(v) && length(v) == 1L && !is.na(v)
+  rules    <- el$rules
+
+  eligible_fact <- if (is_count(el$n_eligible) && is_count(el$n_library)) {
+
+    ### Each rule as the user asked for it: depth by its value, a filter as
+    ### written
+    labels <- if (is.data.frame(rules) && all(c("source", "rule") %in% names(rules)) && nrow(rules)) {
+      ifelse(rules$source == "depth", "topsoil", as.character(rules$rule))
+    }
+
+    paste0(el$n_eligible, " of ", el$n_library, " rows",
+           if (length(labels)) paste0(" (", paste(labels, collapse = "; "), ")"))
+
+  } else {
+
+    "unknown"
+
+  }
+
   removed <- selection$rows_removed
 
   list(
@@ -1546,6 +1597,8 @@ describe_selection <- function(selection) {
     target_rows    = or_unknown(selection$targets$n_rows),
     target_source  = or_unknown(source_label(selection$targets$source)),
     pool_rows      = or_unknown(selection$pool$n_rows),
+    library        = library_fact,
+    eligible       = eligible_fact,
     drawn          = drawn,
     space          = space,
     metric         = or_unknown(s$metric),

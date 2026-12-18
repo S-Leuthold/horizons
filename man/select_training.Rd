@@ -35,10 +35,14 @@ averaged first with \code{\link[=average]{average()}}. On a grid that shares col
 library's, as \code{\link[=standardize]{standardize()}} puts them (see "Two axes"), and
 standardized as the library was (see "Standardized alike").}
 
-\item{library}{\code{horizons_data} or \code{character}. The reference library:
-a \code{horizons_data} with one or more response columns (your own pool,
+\item{library}{\code{horizons_data}, \code{character} or a registered library's
+options. The reference library: a \code{horizons_data} with one or more
+response columns (your own pool,
 \code{spectra() |> standardize() |> add_response()}), the name of a
-registered library (\code{"kssl"}), or a path to a library file. A pool that
+registered library (\code{"kssl"}) or its options (\code{\link[=kssl]{kssl()}}, filters on its
+columns and its carbonate convention), or a path to a library file.
+Options are a registered library's alone: a pool you hold is limited
+before the draw, by id with \code{\link[=keep_samples]{keep_samples()}}. A pool that
 has been through \code{\link[=configure]{configure()}} or \code{\link[=validate]{validate()}} is refused, since the
 training set would inherit that state; pass it as it was before. A
 registered library is built on your machine from its public sources the
@@ -55,9 +59,10 @@ on KSSL. Default: \code{100}.}
 
 \item{properties}{\verb{character or NULL.} Response columns of the pool to
 draw for. \code{NULL} means all of them. A property named here needs at
-least one measured pool row at the depth asked for, under every scope,
-and at least \code{k} under the drawing scopes, or the call is refused;
-under \code{NULL} a response short of either is skipped, with one
+least one measured pool row eligible under \code{depth} and a registered
+library's filters, under every scope, and at least \code{k} under the
+drawing scopes, or the call is refused; under \code{NULL} a response short
+of either is skipped, with one
 \code{horizons_warning_skipped}, and the call is refused only when none is
 left. Default: \code{NULL}.}
 
@@ -108,10 +113,15 @@ Default: \code{"euclidean"}.}
 upper depth is under 30 cm; \code{"all"} draws from every depth. The space is
 fit on every row either way, so depth restricts which rows can be drawn
 and not the axes they are measured on. The resemblance check measures
-targets against the depth-eligible rows.
+targets against the eligible rows.
 Rows with no recorded depth are not topsoil. Depth is read from an
 \code{upper_depth_cm} column; a library without one has every row eligible,
-and \code{x$selection$depth} records that. Global returns the eligible rows.
+and \code{x$selection$depth$recorded} is \code{FALSE}. Depth combines with a
+registered library's filters (\code{\link[=kssl]{kssl()}}): a row is eligible when it
+passes the depth rule and every filter, and \code{x$selection$eligible}
+records the rows eligible under them all and each rule that applied,
+depth's among them, with its own count. Global returns the eligible
+rows.
 Default: \code{"topsoil"}.}
 
 \item{clusters}{\verb{integer or NULL.} \code{scope = "cluster"} only: the cluster
@@ -185,9 +195,10 @@ for a property every drawn row of which was some target's twin, left
 out, so the call did not complete in full; \code{applicability} for targets
 beyond the library's spread), a note that a model evaluated on the
 training set is scored on library rows drawn near the targets, not on
-the targets, which the tree says too, and a note for each cost paid
+the targets, which the tree says too, a note for each cost paid
 once (a cached library or similarity space rebuilt, a first-use space
-not built).
+not built), and a note of the rows \code{kssl(missing_carbonate = "zero")}
+filled.
 }
 \description{
 Draws a training set from a reference pool (a spectral library with
@@ -215,11 +226,11 @@ of a cluster under \code{cluster_min} moves to its own nearest remaining
 centroid); one group per cluster.
 \item \code{"sample"}: one group per target, its own \code{k} nearest.
 \item \code{"global"}: no draw; every row the others draw from (the library's
-rows at the depth asked for, less the flagged ones), kept so the
-comparison is one argument away. \code{k} only sets how many rows the
-recorded \code{mean_k} averages over, so a \code{k} above a property's measured
-rows is capped there under global, where the drawing scopes refuse or
-skip the property (see \code{properties}).
+rows eligible under \code{depth} and a registered library's filters, less
+the flagged ones), kept so the comparison is one argument away. \code{k}
+only sets how many rows the recorded \code{mean_k} averages over, so a \code{k}
+above a property's measured rows is capped there under global, where
+the drawing scopes refuse or skip the property (see \code{properties}).
 }
 
 For \code{"cluster"} and \code{"sample"} the return is still the single union, and
@@ -381,8 +392,21 @@ targets against its columns and standardization. The option
 \code{horizons.cache_dir} moves the cache. Every later draw reads the cache,
 until a version of horizons that builds the library differently: a
 library cached by an earlier build is built again, after asking as on
-first use, and the log notes it. \code{x$selection$library} records which
-library was drawn from, and its \code{build}.
+first use, and the log notes why. Besides the spectra and the
+properties, the library keeps OSSL's site columns (coordinates, depths,
+soil order and great group, master horizon, texture class, year,
+project and site), which a drawn training set carries as \code{meta} columns.
+
+\code{library = kssl(...)} names the same library with options for the draw
+(\code{\link[=kssl]{kssl()}}): filters on its columns, which limit the rows a training set
+can be drawn from as \code{depth} does and leave the similarity space as it
+is, and KSSL's convention for a missing carbonate. \code{kssl()} checks the
+filters against the library's columns when it is called, and
+\code{select_training()} checks the object again with the other arguments,
+so a mistake in either costs no download. \code{kssl()} with no options draws
+what \code{"kssl"} draws. \code{x$selection$library} records which library was
+drawn from, its \code{build}, the options asked of it (\code{options}) and the
+rows the carbonate convention filled (\code{n_filled}).
 
 \strong{The draw's process.} From the library's load to the record, the draw
 runs in a process started for it, which ends once the training set is
@@ -437,6 +461,8 @@ predict(model, targets)
 
 }
 \seealso{
-\code{\link[=keep_samples]{keep_samples()}} and \code{\link[=exclude_samples]{exclude_samples()}}, which remove drawn
-samples by id and keep the record in \code{x$selection} true.
+\code{\link[=kssl]{kssl()}}, options on the registered KSSL library: filters on
+its columns and its carbonate convention. \code{\link[=keep_samples]{keep_samples()}} and
+\code{\link[=exclude_samples]{exclude_samples()}}, which remove drawn samples by id and keep the
+record in \code{x$selection} true.
 }

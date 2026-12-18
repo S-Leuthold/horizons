@@ -124,6 +124,7 @@
       Selection   batch scope (2 groups); properties: clay, oc; k = 3
                   targets: 4 rows (source: scans/T01.0 and 2 more)
                   pool: 12 rows, 24 membership rows
+                  library: an object in memory; eligible: 12 of 12 rows
                   drawn per property: clay 12/12, oc 12/12
                   space: PCA 12 components, mahalanobis
                   twins excluded: 0 flagged, 0 removed
